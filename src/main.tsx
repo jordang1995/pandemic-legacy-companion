@@ -3856,7 +3856,7 @@ export function App({
               ▱
             </span>
             <div>
-              Deck Companion
+              Pamdemic
               <small>
                 {g && E.isDigitalInfection(g) && E.isDigitalPlayer(g)
                   ? "LOCAL · DIGITAL DECKS"

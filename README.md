@@ -1,4 +1,4 @@
-# Deck Companion — v0.1.0
+# Pamdemic — v0.1.0
 
 An independent, spoiler-free, local observation tracker for a physical game with a 48-city infection deck and five epidemic-separated player piles. The two independently optional digital decks replace physical infection cards and/or physical player cards while the board and rules remain physical. It is not a digital version of a board game, not affiliated with a publisher, and does not include proprietary card content, art, maps, or campaign material.
 
