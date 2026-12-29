@@ -26,6 +26,19 @@ export type TurnGuide = {
   deferSkip: boolean;
   lastInfection?: string;
 };
+export const SETUP_STEPS = [
+  "board",
+  "markers",
+  "players",
+  "infection-deck",
+  "initial-infections",
+  "player-deck",
+  "starting-hands",
+  "epidemic-piles",
+  "first-player",
+] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+export type SetupGuide = { confirmed: SetupStep[]; firstPlayer: number };
 export type Game = {
   config: Config;
   ready: boolean;
@@ -45,6 +58,7 @@ export type Game = {
   rateIndex: number;
   skip: boolean;
   guide?: TurnGuide;
+  setup?: SetupGuide;
 };
 export type History = { label: string; game: Game }[];
 export type Save = { version: 1; game: Game; history: History };
@@ -136,6 +150,7 @@ export function init(config: Config): Game {
     initialDrawn: 0,
     rateIndex: 0,
     skip: false,
+    setup: { confirmed: [], firstPlayer: 0 },
   };
 }
 export function setupHand(g: Game, player: number, id: string) {
@@ -147,16 +162,74 @@ export function setupHand(g: Game, player: number, id: string) {
   g.hands[player].push(id);
   g.playerDeck = g.playerDeck.filter((x) => x !== id);
 }
+export function setupProgress(g: Game): SetupGuide {
+  return g.setup ?? { confirmed: [], firstPlayer: 0 };
+}
+export function startingHandsReady(g: Game): boolean {
+  return g.hands.every((h) => h.length === g.config.handSize);
+}
+export function initialInfectionsReady(g: Game): boolean {
+  return g.initialDrawn === g.config.initialInfections;
+}
+export function canConfirmSetup(g: Game, step: SetupStep): boolean {
+  if (g.ready || !SETUP_STEPS.includes(step)) return false;
+  if (step === "initial-infections") return initialInfectionsReady(g);
+  if (step === "starting-hands" || step === "epidemic-piles")
+    return startingHandsReady(g);
+  return true;
+}
+export function confirmSetupStep(g: Game, step: SetupStep) {
+  assert(
+    canConfirmSetup(g, step),
+    "Complete the recorded cards for this setup step first.",
+  );
+  const setup = (g.setup ??= setupProgress(g));
+  assert(
+    !setup.confirmed.includes(step),
+    "This setup step is already confirmed.",
+  );
+  setup.confirmed.push(step);
+}
+export function reopenSetupStep(g: Game, step: SetupStep) {
+  const setup = g.setup;
+  assert(
+    !g.ready && setup && setup.confirmed.includes(step),
+    "This setup step is not confirmed.",
+  );
+  setup.confirmed = setup.confirmed.filter((s) => s !== step);
+}
+export function setSetupFirstPlayer(g: Game, player: number) {
+  assert(
+    !g.ready && Number.isInteger(player) && !!g.hands[player],
+    "Select a valid first player.",
+  );
+  const setup = (g.setup ??= setupProgress(g));
+  if (setup.firstPlayer === player) return;
+  setup.firstPlayer = player;
+  setup.confirmed = setup.confirmed.filter((s) => s !== "first-player");
+}
+export function setupComplete(g: Game): boolean {
+  return (
+    !g.ready &&
+    SETUP_STEPS.every(
+      (step) =>
+        setupProgress(g).confirmed.includes(step) && canConfirmSetup(g, step),
+    )
+  );
+}
+export function finishGuidedSetup(g: Game) {
+  assert(setupComplete(g), "Confirm each setup step before starting tracking.");
+  finishSetup(g);
+}
 export function finishSetup(g: Game) {
   assert(
-    !g.ready &&
-      g.hands.every((h) => h.length === g.config.handSize) &&
-      g.initialDrawn === g.config.initialInfections,
+    !g.ready && startingHandsReady(g) && initialInfectionsReady(g),
     "Finish all starting hands and initial infections first.",
   );
   g.piles = makePiles(g.playerDeck.length);
   g.ready = true;
-  g.guide = newGuide(g, 0, 1, DEFAULT_HAND_LIMIT);
+  g.guide = newGuide(g, setupProgress(g).firstPlayer, 1, DEFAULT_HAND_LIMIT);
+  delete g.setup;
 }
 // Guided tracking is optional metadata, never a source of hidden deck order.
 function newGuide(
@@ -576,6 +649,18 @@ export function check(g: Game) {
       g.rateIndex < g.config.rates.length,
     "Epidemic state inconsistent.",
   );
+  if (g.setup) {
+    const { confirmed, firstPlayer } = g.setup;
+    assert(
+      !g.ready &&
+        Number.isInteger(firstPlayer) &&
+        !!g.hands[firstPlayer] &&
+        Array.isArray(confirmed) &&
+        new Set(confirmed).size === confirmed.length &&
+        confirmed.every((step) => canConfirmSetup(g, step)),
+      "Invalid guided setup progress.",
+    );
+  }
   if (g.guide) {
     const t = g.guide;
     assert(
@@ -674,6 +759,7 @@ export function restore(raw: string): Save {
   // One-time correction of the old default, including every undo snapshot.
   // Explicitly configured limits on newer guides are preserved.
   const migrateGuide = (game: Game) => {
+    if (!game.ready && !game.setup) game.setup = setupProgress(game);
     const t = game.guide as
       | (TurnGuide & {
           checkpoint?: { kind: string; city?: string };

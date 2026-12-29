@@ -50,8 +50,9 @@ describe("tracker UI integration", () => {
       target: { value: 1 },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: "Record starting cards" }),
+      screen.getByRole("button", { name: "Confirm configuration" }),
     );
+    fireEvent.click(screen.getByRole("button", { name: "Infection setup" }));
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search Infection cities" }),
       { target: { value: "Sao Paulo" } },
@@ -84,7 +85,7 @@ describe("tracker UI integration", () => {
     fireEvent.click(btn("Airlift"));
     expect(screen.getByText("1 / 1 selected")).toBeTruthy();
     fireEvent.click(
-      screen.getByRole("button", { name: "Record starting cards" }),
+      screen.getByRole("button", { name: "Confirm configuration" }),
     );
     expect(stored().game.config.events.map((e) => e.name)).toEqual([
       "One Quiet Night",
@@ -133,13 +134,28 @@ describe("tracker UI integration", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Record starting cards" }),
+      screen.getByRole("button", { name: "Confirm configuration" }),
     );
+    for (const name of [
+      "Confirm board ready",
+      "Confirm markers ready",
+      "Confirm players ready",
+      "Confirm infection deck ready",
+    ])
+      fireEvent.click(screen.getByRole("button", { name }));
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search Infection cities" }),
       { target: { value: "City 00" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Blue City 00" }));
+    for (const name of [
+      "Confirm initial infections",
+      "Confirm player deck ready",
+      "Confirm starting hands",
+      "Confirm epidemic piles ready",
+      "Confirm first player",
+    ])
+      fireEvent.click(screen.getByRole("button", { name }));
     fireEvent.click(screen.getByRole("button", { name: "Start tracking" }));
     expect(screen.getByRole("heading", { name: "Deck tracker" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Player deck" }));
@@ -167,11 +183,83 @@ describe("tracker UI integration", () => {
     fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
     expect(stored().game.pending).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
-    expect(
-      screen.getByRole("heading", { name: "Record the starting cards" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Game setup" })).toBeTruthy();
     expect(stored().game.config.cities).toHaveLength(48);
     expect(stored().history).toHaveLength(0);
+  });
+  it("guides setup one acknowledgement at a time and shares progress with manual sections", () => {
+    const config = cfg();
+    config.handSize = 1;
+    localStorage.setItem(E.STORAGE_KEY, JSON.stringify(E.fresh(config)));
+    const view = render(<App />);
+    const button = (name: string) =>
+      screen.getByRole("button", { name }) as HTMLButtonElement;
+    const click = (name: string) => fireEvent.click(button(name));
+    expect(
+      screen.getByRole("heading", { name: "Prepare the board" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: "Set starting markers" }),
+    ).toBeNull();
+    click("Review & start");
+    expect(button("Start tracking").disabled).toBe(true);
+    click("Two");
+    click("Confirm first player");
+    expect(stored().game.setup?.firstPlayer).toBe(1);
+    click("Infection setup");
+    expect(button("Confirm initial infections").disabled).toBe(true);
+    click("Confirm infection deck ready");
+    click("Blue City 00");
+    expect(button("Confirm initial infections").disabled).toBe(false);
+    click("Confirm initial infections");
+    click("Player deck setup");
+    expect(button("Confirm starting hands").disabled).toBe(true);
+    expect(button("Confirm epidemic piles ready").disabled).toBe(true);
+    click("Confirm player deck ready");
+    click("Blue City 01");
+    click("Two 0/1");
+    click("Blue City 02");
+    click("Confirm starting hands");
+    expect(screen.getByRole("row", { name: "Pile 1 10 1 11" })).toBeTruthy();
+    click("Confirm epidemic piles ready");
+    click("Guided setup");
+    expect(
+      screen.getByRole("heading", { name: "Prepare the board" }),
+    ).toBeTruthy();
+    click("Confirm board ready");
+    expect(
+      screen.getByRole("heading", { name: "Set starting markers" }),
+    ).toBeTruthy();
+    view.unmount();
+    render(<App />);
+    expect(
+      screen.getByRole("heading", { name: "Set starting markers" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
+    expect(
+      screen.getByRole("heading", { name: "Prepare the board" }),
+    ).toBeTruthy();
+    expect(stored().game.hands).toEqual([["c1"], ["c2"]]);
+    expect(stored().game.infectionDiscard).toEqual(["c0"]);
+    click("Confirm board ready");
+    click("Confirm markers ready");
+    click("Confirm players ready");
+    expect(button("Start tracking").disabled).toBe(false);
+    click("Start tracking");
+    expect(screen.getByRole("heading", { name: "Two's turn" })).toBeTruthy();
+    expect(stored().game.piles.map((p) => p.remaining)).toEqual([
+      11, 11, 10, 10, 10,
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
+    expect(screen.getByRole("heading", { name: "Game setup" })).toBeTruthy();
+    expect(stored().game.setup?.confirmed).toHaveLength(E.SETUP_STEPS.length);
+    expect(button("Start tracking").disabled).toBe(false);
+    click("Review & start");
+    click("One");
+    expect(button("Start tracking").disabled).toBe(true);
+    click("Confirm first player");
+    click("Start tracking");
+    expect(screen.getByRole("heading", { name: "One's turn" })).toBeTruthy();
   });
   it("moves selected hand cards with one direct action button and supports undo", () => {
     const game = E.init(cfg());

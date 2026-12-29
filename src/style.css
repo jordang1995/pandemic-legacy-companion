@@ -940,3 +940,77 @@ footer {
     gap: 4px;
   }
 }
+
+/* The setup checklist stays alongside the current task on wider screens. */
+.setup-guide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.setup-step-progress {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.setup-checklist {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.setup-checklist-step {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.setup-checklist-step small {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.setup-checklist-step.current {
+  border-color: #75a89b;
+  background: var(--light);
+  color: var(--teal);
+}
+.setup-checklist-step.current .step-indicator {
+  background: var(--teal);
+  color: white;
+}
+.setup-pile-table th,
+.setup-pile-table td {
+  padding: 8px;
+}
+.setup-review-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.setup-review-stats > div {
+  background: #f3f6f4;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.setup-review-stats span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+@media (max-width: 760px) {
+  .setup-guide-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .setup-review-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

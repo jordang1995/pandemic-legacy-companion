@@ -269,6 +269,58 @@ describe("manual ownership and correction", () => {
   });
 });
 
+describe("guided setup", () => {
+  it("requires every acknowledgement and complete observations before starting the selected player", () => {
+    const g = E.init(fixture(2, 4, 1));
+    expect(E.setupProgress(g).confirmed).toEqual([]);
+    expect(() => E.confirmSetupStep(g, "initial-infections")).toThrow();
+    expect(() => E.confirmSetupStep(g, "starting-hands")).toThrow();
+    expect(() => E.confirmSetupStep(g, "epidemic-piles")).toThrow();
+    expect(() => E.finishGuidedSetup(g)).toThrow();
+    E.drawInfection(g, "c0");
+    for (let i = 0; i < g.hands.length; i++)
+      for (let j = 0; j < g.config.handSize; j++)
+        E.setupHand(g, i, g.playerDeck[0]);
+    for (const step of E.SETUP_STEPS) E.confirmSetupStep(g, step);
+    expect(E.setupComplete(g)).toBe(true);
+    expect(() => E.confirmSetupStep(g, "board")).toThrow();
+    E.setSetupFirstPlayer(g, 1);
+    expect(E.setupComplete(g)).toBe(false);
+    expect(() => E.finishGuidedSetup(g)).toThrow();
+    E.confirmSetupStep(g, "first-player");
+    E.reopenSetupStep(g, "markers");
+    expect(E.setupComplete(g)).toBe(false);
+    E.confirmSetupStep(g, "markers");
+    E.finishGuidedSetup(g);
+    expect(g.guide).toMatchObject({ player: 1, phase: "actions", number: 1 });
+    expect(g.setup).toBeUndefined();
+    expect(g.piles).toEqual(E.makePiles(g.playerDeck.length));
+    E.check(g);
+  });
+  it("restores an old partial setup without assuming physical confirmations and retains progress through undo", () => {
+    const g = E.init(fixture(2, 4, 2));
+    E.setupHand(g, 0, "c0");
+    E.drawInfection(g, "c0");
+    delete g.setup;
+    const original = E.restore(
+      JSON.stringify({ version: 1, game: g, history: [] }),
+    );
+    expect(original.game.setup).toEqual({ confirmed: [], firstPlayer: 0 });
+    expect(original.game.hands[0]).toEqual(["c0"]);
+    expect(original.game.infectionDiscard).toEqual(["c0"]);
+    const after = E.commit(original, "Confirm board", (g) =>
+      E.confirmSetupStep(g, "board"),
+    );
+    expect(E.restore(JSON.stringify(after)).game.setup?.confirmed).toEqual([
+      "board",
+    ]);
+    const undone = E.rewind(after, 0);
+    expect(undone.game.setup?.confirmed).toEqual([]);
+    expect(undone.game.hands[0]).toEqual(["c0"]);
+    expect(undone.game.infectionDiscard).toEqual(["c0"]);
+  });
+});
+
 describe("guided observation flow", () => {
   it("guides two observed draws, checks the configured hand limit, tracks infections, then rotates players", () => {
     const g = ready(3, 4, 0);

@@ -361,123 +361,496 @@ function SetupForm({
               Cancel
             </button>
           )}
-          <button className="primary">Record starting cards</button>
+          <button className="primary">Confirm configuration</button>
         </div>
       </form>
     </main>
+  );
+}
+type SetupTab = "guided" | "board" | "infection" | "player" | "review";
+const SETUP_TABS: { id: SetupTab; label: string }[] = [
+  { id: "guided", label: "Guided setup" },
+  { id: "board", label: "Board & players" },
+  { id: "infection", label: "Infection setup" },
+  { id: "player", label: "Player deck setup" },
+  { id: "review", label: "Review & start" },
+];
+const SETUP_INFO: Record<
+  E.SetupStep,
+  { title: string; tab: SetupTab; confirm: string }
+> = {
+  board: {
+    title: "Prepare the board",
+    tab: "board",
+    confirm: "Confirm board ready",
+  },
+  markers: {
+    title: "Set starting markers",
+    tab: "board",
+    confirm: "Confirm markers ready",
+  },
+  players: {
+    title: "Prepare players and pieces",
+    tab: "board",
+    confirm: "Confirm players ready",
+  },
+  "infection-deck": {
+    title: "Prepare the infection deck",
+    tab: "infection",
+    confirm: "Confirm infection deck ready",
+  },
+  "initial-infections": {
+    title: "Record initial infections",
+    tab: "infection",
+    confirm: "Confirm initial infections",
+  },
+  "player-deck": {
+    title: "Prepare the player deck",
+    tab: "player",
+    confirm: "Confirm player deck ready",
+  },
+  "starting-hands": {
+    title: "Record starting hands",
+    tab: "player",
+    confirm: "Confirm starting hands",
+  },
+  "epidemic-piles": {
+    title: "Prepare epidemic piles",
+    tab: "player",
+    confirm: "Confirm epidemic piles ready",
+  },
+  "first-player": {
+    title: "Choose the first player",
+    tab: "review",
+    confirm: "Confirm first player",
+  },
+};
+function StartingHands({ g, act }: { g: E.Game; act: Action }) {
+  const [player, setPlayer] = useState(0);
+  const cards = E.playerCards(g.config);
+  const byId = (id: string) => cards.find((c) => c.id === id)!;
+  return (
+    <>
+      <p className="muted">
+        Deal {g.config.handSize} starting card(s) to each player from the
+        physical deck. Select each player and record their actual hand.
+      </p>
+      <div className="section-head">
+        <h3>Starting hands</h3>
+        <span className="pill">
+          {g.hands.flat().length} / {g.hands.length * g.config.handSize}
+        </span>
+      </div>
+      <div className="segmented">
+        {g.config.players.map((name, i) => (
+          <button
+            aria-pressed={player === i}
+            key={i}
+            onClick={() => setPlayer(i)}
+          >
+            {name}{" "}
+            <span>
+              {g.hands[i].length}/{g.config.handSize}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="chips">
+        {g.hands[player].map((id) => (
+          <span key={id}>
+            <Dot card={byId(id)} />
+            {byId(id).name}
+          </span>
+        ))}
+      </div>
+      {g.hands[player].length < g.config.handSize ? (
+        <CardPicker
+          key={player}
+          label="Starting cards"
+          cards={cards.filter((c) => g.playerDeck.includes(c.id))}
+          onPick={(id) =>
+            act(
+              "Starting hand: " +
+                g.config.players[player] +
+                " · " +
+                byId(id).name,
+              (g) => E.setupHand(g, player, id),
+            )
+          }
+        />
+      ) : (
+        <p className="success">Hand complete.</p>
+      )}
+      {!E.startingHandsReady(g) && (
+        <p className="muted">
+          Record every player's complete hand before confirming this step.
+        </p>
+      )}
+    </>
+  );
+}
+function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
+  const byId = (id: string) => g.config.cities.find((c) => c.id === id)!;
+  return (
+    <>
+      <PhysicalReminders
+        items={[
+          "Draw and record the initial infection cards in their observed order.",
+          ...(g.config.initialInfections === 9
+            ? [
+                "For the standard nine-card start, the first, second and third groups of three receive 3, 2 and 1 cubes per city respectively. Follow your current physical instructions if they differ.",
+              ]
+            : [
+                "Apply the initial infections according to your current physical instructions.",
+              ]),
+          "Make sure the physical infection discard and board match the recorded cards.",
+        ]}
+      />
+      <div className="section-head">
+        <h3>Initial infections</h3>
+        <span className="pill">
+          {g.initialDrawn} / {g.config.initialInfections}
+        </span>
+      </div>
+      <div className="chips">
+        {g.infectionDiscard.map((id) => (
+          <span key={id}>
+            <Dot card={byId(id)} />
+            {byId(id).name}
+          </span>
+        ))}
+      </div>
+      {!E.initialInfectionsReady(g) ? (
+        <CardPicker
+          label="Infection cities"
+          cards={g.config.cities.filter((c) =>
+            E.edgeCards(g, "top").includes(c.id),
+          )}
+          onPick={(id) =>
+            act("Initial infection: " + byId(id).name, (g) =>
+              E.drawInfection(g, id),
+            )
+          }
+        />
+      ) : (
+        <p className="success">
+          All initial cards recorded. Confirm once you have applied the physical
+          infections.
+        </p>
+      )}
+    </>
+  );
+}
+function SetupStepCard({
+  g,
+  act,
+  step,
+}: {
+  g: E.Game;
+  act: Action;
+  step: E.SetupStep;
+}) {
+  const info = SETUP_INFO[step];
+  const setup = E.setupProgress(g);
+  const confirmed = setup.confirmed.includes(step);
+  return (
+    <section className="panel action-panel">
+      <div className="section-head">
+        <h2>{info.title}</h2>
+        <span className={"pill " + (confirmed ? "good" : "")}>
+          {confirmed ? "Confirmed" : "Pending"}
+        </span>
+      </div>
+      {step === "board" ? (
+        <PhysicalReminders
+          items={[
+            "Lay out the physical board and the components needed for this game.",
+            "Check the setup instructions you have already unlocked, including any changes that apply to this game.",
+          ]}
+        />
+      ) : step === "markers" ? (
+        <PhysicalReminders
+          items={[
+            "Set the outbreak marker to its starting position.",
+            "Set the infection-rate marker to the beginning of the track (" +
+              g.config.rates[0] +
+              ").",
+            "Prepare the remaining markers and supplies according to your physical instructions.",
+          ]}
+        />
+      ) : step === "players" ? (
+        <PhysicalReminders
+          items={[
+            "Choose each player's character and prepare their player pieces.",
+            "Place starting pawns, stations and any other starting pieces where your current physical setup instructions require them.",
+            "Check that the player order matches the configuration: " +
+              g.config.players.join(" → ") +
+              ".",
+          ]}
+        />
+      ) : step === "infection-deck" ? (
+        <PhysicalReminders
+          items={[
+            "Separate the " +
+              g.config.cities.length +
+              " physical infection cards from the player cards.",
+            "Shuffle the infection deck and leave the discard area empty.",
+          ]}
+        />
+      ) : step === "initial-infections" ? (
+        <InitialInfections g={g} act={act} />
+      ) : step === "player-deck" ? (
+        <>
+          <PhysicalReminders
+            items={[
+              "Set the five epidemic cards aside until after dealing starting hands.",
+              "Include only the funded event cards selected in configuration.",
+              "Shuffle the remaining ordinary player deck before dealing.",
+            ]}
+          />
+          <div className="section-head">
+            <h3>Selected funded events</h3>
+            <span className="pill">{g.config.events.length}</span>
+          </div>
+          {g.config.events.length ? (
+            <div className="chips">
+              {g.config.events.map((card) => (
+                <span key={card.id}>
+                  <Dot card={card} />
+                  {card.name}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">No funded events selected.</p>
+          )}
+        </>
+      ) : step === "starting-hands" ? (
+        <StartingHands g={g} act={act} />
+      ) : step === "epidemic-piles" ? (
+        <>
+          <PhysicalReminders
+            items={[
+              "After dealing starting hands, divide the remaining ordinary player cards into five piles of the indicated sizes.",
+              "Shuffle one physical epidemic card into each pile separately.",
+              "Stack the five piles in the shown top-to-bottom order without mixing them together.",
+            ]}
+          />
+          {E.startingHandsReady(g) ? (
+            <table className="setup-pile-table">
+              <thead>
+                <tr>
+                  <th>Pile (top to bottom)</th>
+                  <th>Ordinary</th>
+                  <th>Epidemic</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {E.makePiles(g.playerDeck.length).map((pile, i) => (
+                  <tr key={i}>
+                    <th scope="row">Pile {i + 1}</th>
+                    <td>{pile.remaining - 1}</td>
+                    <td>1</td>
+                    <td>{pile.remaining}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="notice">
+              Finish recording all starting hands to calculate the pile sizes.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="muted">
+            Determine who starts using your physical game instructions, then
+            select that player here. Subsequent turns follow the configured
+            player order.
+          </p>
+          <div className="segmented" aria-label="First player">
+            {g.config.players.map((name, i) => (
+              <button
+                key={i}
+                aria-pressed={setup.firstPlayer === i}
+                onClick={() => {
+                  if (setup.firstPlayer !== i)
+                    act("Choose first player: " + name, (g) =>
+                      E.setSetupFirstPlayer(g, i),
+                    );
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {confirmed ? (
+        <button
+          className="secondary"
+          onClick={() =>
+            act("Reopen setup: " + info.title, (g) =>
+              E.reopenSetupStep(g, step),
+            )
+          }
+        >
+          Mark {info.title.toLowerCase()} incomplete
+        </button>
+      ) : (
+        <button
+          className="primary"
+          disabled={!E.canConfirmSetup(g, step)}
+          onClick={() =>
+            act("Setup confirmed: " + info.title, (g) =>
+              E.confirmSetupStep(g, step),
+            )
+          }
+        >
+          {info.confirm}
+        </button>
+      )}
+    </section>
+  );
+}
+function SetupChecklist({
+  g,
+  current,
+  onTab,
+}: {
+  g: E.Game;
+  current?: E.SetupStep;
+  onTab: (tab: SetupTab) => void;
+}) {
+  const confirmed = E.setupProgress(g).confirmed;
+  return (
+    <section className="panel">
+      <div className="section-head">
+        <h2>Setup checklist</h2>
+        <span className="pill">
+          {confirmed.length} / {E.SETUP_STEPS.length}
+        </span>
+      </div>
+      <ol className="setup-checklist">
+        {E.SETUP_STEPS.map((step, i) => (
+          <li key={step} aria-current={step === current ? "step" : undefined}>
+            <button
+              className={
+                "setup-checklist-step " + (step === current ? "current" : "")
+              }
+              onClick={() => onTab(SETUP_INFO[step].tab)}
+            >
+              <span className="step-indicator">
+                {confirmed.includes(step) ? "✓" : i + 1}
+              </span>
+              <span>{SETUP_INFO[step].title}</span>
+              <small>
+                {confirmed.includes(step) ? "Confirmed" : "Pending"}
+              </small>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+function SetupReview({ g, onFinish }: { g: E.Game; onFinish: () => void }) {
+  const complete = E.setupComplete(g);
+  return (
+    <section className="panel action-panel">
+      <h2>Ready to start?</h2>
+      <p className="muted">
+        All starting observations and physical setup steps must be confirmed
+        before tracking the first turn.
+      </p>
+      <div className="setup-review-stats">
+        <div>
+          <span>Starting hands</span>
+          <strong>
+            {g.hands.flat().length} / {g.config.handSize * g.hands.length}
+          </strong>
+        </div>
+        <div>
+          <span>Initial infections</span>
+          <strong>
+            {g.initialDrawn} / {g.config.initialInfections}
+          </strong>
+        </div>
+        <div>
+          <span>First player</span>
+          <strong>{g.config.players[E.setupProgress(g).firstPlayer]}</strong>
+        </div>
+      </div>
+      <p className={complete ? "success" : "notice"}>
+        {complete
+          ? "All setup steps confirmed."
+          : "Confirm the remaining setup steps before continuing."}
+      </p>
+      <button className="primary" disabled={!complete} onClick={onFinish}>
+        Start tracking
+      </button>
+    </section>
   );
 }
 function Starting({
   g,
   act,
   onEdit,
+  tab,
+  onTab,
+  onFinish,
 }: {
   g: E.Game;
   act: Action;
   onEdit: () => void;
+  tab: SetupTab;
+  onTab: (tab: SetupTab) => void;
+  onFinish: () => void;
 }) {
-  const [player, setPlayer] = useState(0);
-  const cards = E.playerCards(g.config),
-    byId = (id: string) => cards.find((c) => c.id === id)!;
-  const handReady = g.hands.every((h) => h.length === g.config.handSize),
-    infectionReady = g.initialDrawn === g.config.initialInfections;
+  const confirmed = E.setupProgress(g).confirmed;
+  const current = E.SETUP_STEPS.find((step) => !confirmed.includes(step));
+  const visibleSteps =
+    tab === "guided"
+      ? current
+        ? [current]
+        : []
+      : E.SETUP_STEPS.filter((step) => SETUP_INFO[step].tab === tab);
   return (
     <main>
-      <section className="intro">
-        <span className="eyebrow">SETUP IN PROGRESS</span>
-        <h1>Record the starting cards</h1>
-        <p>
-          Match your physical hands and infection discard. The five player piles
-          will be calculated once setup is complete.
-        </p>
-      </section>
-      <div className="two-col">
-        <section className="panel">
-          <div className="section-head">
-            <h2>Starting hands</h2>
-            <span className="pill">
-              {g.hands.flat().length} / {g.hands.length * g.config.handSize}
-            </span>
-          </div>
-          <div className="segmented">
-            {g.config.players.map((name, i) => (
-              <button
-                aria-pressed={player === i}
-                key={i}
-                onClick={() => setPlayer(i)}
-              >
-                {name}{" "}
-                <span>
-                  {g.hands[i].length}/{g.config.handSize}
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="chips">
-            {g.hands[player].map((id) => (
-              <span key={id}>
-                <Dot card={byId(id)} />
-                {byId(id).name}
-              </span>
-            ))}
-          </div>
-          {g.hands[player].length < g.config.handSize ? (
-            <CardPicker
-              label="Starting cards"
-              cards={cards.filter((c) => g.playerDeck.includes(c.id))}
-              onPick={(id) =>
-                act("Starting hand: " + byId(id).name, (g) =>
-                  E.setupHand(g, player, id),
-                )
-              }
-            />
-          ) : (
-            <p className="success">Hand complete.</p>
-          )}
-        </section>
-        <section className="panel">
-          <div className="section-head">
-            <h2>Initial infections</h2>
-            <span className="pill">
-              {g.initialDrawn} / {g.config.initialInfections}
-            </span>
-          </div>
-          <div className="chips">
-            {g.infectionDiscard.map((id) => (
-              <span key={id}>
-                <Dot card={byId(id)} />
-                {byId(id).name}
-              </span>
-            ))}
-          </div>
-          {!infectionReady ? (
-            <CardPicker
-              label="Infection cities"
-              cards={g.config.cities.filter((c) =>
-                E.edgeCards(g, "top").includes(c.id),
-              )}
-              onPick={(id) =>
-                act("Initial infection: " + byId(id).name, (g) =>
-                  E.drawInfection(g, id),
-                )
-              }
-            />
-          ) : (
-            <p className="success">Initial infections complete.</p>
-          )}
-        </section>
-      </div>
-      <div className="setup-submit">
+      <section className="game-heading">
+        <div>
+          <span className="eyebrow">SETUP IN PROGRESS</span>
+          <h1>Game setup</h1>
+        </div>
         <button className="secondary" onClick={onEdit}>
           Change setup
         </button>
-        <button
-          className="primary"
-          disabled={!handReady || !infectionReady}
-          onClick={() => act("Complete setup", E.finishSetup)}
-        >
-          Start tracking
-        </button>
+      </section>
+      <nav aria-label="Setup sections" className="tabs">
+        {SETUP_TABS.map(({ id, label }) => (
+          <button key={id} aria-pressed={tab === id} onClick={() => onTab(id)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="setup-guide-layout">
+        <div className="column">
+          {tab === "guided" && current && (
+            <div className="setup-step-progress" role="status">
+              Step {E.SETUP_STEPS.indexOf(current) + 1} of{" "}
+              {E.SETUP_STEPS.length} · {confirmed.length} confirmed
+            </div>
+          )}
+          {visibleSteps.map((step) => (
+            <SetupStepCard key={step} g={g} act={act} step={step} />
+          ))}
+          {(tab === "review" || (tab === "guided" && !current)) && (
+            <SetupReview g={g} onFinish={onFinish} />
+          )}
+        </div>
+        <SetupChecklist g={g} current={current} onTab={onTab} />
       </div>
     </main>
   );
@@ -1779,6 +2152,7 @@ export function App() {
       "turn",
     ),
     [editing, setEditing] = useState(false),
+    [setupTab, setSetupTab] = useState<SetupTab>("guided"),
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
   useEffect(() => {
@@ -1811,6 +2185,7 @@ export function App() {
     setEditing(false);
     setError("");
     setTab("turn");
+    setSetupTab("guided");
   };
   const g = save?.game;
   const reset = () => {
@@ -1911,11 +2286,17 @@ export function App() {
         <Starting
           g={g}
           act={act}
+          tab={setupTab}
+          onTab={setSetupTab}
+          onFinish={() => {
+            act("Complete setup", E.finishGuidedSetup);
+            setTab("turn");
+          }}
           onEdit={() => {
             if (
               !save?.history.length ||
               confirm(
-                "Changing setup will replace the recorded starting cards. Continue?",
+                "Changing configuration will reset recorded starting cards and setup confirmations. Continue?",
               )
             )
               setEditing(true);
