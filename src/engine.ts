@@ -1,0 +1,461 @@
+export const COLORS = ["Blue", "Yellow", "Black", "Red"] as const;
+export type Color = (typeof COLORS)[number];
+export type City = { id: string; name: string; color: Color };
+export type Card = { id: string; name: string; color?: Color };
+export type Config = {
+  cities: City[];
+  events: Card[];
+  players: string[];
+  handSize: number;
+  initialInfections: number;
+  rates: number[];
+};
+export type Pile = { remaining: number; epidemic: boolean };
+export type Layer = { cards: string[]; known: boolean };
+export type Game = {
+  config: Config;
+  ready: boolean;
+  hands: string[][];
+  playerDeck: string[];
+  playerDiscard: string[];
+  playerRemoved: string[];
+  piles: Pile[];
+  playerDrawn: number;
+  epidemics: number;
+  pending: number;
+  intensifying: boolean;
+  layers: Layer[];
+  infectionDiscard: string[];
+  infectionRemoved: string[];
+  initialDrawn: number;
+  rateIndex: number;
+  skip: boolean;
+};
+export type History = { label: string; game: Game }[];
+export type Save = { version: 1; game: Game; history: History };
+export const STORAGE_KEY = "deck-companion-v1";
+export const EPIDEMIC = "@epidemic";
+export function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+export function playerCards(config: Config): Card[] {
+  return [...config.cities, ...config.events];
+}
+export function nonempty(layers: Layer[]): Layer[] {
+  return layers.filter((l) => l.cards.length > 0);
+}
+export function infectionCount(g: Game) {
+  return g.layers.reduce((n, l) => n + l.cards.length, 0);
+}
+export function playerCount(g: Game) {
+  return g.ready
+    ? g.piles.reduce((n, p) => n + p.remaining, 0)
+    : g.playerDeck.length;
+}
+export function rate(g: Game) {
+  return g.config.rates[g.rateIndex];
+}
+export function makePiles(n: number): Pile[] {
+  assert(Number.isInteger(n) && n >= 0, "Invalid card count");
+  return Array.from({ length: 5 }, (_, i) => ({
+    remaining: Math.floor(n / 5) + (i < n % 5 ? 1 : 0) + 1,
+    epidemic: true,
+  }));
+}
+export function init(config: Config): Game {
+  const c = structuredClone(config);
+  const ids = playerCards(c).map((x) => x.id);
+  const names = playerCards(c).map((x) => x.name.trim().toLowerCase());
+  assert(
+    c.cities.length === 48 &&
+      new Set(ids).size === ids.length &&
+      !ids.includes(EPIDEMIC),
+    "Enter 48 distinct city cards and unique event IDs.",
+  );
+  assert(
+    names.every(Boolean) && new Set(names).size === names.length,
+    "Each card must have a distinct nonempty name.",
+  );
+  assert(
+    c.cities.every((x) => COLORS.includes(x.color)),
+    "Invalid city color.",
+  );
+  assert(
+    c.players.length >= 2 &&
+      c.players.length <= 4 &&
+      c.players.every((x) => x.trim()),
+    "Enter 2–4 player names.",
+  );
+  assert(
+    Number.isInteger(c.handSize) &&
+      c.handSize >= 0 &&
+      c.handSize * c.players.length <= ids.length,
+    "Invalid starting hand size.",
+  );
+  assert(
+    Number.isInteger(c.initialInfections) &&
+      c.initialInfections >= 0 &&
+      c.initialInfections <= c.cities.length,
+    "Invalid initial infection count.",
+  );
+  assert(
+    c.rates.length === 6 && c.rates.every((x) => Number.isInteger(x) && x > 0),
+    "Enter six positive infection rates.",
+  );
+  return {
+    config: c,
+    ready: false,
+    hands: c.players.map(() => []),
+    playerDeck: ids,
+    playerDiscard: [],
+    playerRemoved: [],
+    piles: [],
+    playerDrawn: 0,
+    epidemics: 0,
+    pending: 0,
+    intensifying: false,
+    layers: [{ cards: c.cities.map((x) => x.id), known: false }],
+    infectionDiscard: [],
+    infectionRemoved: [],
+    initialDrawn: 0,
+    rateIndex: 0,
+    skip: false,
+  };
+}
+export function setupHand(g: Game, player: number, id: string) {
+  assert(
+    !g.ready && g.hands[player] && g.hands[player].length < g.config.handSize,
+    "Starting hand is full.",
+  );
+  assert(g.playerDeck.includes(id), "Card is not available.");
+  g.hands[player].push(id);
+  g.playerDeck = g.playerDeck.filter((x) => x !== id);
+}
+export function finishSetup(g: Game) {
+  assert(
+    !g.ready &&
+      g.hands.every((h) => h.length === g.config.handSize) &&
+      g.initialDrawn === g.config.initialInfections,
+    "Finish all starting hands and initial infections first.",
+  );
+  g.piles = makePiles(g.playerDeck.length);
+  g.ready = true;
+}
+export function currentPile(g: Game) {
+  return g.piles.find((p) => p.remaining > 0);
+}
+export function canDrawRegular(g: Game) {
+  const p = currentPile(g);
+  return !!p && p.remaining > Number(p.epidemic);
+}
+export function canDrawEpidemic(g: Game) {
+  return !!currentPile(g)?.epidemic;
+}
+export function drawPlayer(g: Game, player: number, id: string) {
+  assert(g.ready && g.hands[player], "Finish setup and select a player.");
+  const p = currentPile(g);
+  assert(p, "Player deck is empty.");
+  if (id === EPIDEMIC) {
+    assert(p.epidemic, "This pile has already yielded its epidemic.");
+    p.epidemic = false;
+    g.epidemics++;
+    g.pending++;
+    g.playerDiscard.push(id);
+  } else {
+    assert(
+      canDrawRegular(g) && g.playerDeck.includes(id),
+      "That card cannot be drawn at this position.",
+    );
+    g.playerDeck = g.playerDeck.filter((x) => x !== id);
+    g.hands[player].push(id);
+  }
+  p.remaining--;
+  g.playerDrawn++;
+}
+export function moveHand(
+  g: Game,
+  from: number,
+  id: string,
+  to: number | "discard" | "removed",
+) {
+  assert(
+    g.ready && g.hands[from]?.includes(id),
+    "This card is not in the selected hand.",
+  );
+  assert(
+    to === "discard" || to === "removed" || (to !== from && !!g.hands[to]),
+    "Choose another player or a destination.",
+  );
+  g.hands[from] = g.hands[from].filter((x) => x !== id);
+  if (to === "discard") g.playerDiscard.push(id);
+  else if (to === "removed") g.playerRemoved.push(id);
+  else g.hands[to].push(id);
+}
+export function recoverDiscard(g: Game, id: string, player: number) {
+  assert(
+    g.ready &&
+      id !== EPIDEMIC &&
+      g.playerDiscard.includes(id) &&
+      !!g.hands[player],
+    "Choose a recoverable card and recipient.",
+  );
+  g.playerDiscard = g.playerDiscard.filter((x) => x !== id);
+  g.hands[player].push(id);
+}
+export function edgeCards(g: Game, edge: "top" | "bottom"): string[] {
+  const layers = nonempty(g.layers),
+    l = edge === "top" ? layers[0] : layers.at(-1);
+  if (!l) return [];
+  return l.known
+    ? [edge === "top" ? l.cards[0] : l.cards[l.cards.length - 1]]
+    : l.cards;
+}
+function takeEdge(g: Game, edge: "top" | "bottom", id: string) {
+  assert(
+    edgeCards(g, edge).includes(id),
+    "Card is impossible at this deck position. Check the observation or undo.",
+  );
+  const i = edge === "top" ? 0 : g.layers.length - 1;
+  g.layers[i].cards = g.layers[i].cards.filter((x) => x !== id);
+  g.layers = nonempty(g.layers);
+}
+export function drawInfection(g: Game, id: string) {
+  if (!g.ready)
+    assert(
+      g.initialDrawn < g.config.initialInfections,
+      "Initial infections are complete.",
+    );
+  else
+    assert(
+      g.pending === 0 && !g.skip,
+      "Resolve pending epidemics or acknowledge the skipped phase first.",
+    );
+  takeEdge(g, "top", id);
+  g.infectionDiscard.push(id);
+  if (!g.ready) g.initialDrawn++;
+}
+export function recordEpidemicBottom(g: Game, bottom: string) {
+  assert(
+    g.ready && g.pending > 0 && !g.intensifying,
+    "No epidemic bottom draw is pending.",
+  );
+  takeEdge(g, "bottom", bottom);
+  g.infectionDiscard.push(bottom);
+  g.rateIndex++;
+  g.intensifying = true;
+}
+export function intensify(g: Game) {
+  assert(g.intensifying && g.pending > 0, "No intensify step is pending.");
+  if (g.infectionDiscard.length)
+    g.layers.unshift({ cards: [...g.infectionDiscard], known: false });
+  g.infectionDiscard = [];
+  g.pending--;
+  g.intensifying = false;
+}
+export function resolveEpidemic(g: Game, bottom: string) {
+  recordEpidemicBottom(g, bottom);
+  intensify(g);
+}
+export function removeInfectionDiscard(g: Game, id: string) {
+  assert(
+    g.ready && g.infectionDiscard.includes(id),
+    "Choose a card in the infection discard.",
+  );
+  g.infectionDiscard = g.infectionDiscard.filter((x) => x !== id);
+  g.infectionRemoved.push(id);
+}
+export function revealTop(g: Game, observed: string[], reordered: string[]) {
+  assert(
+    g.ready &&
+      observed.length > 0 &&
+      observed.length === reordered.length &&
+      new Set(observed).size === observed.length &&
+      new Set(reordered).size === reordered.length &&
+      observed.every((x) => reordered.includes(x)),
+    "Reorder exactly the observed cards.",
+  );
+  for (const id of observed) takeEdge(g, "top", id);
+  g.layers.unshift({ cards: [...reordered], known: true });
+}
+export function setSkip(g: Game) {
+  assert(g.ready && !g.skip, "A skip is already recorded.");
+  g.skip = true;
+}
+export function acknowledgeSkip(g: Game) {
+  assert(
+    g.skip && !g.pending,
+    "No skipped phase available; resolve epidemics first.",
+  );
+  g.skip = false;
+}
+export function infectionProbability(g: Game, id: string, draws: number) {
+  let left = Math.max(0, Math.min(draws, infectionCount(g)));
+  for (const l of g.layers) {
+    if (!left) break;
+    const k = Math.min(left, l.cards.length),
+      pos = l.cards.indexOf(id);
+    if (pos >= 0) return l.known ? Number(pos < k) : k / l.cards.length;
+    left -= k;
+  }
+  return 0;
+}
+// Enumerate the number of epidemic cards among the next k positions.
+// A pile contains either zero or one epidemic, uniformly distributed.
+export function epidemicDistribution(piles: Pile[], draws: number): number[] {
+  let left = Math.max(0, draws),
+    result = [1];
+  for (const p of piles) {
+    if (!p.remaining || !left) continue;
+    const k = Math.min(left, p.remaining),
+      q = p.epidemic ? k / p.remaining : 0;
+    const next = Array(result.length + 1).fill(0) as number[];
+    for (let i = 0; i < result.length; i++) {
+      next[i] += result[i] * (1 - q);
+      next[i + 1] += result[i] * q;
+    }
+    result = next;
+    left -= k;
+  }
+  return result;
+}
+export function epidemicProbability(g: Game, draws = 2) {
+  return 1 - epidemicDistribution(g.piles, draws)[0];
+}
+function miss(n: number, targets: number, k: number) {
+  if (k > n - targets) return 0;
+  let prob = 1;
+  for (let i = 0; i < k; i++) prob *= (n - targets - i) / (n - i);
+  return prob;
+}
+export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
+  assert(g.ready, "Finish setup first.");
+  const n = g.playerDeck.length,
+    t = new Set(ids.filter((id) => g.playerDeck.includes(id))).size;
+  const k = Math.min(draws, playerCount(g)),
+    dist = epidemicDistribution(g.piles, k);
+  if (!t || !k) return 0;
+  return Math.max(
+    0,
+    Math.min(
+      1,
+      dist.reduce(
+        (p, q, e) => p + (q > 0 ? q * (1 - miss(n, t, k - e)) : 0),
+        0,
+      ),
+    ),
+  );
+}
+export function check(g: Game) {
+  // Every physical non-epidemic card must be in precisely one location.
+  const all = playerCards(g.config).map((c) => c.id);
+  const observed = [
+    ...g.playerDeck,
+    ...g.hands.flat(),
+    ...g.playerDiscard.filter((x) => x !== EPIDEMIC),
+    ...g.playerRemoved,
+  ];
+  assert(
+    observed.length === all.length &&
+      new Set(observed).size === all.length &&
+      observed.every((x) => all.includes(x)),
+    "Player card conservation failed.",
+  );
+  const cities = g.config.cities.map((c) => c.id),
+    infections = [
+      ...g.layers.flatMap((l) => l.cards),
+      ...g.infectionDiscard,
+      ...g.infectionRemoved,
+    ];
+  assert(
+    infections.length === cities.length &&
+      new Set(infections).size === cities.length &&
+      infections.every((x) => cities.includes(x)),
+    "Infection card conservation failed.",
+  );
+  assert(
+    g.hands.length === g.config.players.length &&
+      g.layers.every((l) => l.cards.length > 0 && typeof l.known === "boolean"),
+    "Invalid state.",
+  );
+  assert(
+    g.pending >= 0 &&
+      g.pending <= g.epidemics &&
+      typeof g.intensifying === "boolean" &&
+      (!g.intensifying || g.pending > 0) &&
+      g.rateIndex === g.epidemics - g.pending + Number(g.intensifying) &&
+      g.rateIndex < g.config.rates.length,
+    "Epidemic state inconsistent.",
+  );
+  if (g.ready) {
+    assert(
+      g.piles.length === 5 &&
+        g.piles.every(
+          (p) =>
+            Number.isInteger(p.remaining) &&
+            p.remaining >= Number(p.epidemic) &&
+            typeof p.epidemic === "boolean",
+        ),
+      "Invalid epidemic piles.",
+    );
+    assert(
+      g.piles.reduce((n, p) => n + p.remaining - Number(p.epidemic), 0) ===
+        g.playerDeck.length &&
+        g.epidemics + g.piles.filter((p) => p.epidemic).length === 5,
+      "Player pile conservation failed.",
+    );
+    assert(
+      g.playerDiscard.filter((x) => x === EPIDEMIC).length === g.epidemics,
+      "Epidemic discard count inconsistent.",
+    );
+    assert(
+      g.playerDrawn ===
+        all.length -
+          g.config.players.length * g.config.handSize +
+          5 -
+          playerCount(g),
+      "Player draw count inconsistent.",
+    );
+  }
+}
+export function commit(
+  save: Save,
+  label: string,
+  action: (g: Game) => void,
+): Save {
+  const game = structuredClone(save.game);
+  action(game);
+  check(game);
+  return {
+    version: 1,
+    game,
+    history: [...save.history, { label, game: save.game }],
+  };
+}
+export function rewind(save: Save, index: number): Save {
+  assert(
+    Number.isInteger(index) && index >= 0 && index < save.history.length,
+    "No history at that position.",
+  );
+  return {
+    version: 1,
+    game: save.history[index].game,
+    history: save.history.slice(0, index),
+  };
+}
+export function fresh(config: Config): Save {
+  return { version: 1, game: init(config), history: [] };
+}
+export function restore(raw: string): Save {
+  const saved = JSON.parse(raw) as Save;
+  assert(
+    saved.version === 1 && Array.isArray(saved.history) && !!saved.game,
+    "Unsupported save format.",
+  );
+  init(saved.game.config);
+  check(saved.game);
+  for (const entry of saved.history) {
+    assert(typeof entry.label === "string", "Invalid history.");
+    check(entry.game);
+  }
+  return saved;
+}

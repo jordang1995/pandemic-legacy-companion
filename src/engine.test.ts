@@ -1,0 +1,270 @@
+import { describe, it, expect } from "vitest";
+import * as E from "./engine";
+
+export function fixture(players = 2, funding = 4, initial = 0): E.Config {
+  return {
+    cities: Array.from({ length: 48 }, (_, i) => ({
+      id: "c" + i,
+      name: "Test City " + i,
+      color: E.COLORS[Math.floor(i / 12)],
+    })),
+    events: Array.from({ length: funding }, (_, i) => ({
+      id: "e" + i,
+      name: "Test Event " + i,
+    })),
+    players: Array.from({ length: players }, (_, i) => "P" + (i + 1)),
+    handSize: { 2: 4, 3: 3, 4: 2 }[players]!,
+    initialInfections: initial,
+    rates: [2, 2, 2, 3, 3, 4],
+  };
+}
+function ready(players = 2, funding = 4, initial = 0) {
+  const g = E.init(fixture(players, funding, initial));
+  for (let i = 0; i < players; i++)
+    for (let j = 0; j < g.config.handSize; j++)
+      E.setupHand(g, i, g.playerDeck[0]);
+  for (let j = 0; j < initial; j++) E.drawInfection(g, "c" + j);
+  E.finishSetup(g);
+  E.check(g);
+  return g;
+}
+function regular(g: E.Game) {
+  E.drawPlayer(g, 0, g.playerDeck[0]);
+}
+describe("setup and player distribution", () => {
+  it("initial infection and player probabilities are exact", () => {
+    const g = ready(2, 4, 9);
+    expect(E.infectionProbability(g, "c0", 1)).toBe(0);
+    expect(E.infectionProbability(g, "c9", 1)).toBeCloseTo(1 / 39);
+    expect(E.infectionProbability(g, "c9", 2)).toBeCloseTo(2 / 39);
+    expect(g.piles.map((p) => p.remaining)).toEqual([10, 10, 10, 10, 9]);
+    expect(E.epidemicProbability(g)).toBeCloseTo(2 / 10);
+    expect(E.playerTargetProbability(g, ["c10"])).toBeCloseTo((2 - 0.2) / 44);
+    expect(E.playerTargetProbability(g, ["e0"])).toBeCloseTo((2 - 0.2) / 44);
+    expect(E.playerTargetProbability(g, ["c0"])).toBe(0);
+  });
+  it.each([2, 3, 4])(
+    "uses correct sizes across funding levels for %i players",
+    (players) => {
+      for (let f = 0; f <= 10; f++) {
+        const g = ready(players, f),
+          n = 48 + f - g.config.handSize * players;
+        expect(E.playerCount(g)).toBe(n + 5);
+        expect(
+          g.piles.every(
+            (p, i) =>
+              p.epidemic && (!i || p.remaining <= g.piles[i - 1].remaining),
+          ),
+        ).toBe(true);
+        expect(g.piles[0].remaining - g.piles[4].remaining).toBeLessThanOrEqual(
+          1,
+        );
+      }
+    },
+  );
+  it("supports forced epidemic, boundary crossings, and consecutive observed epidemics", () => {
+    const g = ready();
+    for (let i = 0; i < 9; i++) regular(g);
+    expect(E.canDrawRegular(g)).toBe(false);
+    expect(E.epidemicProbability(g, 1)).toBe(1);
+    expect(E.epidemicDistribution(g.piles, 2)[2]).toBeCloseTo(1 / 10);
+    expect(E.epidemicProbability(g, 2)).toBe(1);
+    expect(E.playerTargetProbability(g, [g.playerDeck[0]], 2)).toBeCloseTo(
+      0.9 / g.playerDeck.length,
+    );
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    expect(g.pending).toBe(2);
+    expect(E.epidemicProbability(g)).toBe(0);
+    E.resolveEpidemic(g, "c47");
+    E.resolveEpidemic(g, "c46");
+    expect(g.rateIndex).toBe(2);
+    expect(g.pending).toBe(0);
+    E.check(g);
+    expect(g.layers.map((l) => l.cards.length)).toEqual([1, 1, 46]);
+  });
+  it("crossing a pile with already observed epidemic conditions the next probability", () => {
+    const g = ready();
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    for (let i = 0; i < 8; i++) regular(g);
+    expect(E.epidemicProbability(g, 1)).toBe(0);
+    expect(E.epidemicProbability(g, 2)).toBeCloseTo(1 / 10);
+    expect(E.playerTargetProbability(g, [g.playerDeck[0]], 2)).toBeCloseTo(
+      1.9 / g.playerDeck.length,
+    );
+    expect(() => {
+      E.drawPlayer(g, 0, E.EPIDEMIC);
+    }).toThrow();
+  });
+  it("enumerates two-pile combinations and hypergeometric target probability independently", () => {
+    // Complete enumeration of all distinct allocations with two unknown epidemic
+    // positions, four distinct normal cards, group sizes 3+3.
+    const piles = [
+      { remaining: 3, epidemic: true },
+      { remaining: 3, epidemic: true },
+    ];
+    const perm = (a: string[]): string[][] =>
+      a.length === 0
+        ? [[]]
+        : a.flatMap((v, i) =>
+            perm(a.filter((_, j) => j !== i)).map((t) => [v, ...t]),
+          );
+    const decks = perm(["A", "B", "C", "D", "X", "Y"]).filter(
+      (d) => d.slice(0, 3).includes("X") && d.slice(3).includes("Y"),
+    );
+    for (let k = 1; k <= 6; k++) {
+      const dist = E.epidemicDistribution(piles, k);
+      for (let e = 0; e < dist.length; e++)
+        expect(dist[e]).toBeCloseTo(
+          decks.filter(
+            (d) =>
+              d.slice(0, k).filter((x) => x === "X" || x === "Y").length === e,
+          ).length / decks.length,
+        );
+      const g = { ...ready(), piles, playerDeck: ["A", "B", "C", "D"] };
+      expect(E.playerTargetProbability(g, ["A", "B"], k)).toBeCloseTo(
+        decks.filter((d) => d.slice(0, k).some((x) => x === "A" || x === "B"))
+          .length / decks.length,
+      );
+    }
+  });
+  it("handles empty deck and 100% target boundary", () => {
+    const g = ready();
+    g.piles = [{ remaining: 0, epidemic: false }];
+    g.playerDeck = [];
+    expect(E.epidemicProbability(g)).toBe(0);
+    expect(E.playerTargetProbability(g, ["c1"])).toBe(0);
+    g.piles = [{ remaining: 1, epidemic: false }];
+    g.playerDeck = ["c1"];
+    expect(E.playerTargetProbability(g, ["c1"])).toBe(1);
+  });
+});
+describe("infection layers and effects", () => {
+  it("preserves unexhausted layers and handles full phase crossing multiple layers", () => {
+    const g = ready(2, 4, 3);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    E.resolveEpidemic(g, "c47");
+    E.drawInfection(g, "c0");
+    for (let i = 0; i < 9; i++) regular(g);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    E.resolveEpidemic(g, "c46");
+    expect(g.layers.map((l) => l.cards.length)).toEqual([2, 3, 43]);
+    expect(E.infectionProbability(g, "c0", 1)).toBe(0.5);
+    expect(E.infectionProbability(g, "c1", 2)).toBe(0);
+    expect(E.infectionProbability(g, "c1", 3)).toBeCloseTo(1 / 3);
+    expect(E.infectionProbability(g, "c3", 6)).toBeCloseTo(1 / 43);
+    expect(E.infectionProbability(g, "c3", 48)).toBe(1);
+    expect(() => E.drawInfection(g, "c3")).toThrow();
+    E.check(g);
+  });
+  it("reveals top order across groups and preserves remaining unknown layers", () => {
+    const g = ready(2, 0, 2);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    E.resolveEpidemic(g, "c47");
+    E.revealTop(g, ["c1", "c0", "c47", "c5"], ["c5", "c0", "c47", "c1"]);
+    expect(E.edgeCards(g, "top")).toEqual(["c5"]);
+    expect(E.infectionProbability(g, "c5", 1)).toBe(1);
+    expect(E.infectionProbability(g, "c0", 1)).toBe(0);
+    expect(E.infectionProbability(g, "c0", 2)).toBe(1);
+    expect(E.infectionProbability(g, "c2", 5)).toBeCloseTo(1 / 44);
+    E.drawInfection(g, "c5");
+    expect(E.edgeCards(g, "top")).toEqual(["c0"]);
+    E.removeInfectionDiscard(g, "c5");
+    expect(E.infectionProbability(g, "c5", 48)).toBe(0);
+    E.check(g);
+  });
+  it("rejects illegal revealed order without altering saved game", () => {
+    const g = ready(2, 0, 2);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    E.resolveEpidemic(g, "c47");
+    const save: E.Save = { version: 1, game: g, history: [] };
+    const before = JSON.stringify(save);
+    expect(() =>
+      E.commit(save, "Bad reveal", (x) =>
+        E.revealTop(x, ["c1", "c4"], ["c4", "c1"]),
+      ),
+    ).toThrow();
+    expect(JSON.stringify(save)).toBe(before);
+  });
+  it("handles empty discard, singleton layers, and skipped phase", () => {
+    const g = ready(2, 0, 0);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    E.resolveEpidemic(g, "c47");
+    expect(g.layers[0].cards).toEqual(["c47"]);
+    expect(E.infectionProbability(g, "c47", 1)).toBe(1);
+    E.setSkip(g);
+    expect(() => E.drawInfection(g, "c47")).toThrow();
+    E.acknowledgeSkip(g);
+    E.drawInfection(g, "c47");
+    expect(g.infectionDiscard).toEqual(["c47"]);
+    E.check(g);
+  });
+  it("can pause before intensify and handle a discard emptied by an observed effect", () => {
+    const g = ready(2, 0, 0);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    E.recordEpidemicBottom(g, "c47");
+    expect(g.intensifying).toBe(true);
+    expect(g.rateIndex).toBe(1);
+    E.check(g);
+    E.removeInfectionDiscard(g, "c47");
+    E.intensify(g);
+    expect(g.layers.map((l) => l.cards.length)).toEqual([47]);
+    expect(g.pending).toBe(0);
+    expect(g.infectionRemoved).toEqual(["c47"]);
+    E.check(g);
+  });
+  it("removes discarded infections permanently even after intensify", () => {
+    const g = ready(2, 0, 2);
+    E.removeInfectionDiscard(g, "c0");
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    E.resolveEpidemic(g, "c47");
+    expect(g.layers[0].cards).toEqual(["c1", "c47"]);
+    expect(g.infectionRemoved).toEqual(["c0"]);
+    E.check(g);
+  });
+});
+describe("manual ownership and correction", () => {
+  it("moves, discards, retrieves, and removes individual player cards", () => {
+    const g = ready();
+    E.moveHand(g, 0, "c0", 1);
+    expect(g.hands[1]).toContain("c0");
+    E.moveHand(g, 1, "c0", "discard");
+    expect(g.playerDiscard).toContain("c0");
+    E.recoverDiscard(g, "c0", 0);
+    expect(g.hands[0]).toContain("c0");
+    E.moveHand(g, 0, "c0", "removed");
+    expect(g.playerRemoved).toContain("c0");
+    E.check(g);
+  });
+  it("undo restores epidemic, bottom card, layers, rate, hands, and probabilities", () => {
+    const original: E.Save = { version: 1, game: ready(), history: [] };
+    const first = E.commit(original, "epidemic", (g) =>
+      E.drawPlayer(g, 0, E.EPIDEMIC),
+    );
+    const second = E.commit(first, "intensify", (g) =>
+      E.resolveEpidemic(g, "c47"),
+    );
+    const third = E.commit(second, "draw", (g) => E.drawPlayer(g, 1, "c9"));
+    expect(E.rewind(third, 2)).toEqual(second);
+    expect(E.rewind(third, 1)).toEqual(first);
+    expect(E.rewind(third, 0)).toEqual(original);
+    expect(E.epidemicProbability(E.rewind(third, 0).game)).toBeCloseTo(
+      E.epidemicProbability(original.game),
+    );
+  });
+  it("roundtrips full save and history; rejects corrupt card state", () => {
+    const original: E.Save = { version: 1, game: ready(), history: [] };
+    const save = E.commit(original, "draw", (g) => E.drawPlayer(g, 0, "c11"));
+    expect(E.restore(JSON.stringify(save))).toEqual(save);
+    const bad = structuredClone(save);
+    bad.game.playerDeck.push("c11");
+    expect(() => E.restore(JSON.stringify(bad))).toThrow();
+    expect(() => E.restore("bad json")).toThrow();
+  });
+  it("rejects duplicate city names and incomplete setup", () => {
+    const c = fixture();
+    c.cities[0].name = c.cities[1].name;
+    expect(() => E.init(c)).toThrow();
+    expect(() => E.finishSetup(E.init(fixture()))).toThrow();
+  });
+});
