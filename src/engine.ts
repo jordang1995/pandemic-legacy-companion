@@ -5,6 +5,11 @@ export const COLORS = ["Blue", "Yellow", "Black", "Red"] as const;
 export type Color = (typeof COLORS)[number];
 export type City = { id: string; name: string; color: Color };
 export type Card = { id: string; name: string; color?: Color };
+export type SetupRandomization = {
+  events: boolean;
+  characters: boolean;
+  order: boolean;
+};
 export type Config = {
   cities: City[];
   events: Card[];
@@ -21,6 +26,7 @@ export type Config = {
   infectionMode?: "physical" | "digital";
   playerMode?: "physical" | "digital";
   cubeSettings?: B.CubeSettings;
+  setupRandomization?: SetupRandomization;
 };
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
@@ -135,6 +141,16 @@ export function makePiles(n: number): Pile[] {
   }));
 }
 export function validateConfig(c: Config): void {
+  assert(
+    c.setupRandomization === undefined ||
+      (c.setupRandomization !== null &&
+        ["events", "characters", "order"].every(
+          (key) =>
+            typeof c.setupRandomization![key as keyof SetupRandomization] ===
+            "boolean",
+        )),
+    "Invalid setup randomization preferences.",
+  );
   if (c.cubeSettings !== undefined)
     B.validateCubeSettings(c.cubeSettings, c.initialInfections);
   const ids = playerCards(c).map((x) => x.id);
@@ -217,7 +233,7 @@ export function init(config: Config): Game {
   const c = structuredClone(config);
   validateConfig(c);
   const ids = playerCards(c).map((card) => card.id);
-  return {
+  const g: Game = {
     config: c,
     ready: false,
     ...(c.cubeSettings ? { cubes: B.newCubeTracker() } : {}),
@@ -248,6 +264,10 @@ export function init(config: Config): Game {
     skip: false,
     setup: { confirmed: [], order: [] },
   };
+  // Choose once, at game creation. No randomness during rendering or restore.
+  if (c.setupRandomization?.order) g.setup!.order = randomPlayerOrder(g);
+  if (c.setupRandomization?.characters) fillRandomCharacters(g);
+  return g;
 }
 export function setupHand(g: Game, player: number, id: string) {
   assert(
@@ -571,7 +591,16 @@ export function setCharacterCatalogue(g: Game, names: string[]) {
   g.characterAssignments = getCharacterAssignments(g).map((name) =>
     name && names.includes(name) ? name : null,
   );
+  if (g.config.setupRandomization?.characters) fillRandomCharacters(g);
   invalidateSetup(g, "players");
+}
+function fillRandomCharacters(g: Game) {
+  const names = getAvailableCharacters(g);
+  if (names.length < g.config.players.length) return;
+  const current = getCharacterAssignments(g);
+  if (current.every(Boolean)) return;
+  const remaining = shuffled(names.filter((name) => !current.includes(name)));
+  g.characterAssignments = current.map((name) => name ?? remaining.shift()!);
 }
 export function setCharacterAssignments(
   g: Game,

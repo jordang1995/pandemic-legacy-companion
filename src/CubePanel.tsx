@@ -244,7 +244,7 @@ export function CubePanel({ g, act }: { g: E.Game; act: Action }) {
       <section className="panel">
         <h2>Cube tracking is off</h2>
         <p>
-          Enable automatic placements in Game details for your next game.
+          Enable automatic placements in Configuration for your next game.
           Existing deck observations are unchanged.
         </p>
       </section>

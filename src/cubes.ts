@@ -49,7 +49,13 @@ export function resizeCubeSettings(
 ): CubeSettings | undefined {
   if (!settings || !whole(count, 48) || settings.initial.length === count)
     return settings;
-  return { ...settings, initial: defaultCubeSettings(count).initial };
+  // Setup may change the number of draws, not the configured amounts. Keep
+  // the saved prefix, and use the default amount for additional positions.
+  const defaults = defaultCubeSettings(count).initial;
+  return {
+    ...settings,
+    initial: defaults.map((amount, i) => settings.initial[i] ?? amount),
+  };
 }
 export function validateCubeSettings(settings: CubeSettings, count: number) {
   requireValid(

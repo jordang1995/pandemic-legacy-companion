@@ -12,7 +12,7 @@ import { App } from "./main";
 import * as E from "./engine";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
-import { CONFIGURATION_KEY } from "./configuration";
+import { CONFIGURATION_KEY, configurationFromGame } from "./configuration";
 function cfg(): E.Config {
   return {
     cities: Array.from({ length: 48 }, (_, i) => ({
@@ -27,6 +27,19 @@ function cfg(): E.Config {
     rates: [2, 2, 2, 3, 3, 4],
   };
 }
+// These cases explicitly exercise the still-supported manual setup/deck modes.
+function manualDefaults() {
+  localStorage.setItem(
+    CONFIGURATION_KEY,
+    JSON.stringify({
+      ...configurationFromGame(),
+      infectionMode: "physical",
+      playerMode: "physical",
+      cubeSettings: undefined,
+      setupRandomization: { events: false, characters: false, order: false },
+    }),
+  );
+}
 function stored() {
   return E.restore(localStorage.getItem(E.STORAGE_KEY)!);
 }
@@ -40,6 +53,7 @@ afterEach(() => {
 });
 describe("tracker UI integration", () => {
   it("prefills 48 unique editable cities, twelve per color, and supports accent-insensitive search", () => {
+    manualDefaults();
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
     expect(
@@ -80,6 +94,7 @@ describe("tracker UI integration", () => {
     expect(stored().game.config.cities).toHaveLength(48);
   });
   it("selects only the requested number of photographed events and retains the chosen catalogue", () => {
+    manualDefaults();
     render(<App />);
     const btn = (name: string) =>
       screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -114,6 +129,7 @@ describe("tracker UI integration", () => {
     expect(btn("Forecast").getAttribute("aria-pressed")).toBe("false");
   });
   it("keeps optional event names and the city editor collapsed while using numeric rate controls", () => {
+    manualDefaults();
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
     const custom = screen.getByText("Additional event names");
@@ -195,10 +211,15 @@ describe("tracker UI integration", () => {
     expect(fresh.config.eventCatalogue).toContain("Observed Event");
     expect(fresh.infectionDiscard).toEqual([]);
     expect(fresh.setup?.confirmed).toEqual([]);
-    expect(fresh.setup?.order).toEqual([]);
-    expect(E.getCharacterAssignments(fresh)).toEqual([null, null]);
+    expect([...fresh.setup!.order].sort()).toEqual([0, 1]);
+    expect(new Set(E.getCharacterAssignments(fresh)).size).toBe(2);
+    expect(E.getCharacterAssignments(fresh).every(Boolean)).toBe(true);
+    expect(fresh.digitalPlayer).toBeTruthy();
+    expect(fresh.digitalInfection).toBeTruthy();
+    expect(fresh.cubes).toBeTruthy();
   });
   it("keeps saved character availability but clears per-game choices on reset", () => {
+    manualDefaults();
     render(<App />);
     const click = (name: string) =>
       fireEvent.click(screen.getByRole("button", { name }));
@@ -233,6 +254,7 @@ describe("tracker UI integration", () => {
     ).not.toContain("Medic");
   });
   it("configures catalogue, records initial observations, tracks draws, restores & undoes", () => {
+    manualDefaults();
     const view = render(<App />);
     expect(screen.getByRole("heading", { name: "Game setup" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
@@ -888,6 +910,7 @@ describe("tracker UI integration", () => {
     ).toBeTruthy();
   });
   it("offers a persistent digital deck default and draws initial infections without a card picker", () => {
+    manualDefaults();
     const view = render(<App />);
     const click = (name: string) =>
       fireEvent.click(screen.getByRole("button", { name }));
@@ -1052,6 +1075,7 @@ describe("tracker UI integration", () => {
     ).toBeNull();
   });
   it("supports independent digital deck defaults, deals all starting hands, and keeps deal and pile order after undo", () => {
+    manualDefaults();
     const view = render(<App />);
     const button = (name: string) =>
       screen.getByRole("button", { name }) as HTMLButtonElement;

@@ -1,10 +1,16 @@
 // App configuration is independent of the observed game and its undo history.
 import * as E from "./engine";
+import * as B from "./cubes";
 import { DEFAULT_CITIES } from "./cityCatalogue";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 
 export const CONFIGURATION_KEY = "deck-companion-configuration-v1";
+export const defaultSetupRandomization = (): E.SetupRandomization => ({
+  events: true,
+  characters: true,
+  order: true,
+});
 export type Configuration = {
   cities: E.City[];
   eventCatalogue: string[];
@@ -16,6 +22,7 @@ export type Configuration = {
   infectionMode?: E.Config["infectionMode"];
   playerMode?: E.Config["playerMode"];
   cubeSettings?: E.Config["cubeSettings"];
+  setupRandomization?: E.SetupRandomization;
 };
 const unique = (names: readonly string[]) =>
   names.filter(
@@ -52,8 +59,10 @@ export function configurationFromGame(game?: E.Config): Configuration {
     initialInfections: 9,
     rates: game?.rates ?? [2, 2, 2, 3, 3, 4],
     handLimit: E.DEFAULT_HAND_LIMIT,
-    infectionMode: "physical",
-    playerMode: "physical",
+    infectionMode: "digital",
+    playerMode: "digital",
+    setupRandomization: defaultSetupRandomization(),
+    cubeSettings: B.defaultCubeSettings(9),
   };
 }
 
@@ -63,6 +72,11 @@ export function newGameConfig(
 ): E.Config {
   return {
     ...structuredClone(config),
+    infectionMode: config.infectionMode ?? "digital",
+    playerMode: config.playerMode ?? "digital",
+    setupRandomization: structuredClone(
+      config.setupRandomization ?? defaultSetupRandomization(),
+    ),
     players: [...players],
     handSize:
       ({ 2: 4, 3: 3, 4: 2 } as Record<number, number>)[players.length] ?? 4,
@@ -82,6 +96,24 @@ export function validateConfiguration(config: Configuration): Configuration {
     config.characters.every((name) => config.characterCatalogue.includes(name)),
     "Available characters must be in the character catalogue.",
   );
-  E.validateConfig(newGameConfig(config));
+  E.validateConfig({
+    ...newGameConfig(config),
+    setupRandomization: config.setupRandomization,
+  });
   return config;
+}
+
+// One-time upgrade of old defaults, not of an active game. The user requested
+// both digital defaults and automatic setup. Later explicit preferences persist.
+export function restoreConfiguration(raw: string): Configuration {
+  const prior = validateConfiguration(JSON.parse(raw));
+  if (prior.setupRandomization !== undefined) return prior;
+  return validateConfiguration({
+    ...prior,
+    infectionMode: "digital",
+    playerMode: "digital",
+    setupRandomization: defaultSetupRandomization(),
+    cubeSettings:
+      prior.cubeSettings ?? B.defaultCubeSettings(prior.initialInfections),
+  });
 }

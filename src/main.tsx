@@ -14,6 +14,8 @@ import {
   CONFIGURATION_KEY,
   Configuration,
   configurationFromGame,
+  defaultSetupRandomization,
+  restoreConfiguration,
   newGameConfig,
   validateConfiguration,
 } from "./configuration";
@@ -215,6 +217,16 @@ function GameDetailsForm({
       ) === i,
   );
   const selectedCount = form.events.length;
+  const autoEvents = baseline.setupRandomization?.events ?? false;
+  function setFunding(count: number) {
+    const valid =
+      Number.isInteger(count) && count >= 0 && count <= eventOptions.length;
+    const events =
+      autoEvents && valid && count !== form.funding
+        ? E.shuffled(eventOptions).slice(0, count)
+        : form.events;
+    setForm((f) => ({ ...f, funding: count, events }));
+  }
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (initial && !dirty) return;
@@ -389,9 +401,7 @@ function GameDetailsForm({
               min={0}
               max={eventOptions.length}
               value={form.funding}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, funding: Number(e.target.value) }))
-              }
+              onChange={(e) => setFunding(Number(e.target.value))}
             />
           </label>
 
@@ -407,9 +417,11 @@ function GameDetailsForm({
             </span>
           </div>
           <p className="muted">
-            {form.playerMode === "digital"
-              ? "Set funding, then select the event names available for this game."
-              : "Set funding, then select the corresponding event cards from your physical deck."}
+            {autoEvents
+              ? "Set funding to randomly select that many available events. Deselect or replace choices manually, or randomize again."
+              : form.playerMode === "digital"
+                ? "Set funding, then select the event names available for this game."
+                : "Set funding, then select the corresponding event cards from your physical deck."}
           </p>
           <button
             type="button"
@@ -419,12 +431,10 @@ function GameDetailsForm({
               form.funding < 1 ||
               form.funding > eventOptions.length
             }
-            onClick={() =>
-              setForm((f) => ({
-                ...f,
-                events: E.shuffled(eventOptions).slice(0, f.funding),
-              }))
-            }
+            onClick={() => {
+              const events = E.shuffled(eventOptions).slice(0, form.funding);
+              setForm((f) => ({ ...f, events }));
+            }}
           >
             Randomize funded events
           </button>
@@ -473,21 +483,22 @@ function GameDetailsForm({
                   ...f,
                   initial: Number(e.target.value),
                   cubeSettings: B.resizeCubeSettings(
-                    f.cubeSettings,
+                    baseline.cubeSettings,
                     Number(e.target.value),
                   ),
                 }))
               }
             />
           </label>
-          <h3>Cube tracking</h3>
-          <CubeSettingsEditor
-            settings={form.cubeSettings}
-            initialCount={form.initial}
-            onChange={(cubeSettings) =>
-              setForm((f) => ({ ...f, cubeSettings }))
-            }
-          />
+          <p className="muted">
+            Cube tracking: {form.cubeSettings ? "automatic placements" : "off"}{" "}
+            (saved configuration).
+            {form.cubeSettings
+              ? " Initial cube amounts: " +
+                (form.cubeSettings.initial.join(" · ") || "none") +
+                "."
+              : ""}
+          </p>
         </section>
         <div className="setup-submit">
           {error && (
@@ -534,8 +545,10 @@ function ConfigurationForm({
     rates: configuration.rates,
     initial: configuration.initialInfections,
     handLimit: configuration.handLimit,
-    infectionMode: configuration.infectionMode ?? "physical",
-    playerMode: configuration.playerMode ?? "physical",
+    infectionMode: configuration.infectionMode ?? "digital",
+    playerMode: configuration.playerMode ?? "digital",
+    setupRandomization:
+      configuration.setupRandomization ?? defaultSetupRandomization(),
     cubeSettings: configuration.cubeSettings,
     characters: configuration.characters,
     characterCatalogue: configuration.characterCatalogue,
@@ -561,6 +574,7 @@ function ConfigurationForm({
     infectionMode: form.infectionMode,
     playerMode: form.playerMode,
     cubeSettings: form.cubeSettings,
+    setupRandomization: form.setupRandomization,
   };
   // Comparison uses city names/colors (rather than regenerated card IDs).
   const comparable = (c: Configuration) =>
@@ -576,8 +590,9 @@ function ConfigurationForm({
       rates: c.rates,
       initialInfections: c.initialInfections,
       handLimit: c.handLimit,
-      infectionMode: c.infectionMode ?? "physical",
-      playerMode: c.playerMode ?? "physical",
+      infectionMode: c.infectionMode ?? "digital",
+      playerMode: c.playerMode ?? "digital",
+      setupRandomization: c.setupRandomization ?? defaultSetupRandomization(),
       cubeSettings: c.cubeSettings,
     });
   const dirty = comparable(config) !== comparable(configuration);
@@ -783,6 +798,36 @@ function ConfigurationForm({
             </button>
           </div>
           <p className="muted">You can override this for any new game.</p>
+          <h3>Automatic setup choices</h3>
+          {(
+            [
+              ["events", "Randomize funded events"],
+              ["characters", "Randomize character assignments"],
+              ["order", "Randomize turn order"],
+            ] as const
+          ).map(([key, label]) => (
+            <label className="check" key={key}>
+              <input
+                type="checkbox"
+                checked={form.setupRandomization[key]}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setForm((f) => ({
+                    ...f,
+                    setupRandomization: {
+                      ...f.setupRandomization,
+                      [key]: checked,
+                    },
+                  }));
+                }}
+              />{" "}
+              {label}
+            </label>
+          ))}
+          <p className="muted">
+            Random choices are made once and can be changed during setup.
+            Funding and player names are still your choices.
+          </p>
           <label>
             Default initial infection cards
             <input
@@ -1420,7 +1465,20 @@ function SetupEvents({
               min={0}
               max={available.length}
               value={funding}
-              onChange={(e) => change(draft, Number(e.target.value), extras)}
+              onChange={(e) => {
+                const count = Number(e.target.value);
+                const valid =
+                  Number.isInteger(count) &&
+                  count >= 0 &&
+                  count <= available.length;
+                const next =
+                  g.config.setupRandomization?.events &&
+                  valid &&
+                  count !== funding
+                    ? E.shuffled(available).slice(0, count)
+                    : draft;
+                change(next, count, extras);
+              }}
             />
           </label>
           <ExtraEventNames
@@ -3725,7 +3783,7 @@ export function App({
     try {
       const raw = localStorage.getItem(CONFIGURATION_KEY);
       return raw
-        ? validateConfiguration(JSON.parse(raw))
+        ? restoreConfiguration(raw)
         : configurationFromGame(initial.save?.game.config);
     } catch {
       return configurationFromGame(initial.save?.game.config);
@@ -3762,10 +3820,19 @@ export function App({
     }
   }, [save, blocked]);
   useEffect(() => {
-    // Migrate the preceding version's catalogue once, independently of game data.
+    // Persist the one-time requested default upgrade, independently of game data.
     try {
-      if (localStorage.getItem(CONFIGURATION_KEY) === null)
+      const raw = localStorage.getItem(CONFIGURATION_KEY);
+      if (raw === null)
         localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(configuration));
+      else {
+        const prior = validateConfiguration(JSON.parse(raw));
+        if (prior.setupRandomization === undefined)
+          localStorage.setItem(
+            CONFIGURATION_KEY,
+            JSON.stringify(configuration),
+          );
+      }
     } catch {
       setPersisted(false);
     }

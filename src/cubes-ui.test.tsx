@@ -40,7 +40,7 @@ function cfg(initial: number): E.Config {
   };
 }
 describe("cube tracking integration", () => {
-  it("saves normal configurable defaults and allows independent setup overrides", () => {
+  it("saves configurable supply and uses it without presenting quantity inputs during setup", () => {
     render(<App />);
     fireEvent.click(button("Configuration"));
     fireEvent.click(button("Automatic placements"));
@@ -57,12 +57,13 @@ describe("cube tracking integration", () => {
         .Blue,
     ).toBe(30);
     fireEvent.click(button("Game details"));
-    fireEvent.click(screen.getByText("Cube supply and placement amounts"));
-    fireEvent.change(screen.getByLabelText("Blue cube supply"), {
-      target: { value: "32" },
+    expect(screen.queryByLabelText("Blue cube supply")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Initial infection cards"), {
+      target: { value: "2" },
     });
     fireEvent.click(button("Confirm game details"));
-    expect(stored().game.config.cubeSettings?.supply.Blue).toBe(32);
+    expect(stored().game.config.cubeSettings?.supply.Blue).toBe(30);
+    expect(stored().game.config.cubeSettings?.initial).toEqual([3, 3]);
     expect(
       JSON.parse(localStorage.getItem(CONFIGURATION_KEY)!).cubeSettings.supply
         .Blue,
