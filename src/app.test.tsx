@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { App } from "./main";
 import * as E from "./engine";
+import { INITIAL_EVENTS } from "./eventCatalogue";
 function cfg(): E.Config {
   return {
     cities: Array.from({ length: 48 }, (_, i) => ({
@@ -59,6 +60,51 @@ describe("tracker UI integration", () => {
     expect(stored().game.infectionDiscard).toHaveLength(1);
     expect(stored().game.config.cities).toHaveLength(48);
   });
+  it("selects only the requested number of photographed events and retains the chosen catalogue", () => {
+    render(<App />);
+    const btn = (name: string) =>
+      screen.getByRole("button", { name }) as HTMLButtonElement;
+    for (const event of INITIAL_EVENTS) expect(btn(event).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Funding / selected events"), {
+      target: { value: 2 },
+    });
+    fireEvent.click(btn("Forecast"));
+    fireEvent.click(btn("One Quiet Night"));
+    expect(screen.getByText("2 / 2 selected")).toBeTruthy();
+    expect(btn("Airlift").disabled).toBe(true);
+    fireEvent.click(btn("Forecast"));
+    expect(btn("Airlift").disabled).toBe(false);
+    fireEvent.click(btn("Airlift"));
+    fireEvent.change(screen.getByLabelText("Funding / selected events"), {
+      target: { value: 1 },
+    });
+    expect(
+      screen.getByText("Deselect 1 event(s) to match funding."),
+    ).toBeTruthy();
+    fireEvent.click(btn("Airlift"));
+    expect(screen.getByText("1 / 1 selected")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Record starting cards" }),
+    );
+    expect(stored().game.config.events.map((e) => e.name)).toEqual([
+      "One Quiet Night",
+    ]);
+    expect(stored().game.playerDeck).toHaveLength(49);
+    fireEvent.click(screen.getByRole("button", { name: "Change setup" }));
+    expect(btn("One Quiet Night").getAttribute("aria-pressed")).toBe("true");
+    expect(btn("Forecast").getAttribute("aria-pressed")).toBe("false");
+  });
+  it("keeps manually entered event names available when editing existing setup", () => {
+    localStorage.setItem(E.STORAGE_KEY, JSON.stringify(E.fresh(cfg())));
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Change setup" }));
+    expect(
+      screen
+        .getByRole("button", { name: "Observed Event" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByText("1 / 1 selected")).toBeTruthy();
+  });
   it("configures catalogue, records initial observations, tracks draws, restores & undoes", () => {
     const view = render(<App />);
     expect(
@@ -85,9 +131,7 @@ describe("tracker UI integration", () => {
     fireEvent.change(screen.getByLabelText("Funding / selected events"), {
       target: { value: 1 },
     });
-    fireEvent.change(screen.getByLabelText("Selected event names"), {
-      target: { value: "Observed Event" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Record starting cards" }),
     );

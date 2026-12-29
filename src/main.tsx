@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import * as E from "./engine";
 import { CATALOGUE_SOURCE, DEFAULT_CITIES } from "./cityCatalogue";
+import { INITIAL_EVENTS } from "./eventCatalogue";
 import "./style.css";
 
 type Action = (label: string, fn: (g: E.Game) => void) => void;
@@ -87,6 +88,13 @@ function CardPicker({
     </div>
   );
 }
+const savedEventNames = (config?: E.Config) =>
+  config?.events.map(
+    ({ name }) =>
+      INITIAL_EVENTS.find(
+        (event) => event.toLowerCase() === name.trim().toLowerCase(),
+      ) ?? name,
+  ) ?? [];
 const defaults = (config?: E.Config) => ({
   cities: E.COLORS.map(
     (c) =>
@@ -95,7 +103,7 @@ const defaults = (config?: E.Config) => ({
         .map((x) => x.name)
         .join("\n") ?? DEFAULT_CITIES[c].join("\n"),
   ),
-  events: config?.events.map((x) => x.name).join("\n") ?? "",
+  events: savedEventNames(config),
   funding: config?.events.length ?? 0,
   names: config?.players ?? ["Player 1", "Player 2"],
   hand: config?.handSize ?? 4,
@@ -114,13 +122,17 @@ function SetupForm({
   const [form, setForm] = useState(() => defaults(initial)),
     [error, setError] = useState("");
   const total = form.cities.reduce((n, s) => n + split(s).length, 0);
+  const eventOptions = [
+    ...new Set([...INITIAL_EVENTS, ...savedEventNames(initial)]),
+  ];
+  const selectedCount = form.events.length;
   function submit(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const events = split(form.events);
+      const events = form.events;
       E.assert(
         events.length === form.funding,
-        "Enter exactly the selected funding number of event cards.",
+        "Select exactly as many event cards as your funding level.",
       );
       const config: E.Config = {
         cities: form.cities.flatMap((text, i) =>
@@ -148,8 +160,8 @@ function SetupForm({
         <span className="eyebrow">NEW GAME</span>
         <h1>Set up your decks</h1>
         <p>
-          Confirm the prefilled city names match your physical decks, then enter
-          selected events. Nothing is drawn digitally.
+          Confirm the prefilled city names match your physical decks, then
+          choose your funded events. Nothing is drawn digitally.
         </p>
       </section>
       <form onSubmit={submit} className="setup-layout">
@@ -255,24 +267,62 @@ function SetupForm({
               <input
                 type="number"
                 min={0}
-                max={20}
+                max={eventOptions.length}
                 value={form.funding}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, funding: Number(e.target.value) }))
                 }
               />
             </label>
-            <label>
-              Selected event names
-              <textarea
-                rows={3}
-                value={form.events}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, events: e.target.value }))
+            <div className="section-head">
+              <h3>Funded events</h3>
+              <span
+                className={
+                  "pill " + (selectedCount === form.funding ? "good" : "")
                 }
-                placeholder="One selected event per line"
-              />
-            </label>
+                role="status"
+              >
+                {selectedCount} / {form.funding} selected
+              </span>
+            </div>
+            <p className="muted">
+              Set funding, then select the corresponding event cards from your
+              physical deck.
+            </p>
+            <div
+              className="event-options selectable"
+              role="group"
+              aria-label="Funded event choices"
+            >
+              {eventOptions.map((name) => {
+                const selected = form.events.includes(name);
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={!selected && selectedCount >= form.funding}
+                    onClick={() =>
+                      setForm((f) => ({
+                        ...f,
+                        events: f.events.includes(name)
+                          ? f.events.filter((event) => event !== name)
+                          : [...f.events, name],
+                      }))
+                    }
+                  >
+                    <span className="dot event" aria-hidden="true" />
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+            {selectedCount > form.funding && (
+              <p className="notice">
+                Deselect {selectedCount - form.funding} event(s) to match
+                funding.
+              </p>
+            )}
             <label>
               Initial infection cards
               <input
