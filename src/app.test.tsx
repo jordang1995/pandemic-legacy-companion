@@ -1051,6 +1051,204 @@ describe("tracker UI integration", () => {
       screen.queryByRole("list", { name: "Drawn infection cards" }),
     ).toBeNull();
   });
+  it("supports independent digital deck defaults, deals all starting hands, and keeps deal and pile order after undo", () => {
+    const view = render(<App />);
+    const button = (name: string) =>
+      screen.getByRole("button", { name }) as HTMLButtonElement;
+    const click = (name: string) => fireEvent.click(button(name));
+    const mode = (group: string, name: string) =>
+      within(screen.getByRole("group", { name: group })).getByRole("button", {
+        name,
+      });
+    click("Configuration");
+    fireEvent.click(mode("Default player deck mode", "Digital deck"));
+    click("Save configuration");
+    click("Game details");
+    expect(
+      mode("Player deck mode", "Digital deck").getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      mode("Infection deck mode", "Physical deck").getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(mode("Infection deck mode", "Digital deck"));
+    fireEvent.change(screen.getByLabelText("Starting cards per player"), {
+      target: { value: 2 },
+    });
+    fireEvent.change(screen.getByLabelText("Initial infection cards"), {
+      target: { value: 1 },
+    });
+    click("Confirm game details");
+    for (const name of [
+      "Confirm board ready",
+      "Confirm special rules",
+      "Confirm markers ready",
+      "Randomize characters",
+      "Confirm players ready",
+      "Confirm infection deck ready",
+      "Draw initial infections",
+      "Confirm initial infections",
+      "Confirm player deck ready",
+    ])
+      click(name);
+    const before = stored();
+    expect(
+      screen.queryByRole("searchbox", { name: "Search Starting cards" }),
+    ).toBeNull();
+    click("Deal starting hands");
+    const dealt = stored();
+    const order = before.game.digitalPlayer!.order;
+    expect(dealt.game.hands).toEqual([
+      [order[0], order[2]],
+      [order[1], order[3]],
+    ]);
+    click("↶ Undo");
+    expect(stored()).toEqual(before);
+    click("Deal starting hands");
+    expect(stored()).toEqual(dealt);
+    for (const name of [
+      "Confirm starting hands",
+      "Confirm epidemic piles ready",
+      "Randomize order",
+      "Confirm turn order",
+      "Start tracking",
+    ])
+      click(name);
+    const started = stored();
+    expect(
+      started.game.digitalPlayer!.order.filter((id) => id === E.EPIDEMIC),
+    ).toHaveLength(5);
+    expect(started.game.digitalInfection).toBeTruthy();
+    click("↶ Undo");
+    click("Start tracking");
+    expect(stored()).toEqual(started);
+    view.unmount();
+    render(<App />);
+    expect(stored()).toEqual(started);
+    click("Reset");
+    expect(
+      mode("Player deck mode", "Digital deck").getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      mode("Infection deck mode", "Physical deck").getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+  it("shows both digital player cards through epidemic resolution, hand review, manual navigation and undo", () => {
+    const game = E.init({
+      ...cfg(),
+      playerMode: "digital",
+      infectionMode: "digital",
+      initialInfections: 0,
+      handSize: 0,
+      handLimit: 48,
+    });
+    const n = E.makePiles(game.playerDeck.length)[0].remaining;
+    game.digitalPlayer!.epidemicSlots[0] = n - 1;
+    game.digitalPlayer!.epidemicSlots[1] = 0;
+    E.finishSetup(game);
+    while (game.piles[0].remaining > 1)
+      E.drawPlayer(game, 0, game.digitalPlayer!.order[0]);
+    E.alignGuide(game, 0, "draw", 0, 0, 48);
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    const view = render(<App />);
+    const click = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+    expect(
+      screen.queryByRole("button", { name: "Record observed epidemic" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("searchbox", { name: "Search Player card" }),
+    ).toBeNull();
+    const before = stored();
+    click("Draw 2 player cards");
+    const drawn = stored();
+    expect(drawn.game.pending).toBe(2);
+    expect(drawn.game.guide?.drawn).toBe(2);
+    expect(drawn.history).toHaveLength(before.history.length + 1);
+    const assertPair = () => {
+      const list = within(
+        screen.getByRole("list", { name: "Drawn player cards" }),
+      ).getAllByRole("listitem");
+      expect(list).toHaveLength(2);
+      expect(list.every((el) => el.textContent?.includes("Epidemic"))).toBe(
+        true,
+      );
+    };
+    assertPair();
+    click("Player deck");
+    assertPair();
+    expect(
+      screen.queryByRole("button", { name: "Draw 2 player cards" }),
+    ).toBeNull();
+    click("↶ Undo");
+    expect(stored()).toEqual(before);
+    click("Draw 2 player cards");
+    expect(stored()).toEqual(drawn);
+    click("Guided turn");
+    assertPair();
+    click("Draw epidemic bottom card");
+    click("Shuffle discard onto deck");
+    expect(stored().game.pending).toBe(1);
+    assertPair();
+    view.unmount();
+    render(<App />);
+    assertPair();
+    click("Draw epidemic bottom card");
+    click("Shuffle discard onto deck");
+    expect(stored().game.pending).toBe(0);
+    expect(
+      screen.getByRole("heading", { name: "Review hand sizes" }),
+    ).toBeTruthy();
+    assertPair();
+    click("Continue to infections");
+    click("Draw 2 infection cards");
+    expect(
+      screen.getByRole("list", { name: "Drawn infection cards" }),
+    ).toBeTruthy();
+    click("Start Two's turn");
+    expect(
+      screen.queryByRole("list", { name: "Drawn player cards" }),
+    ).toBeNull();
+  });
+  it("can draw digital player cards while recording infections from the physical deck", () => {
+    const game = E.init({
+      ...cfg(),
+      playerMode: "digital",
+      initialInfections: 0,
+    });
+    game.digitalPlayer!.epidemicSlots[0] = 0;
+    E.finishSetup(game);
+    const expected = game.digitalPlayer!.order.slice(0, 2);
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    render(<App />);
+    const click = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+    click("Finish actions & draw");
+    click("Draw 2 player cards");
+    expect(stored().game.digitalPlayer!.lastDraw?.cards).toEqual(expected);
+    expect(stored().game.pending).toBe(1);
+    expect(stored().game.digitalInfection).toBeUndefined();
+    expect(
+      screen.getByRole("searchbox", { name: "Search Bottom card" }),
+    ).toBeTruthy();
+    click("Red City 47");
+    click("Record intensify");
+    expect(stored().game.pending).toBe(0);
+    expect(
+      screen.getByRole("heading", { name: "Review hand sizes" }),
+    ).toBeTruthy();
+    click("Continue to infections");
+    expect(
+      screen.getByRole("searchbox", { name: "Search Top card" }),
+    ).toBeTruthy();
+    click("Red City 47");
+    expect(stored().game.guide?.infected).toBe(1);
+  });
   it("retains corrupt local save until explicitly cleared", () => {
     localStorage.setItem(E.STORAGE_KEY, "not valid json");
     render(<App />);

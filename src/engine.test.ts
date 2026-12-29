@@ -965,3 +965,208 @@ describe("cryptographic shuffle engine", () => {
     );
   });
 });
+
+describe("optional digital player deck", () => {
+  it.each([2, 3, 4])(
+    "deals %i players from the ordinary order and builds reproducible concealed piles",
+    (players) => {
+      const config = { ...fixture(players, 4), playerMode: "digital" as const };
+      const start = E.fresh(config);
+      const deck = start.game.digitalPlayer!;
+      const order = [...deck.order];
+      expect(order).toHaveLength(52);
+      expect(new Set(order).size).toBe(52);
+      expect(order).not.toContain(E.EPIDEMIC);
+      expect(start.game.digitalInfection).toBeUndefined();
+      const invalid = structuredClone(start.game);
+      expect(() => E.setupHand(invalid, 0, order[1])).toThrow(/actual digital/);
+      expect(invalid).toEqual(start.game);
+      const dealt = E.commit(start, "deal", E.dealDigitalStartingHands);
+      for (let i = 0; i < players; i++)
+        expect(dealt.game.hands[i]).toEqual(
+          Array.from(
+            { length: config.handSize },
+            (_, j) => order[j * players + i],
+          ),
+        );
+      expect(dealt.game.digitalPlayer!.order).toEqual(
+        order.slice(players * config.handSize),
+      );
+      expect(
+        E.commit(
+          E.rewind(E.restore(JSON.stringify(dealt)), 0),
+          "deal",
+          E.dealDigitalStartingHands,
+        ),
+      ).toEqual(dealt);
+      const started = E.commit(dealt, "start", E.finishSetup);
+      let offset = 0;
+      for (const [i, pile] of started.game.piles.entries()) {
+        const segment = started.game.digitalPlayer!.order.slice(
+          offset,
+          offset + pile.remaining,
+        );
+        expect(segment.filter((id) => id === E.EPIDEMIC)).toHaveLength(1);
+        expect(segment[deck.epidemicSlots[i]]).toBe(E.EPIDEMIC);
+        offset += pile.remaining;
+      }
+      expect(
+        started.game.digitalPlayer!.order.filter((id) => id !== E.EPIDEMIC),
+      ).toEqual(dealt.game.digitalPlayer!.order);
+      const physical = structuredClone(started.game);
+      delete physical.digitalPlayer;
+      physical.config.playerMode = "physical";
+      expect(E.epidemicProbability(started.game, 2)).toEqual(
+        E.epidemicProbability(physical, 2),
+      );
+      expect(
+        E.playerTargetProbability(
+          started.game,
+          started.game.playerDeck.slice(0, 4),
+          2,
+        ),
+      ).toEqual(
+        E.playerTargetProbability(physical, physical.playerDeck.slice(0, 4), 2),
+      );
+      expect(
+        E.commit(
+          E.rewind(E.restore(JSON.stringify(started)), 1),
+          "start",
+          E.finishSetup,
+        ),
+      ).toEqual(started);
+      const corrupt = structuredClone(started);
+      corrupt.game.digitalPlayer!.order[0] = "bad";
+      expect(() => E.restore(JSON.stringify(corrupt))).toThrow(
+        /digital player deck/i,
+      );
+    },
+  );
+  it("draws a pair across a pile boundary, records both epidemics before resolution, and undoes exactly", () => {
+    const game = E.init({
+      ...fixture(),
+      handSize: 0,
+      playerMode: "digital",
+      infectionMode: "digital",
+    });
+    const sizes = E.makePiles(game.playerDeck.length);
+    game.digitalPlayer!.epidemicSlots[0] = sizes[0].remaining - 1;
+    game.digitalPlayer!.epidemicSlots[1] = 0;
+    E.finishSetup(game);
+    while (game.piles[0].remaining > 1)
+      E.drawPlayer(game, 0, game.digitalPlayer!.order[0]);
+    E.alignGuide(game, 0, "draw", 0, 0, 48);
+    expect(game.digitalPlayer!.order.slice(0, 2)).toEqual([
+      E.EPIDEMIC,
+      E.EPIDEMIC,
+    ]);
+    expect(E.epidemicProbability(game, 2)).toBeGreaterThan(0);
+    const before: E.Save = { version: 1, game, history: [] };
+    const incorrect = structuredClone(game);
+    expect(() => E.drawPlayer(incorrect, 0, incorrect.playerDeck[0])).toThrow(
+      /actual digital/,
+    );
+    expect(incorrect).toEqual(game);
+    const drawn = E.commit(before, "pair", (g) =>
+      E.drawDigitalPlayerCards(g, 0),
+    );
+    expect(drawn.game.pending).toBe(2);
+    expect(drawn.game.guide?.drawn).toBe(2);
+    expect(drawn.game.rateIndex).toBe(0);
+    expect(drawn.game.digitalPlayer!.lastDraw?.cards).toEqual([
+      E.EPIDEMIC,
+      E.EPIDEMIC,
+    ]);
+    expect(drawn.game.digitalPlayer!.order).toEqual(
+      game.digitalPlayer!.order.slice(2),
+    );
+    expect(E.digitalPlayerDrawTarget(drawn.game, 0)).toBe(0);
+    expect(
+      E.commit(E.rewind(E.restore(JSON.stringify(drawn)), 0), "pair", (g) =>
+        E.drawDigitalPlayerCards(g, 0),
+      ),
+    ).toEqual(drawn);
+    const resolved = E.commit(drawn, "resolve both", (g) => {
+      E.drawDigitalEpidemicBottom(g);
+      E.intensify(g);
+      E.drawDigitalEpidemicBottom(g);
+      E.intensify(g);
+    });
+    expect(resolved.game.pending).toBe(0);
+    expect(resolved.game.guide?.phase).toBe("hand");
+    expect(resolved.game.rateIndex).toBe(2);
+  });
+  it("updates the digital ordinary pool when funded events change, and keeps the order when only the catalogue changes", () => {
+    const game = E.init({ ...fixture(), handSize: 1, playerMode: "digital" });
+    E.setSetupEvents(game, ["Known event"], ["Known event"]);
+    const before = structuredClone(game.digitalPlayer);
+    E.setSetupEvents(
+      game,
+      ["Known event"],
+      ["Known event", "Another revealed name"],
+    );
+    expect(game.digitalPlayer).toEqual(before);
+    expect(game.digitalPlayer!.order).toHaveLength(49);
+    E.setSetupEvents(
+      game,
+      ["Known event", "Another revealed name"],
+      ["Known event", "Another revealed name"],
+    );
+    expect(game.digitalPlayer!.order).toHaveLength(50);
+    expect(new Set(game.digitalPlayer!.order)).toEqual(
+      new Set(game.playerDeck),
+    );
+    E.dealDigitalStartingHands(game);
+    expect(() => E.setSetupEvents(game, [], [])).toThrow(/before recording/);
+    E.finishSetup(game);
+    E.check(game);
+  });
+  it("draws ordinary and funded event cards into the hand and supports transfers, spending and recovery", () => {
+    const game = E.init({ ...fixture(), handSize: 0, playerMode: "digital" });
+    const event = game.config.events[0].id,
+      city = game.config.cities[0].id;
+    game.digitalPlayer!.order = [
+      event,
+      city,
+      ...game.digitalPlayer!.order.filter((id) => id !== event && id !== city),
+    ];
+    game.digitalPlayer!.epidemicSlots[0] = 2;
+    E.finishSetup(game);
+    E.beginPlayerDraw(game);
+    expect(E.drawDigitalPlayerCards(game, 0)).toEqual([event, city]);
+    expect(game.guide?.phase).toBe("hand");
+    expect(game.hands[0]).toEqual([event, city]);
+    E.moveHand(game, 0, city, 1);
+    E.moveHand(game, 0, event, "discard");
+    E.recoverDiscard(game, event, 1);
+    expect(game.hands[1]).toEqual([city, event]);
+    expect(game.digitalPlayer!.lastDraw?.cards).toEqual([event, city]);
+    expect(E.digitalPlayerDrawTarget(game, 0)).toBe(0);
+    E.check(game);
+  });
+  it("does not invent cards or partially draw a pair when the digital deck has fewer than required", () => {
+    const game = E.init({
+      ...fixture(),
+      handSize: 0,
+      playerMode: "digital",
+      infectionMode: "digital",
+    });
+    E.finishSetup(game);
+    delete game.guide;
+    while (E.playerCount(game) > 1) {
+      const id = game.digitalPlayer!.order[0];
+      E.drawPlayer(game, 0, id);
+      if (id === E.EPIDEMIC) {
+        E.drawDigitalEpidemicBottom(game);
+        E.intensify(game);
+      }
+    }
+    E.alignGuide(game, 0, "draw", 0, 0, 48);
+    const before = structuredClone(game);
+    expect(() => E.drawDigitalPlayerCards(game, 0)).toThrow(
+      /Not enough player cards/,
+    );
+    expect(game).toEqual(before);
+    E.check(game);
+  });
+});

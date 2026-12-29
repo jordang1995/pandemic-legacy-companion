@@ -118,6 +118,7 @@ const defaults = (config?: E.Config) => ({
   hand: config?.handSize ?? 4,
   initial: config?.initialInfections ?? 9,
   infectionMode: config?.infectionMode ?? "physical",
+  playerMode: config?.playerMode ?? "physical",
 });
 function ExtraEventNames({
   value,
@@ -228,6 +229,7 @@ function GameDetailsForm({
         handSize: form.hand,
         initialInfections: form.initial,
         infectionMode: form.infectionMode,
+        playerMode: form.playerMode,
         eventCatalogue: eventOptions,
       };
       E.validateConfig(config);
@@ -334,8 +336,40 @@ function GameDetailsForm({
             </div>
             <p className="muted">
               {form.infectionMode === "digital"
-                ? "The app shuffles and draws infection cards. Use your physical board and player cards as usual; leave the physical infection deck in the box."
+                ? "The app shuffles and draws infection cards. Leave the physical infection deck in the box."
                 : "Use your physical infection deck and record each card you draw."}
+            </p>
+          </section>
+          <section className="panel">
+            <h2>Player deck</h2>
+            <div
+              className="segmented"
+              role="group"
+              aria-label="Player deck mode"
+            >
+              <button
+                type="button"
+                aria-pressed={form.playerMode === "physical"}
+                onClick={() =>
+                  setForm((f) => ({ ...f, playerMode: "physical" }))
+                }
+              >
+                Physical deck
+              </button>
+              <button
+                type="button"
+                aria-pressed={form.playerMode === "digital"}
+                onClick={() =>
+                  setForm((f) => ({ ...f, playerMode: "digital" }))
+                }
+              >
+                Digital deck
+              </button>
+            </div>
+            <p className="muted">
+              {form.playerMode === "digital"
+                ? "The app deals starting hands, prepares the piles and draws cards. Manage hands in the app; refer to your physical materials for card effects."
+                : "Use your physical player deck and record the cards you draw."}
             </p>
           </section>
         </div>
@@ -366,8 +400,9 @@ function GameDetailsForm({
             </span>
           </div>
           <p className="muted">
-            Set funding, then select the corresponding event cards from your
-            physical deck.
+            {form.playerMode === "digital"
+              ? "Set funding, then select the event names available for this game."
+              : "Set funding, then select the corresponding event cards from your physical deck."}
           </p>
           <button
             type="button"
@@ -478,6 +513,7 @@ function ConfigurationForm({
     initial: configuration.initialInfections,
     handLimit: configuration.handLimit,
     infectionMode: configuration.infectionMode ?? "physical",
+    playerMode: configuration.playerMode ?? "physical",
     characters: configuration.characters,
     characterCatalogue: configuration.characterCatalogue,
   }));
@@ -500,6 +536,7 @@ function ConfigurationForm({
     initialInfections: form.initial,
     handLimit: form.handLimit,
     infectionMode: form.infectionMode,
+    playerMode: form.playerMode,
   };
   // Comparison uses city names/colors (rather than regenerated card IDs).
   const comparable = (c: Configuration) =>
@@ -516,6 +553,7 @@ function ConfigurationForm({
       initialInfections: c.initialInfections,
       handLimit: c.handLimit,
       infectionMode: c.infectionMode ?? "physical",
+      playerMode: c.playerMode ?? "physical",
     });
   const dirty = comparable(config) !== comparable(configuration);
   const submit = (e: React.FormEvent) => {
@@ -698,6 +736,27 @@ function ConfigurationForm({
               Digital deck
             </button>
           </div>
+          <h3>Default player deck</h3>
+          <div
+            className="segmented"
+            role="group"
+            aria-label="Default player deck mode"
+          >
+            <button
+              type="button"
+              aria-pressed={form.playerMode === "physical"}
+              onClick={() => setForm((f) => ({ ...f, playerMode: "physical" }))}
+            >
+              Physical deck
+            </button>
+            <button
+              type="button"
+              aria-pressed={form.playerMode === "digital"}
+              onClick={() => setForm((f) => ({ ...f, playerMode: "digital" }))}
+            >
+              Digital deck
+            </button>
+          </div>
           <p className="muted">You can override this for any new game.</p>
           <label>
             Default initial infection cards
@@ -868,6 +927,63 @@ function StartingHands({ g, act }: { g: E.Game; act: Action }) {
   const [player, setPlayer] = useState(0);
   const cards = E.playerCards(g.config);
   const byId = (id: string) => cards.find((c) => c.id === id)!;
+  if (E.isDigitalPlayer(g)) {
+    const ready = E.startingHandsReady(g);
+    const deckConfirmed = E.setupProgress(g).confirmed.includes("player-deck");
+    return (
+      <>
+        <div className="section-head">
+          <h3>Starting hands</h3>
+          <span className="pill">
+            {g.hands.flat().length} / {g.hands.length * g.config.handSize}
+          </span>
+        </div>
+        <p className="muted">
+          Deal {g.config.handSize} starting cards to every player from the
+          shuffled digital deck.
+        </p>
+        {g.config.players.map((name, i) => (
+          <div key={i} className="digital-starting-hand">
+            <div className="section-head">
+              <strong>{name}</strong>
+              <span className="pill">
+                {g.hands[i].length} / {g.config.handSize}
+              </span>
+            </div>
+            <div className="chips">
+              {g.hands[i].map((id) => (
+                <span key={id}>
+                  <Dot card={byId(id)} />
+                  {byId(id).name}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+        {!ready && (
+          <button
+            className="primary"
+            disabled={!deckConfirmed}
+            onClick={() =>
+              act("Deal digital starting hands", E.dealDigitalStartingHands)
+            }
+          >
+            Deal starting hands
+          </button>
+        )}
+        {!ready && !deckConfirmed && (
+          <p className="notice">
+            Confirm the player deck and funded events before dealing.
+          </p>
+        )}
+        {ready && (
+          <p className="success">
+            All starting hands are dealt. Confirm to continue.
+          </p>
+        )}
+      </>
+    );
+  }
   return (
     <>
       <p className="muted">
@@ -1718,11 +1834,18 @@ function SetupStepCard({
       ) : step === "player-deck" ? (
         <>
           <PhysicalReminders
-            items={[
-              "Set the five epidemic cards aside until after dealing starting hands.",
-              "Include only the funded event cards selected below.",
-              "Shuffle the remaining ordinary player deck before dealing.",
-            ]}
+            items={
+              E.isDigitalPlayer(g)
+                ? [
+                    "Select the funded events for the digital deck. The app shuffles them with the configured ordinary cards.",
+                    "Epidemics are not included in the starting deal. You do not need a physical player deck.",
+                  ]
+                : [
+                    "Set the five epidemic cards aside until after dealing starting hands.",
+                    "Include only the funded event cards selected below.",
+                    "Shuffle the remaining ordinary player deck before dealing.",
+                  ]
+            }
           />
           <SetupEvents g={g} act={act} onDirty={setUnsaved} />
         </>
@@ -1731,11 +1854,18 @@ function SetupStepCard({
       ) : step === "epidemic-piles" ? (
         <>
           <PhysicalReminders
-            items={[
-              "After dealing starting hands, divide the remaining ordinary player cards into five piles of the indicated sizes.",
-              "Shuffle one physical epidemic card into each pile separately.",
-              "Stack the five piles in the shown top-to-bottom order without mixing them together.",
-            ]}
+            items={
+              E.isDigitalPlayer(g)
+                ? [
+                    "The app will prepare the five digital piles with one hidden epidemic per pile using the sizes below.",
+                    "No physical shuffling or stacking is needed.",
+                  ]
+                : [
+                    "After dealing starting hands, divide the remaining ordinary player cards into five piles of the indicated sizes.",
+                    "Shuffle one physical epidemic card into each pile separately.",
+                    "Stack the five piles in the shown top-to-bottom order without mixing them together.",
+                  ]
+            }
           />
           {E.startingHandsReady(g) ? (
             <table className="setup-pile-table">
@@ -1850,7 +1980,10 @@ function SetupReview({ g, onFinish }: { g: E.Game; onFinish: () => void }) {
       </p>
       <div className="setup-review-stats">
         <div>
-          <span>Starting hands</span>
+          <span>
+            Starting hands ·{" "}
+            {E.isDigitalPlayer(g) ? "digital deck" : "physical deck"}
+          </span>
           <strong>
             {g.hands.flat().length} / {g.config.handSize * g.hands.length}
           </strong>
@@ -2107,7 +2240,7 @@ function InfectionDrawPanel({
           g.digitalInfection?.lastDraw?.kind === "regular" &&
           g.digitalInfection.lastDraw.id === alignedGuide.lastInfection));
   const waitingForPlayerDraws =
-    digital &&
+    (digital || E.isDigitalPlayer(g)) &&
     g.guide &&
     !g.guide.paused &&
     g.guide.phase === "draw" &&
@@ -2632,6 +2765,40 @@ function PlayerSelector({
     </div>
   );
 }
+function DigitalPlayerDrawResult({ g }: { g: E.Game }) {
+  const draw = g.digitalPlayer?.lastDraw;
+  if (!draw) return null;
+  const cards = E.playerCards(g.config);
+  return (
+    <div className="digital-draw-result" role="status" aria-live="polite">
+      <div className="section-head">
+        <span className="muted">
+          {g.config.players[draw.player]} · Player cards drawn
+        </span>
+        <span className="pill">
+          {draw.cards.length} {draw.cards.length === 1 ? "card" : "cards"}
+        </span>
+      </div>
+      <ol className="digital-draw-list" aria-label="Drawn player cards">
+        {draw.cards.map((id, i) => {
+          const card = cards.find((c) => c.id === id);
+          return (
+            <li
+              key={i}
+              className={id === E.EPIDEMIC ? "digital-epidemic-card" : ""}
+            >
+              <span className="digital-draw-position">{i + 1}</span>
+              {card && <Dot card={card} />}
+              <strong>
+                {id === E.EPIDEMIC ? "Epidemic" : (card?.name ?? id)}
+              </strong>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
 function PlayerDrawPanel({
   g,
   act,
@@ -2648,10 +2815,13 @@ function PlayerDrawPanel({
   const cards = E.playerCards(g.config);
   const name = (id: string) =>
     cards.find((c) => c.id === id)?.name ?? "Epidemic";
+  const digital = E.isDigitalPlayer(g);
+  const target = digital ? E.digitalPlayerDrawTarget(g, player) : 0;
+  const available = E.playerCount(g);
   return (
     <section className="panel action-panel">
       <div className="section-head">
-        <h2>Record player draw</h2>
+        <h2>{digital ? "Draw player cards" : "Record player draw"}</h2>
         <span className="pill">
           {guided
             ? (g.guide?.drawn ?? 0) + " / 2 drawn"
@@ -2663,31 +2833,73 @@ function PlayerDrawPanel({
       ) : (
         <p className="muted">Drawing for {g.config.players[player]}</p>
       )}
-      <button
-        className="epidemic-button"
-        disabled={!E.canDrawEpidemic(g)}
-        onClick={() =>
-          act("Player draw: epidemic", (g) =>
-            E.drawPlayer(g, player, E.EPIDEMIC),
-          )
-        }
-      >
-        Record observed epidemic
-      </button>
-      {E.canDrawRegular(g) ? (
-        <CardPicker
-          label="Player card"
-          cards={cards.filter((c) => g.playerDeck.includes(c.id))}
-          onPick={(id) =>
-            act("Player draw: " + name(id), (g) => E.drawPlayer(g, player, id))
-          }
-        />
+      {digital ? (
+        <>
+          {!guided && <DigitalPlayerDrawResult g={g} />}
+          {target > 0 ? (
+            <>
+              <button
+                className="primary"
+                disabled={available < target}
+                onClick={() => {
+                  const ids = g.digitalPlayer!.order.slice(0, target);
+                  act(
+                    "Player draw: " +
+                      g.config.players[player] +
+                      " · " +
+                      ids.map(name).join(", "),
+                    (next) => E.drawDigitalPlayerCards(next, player),
+                  );
+                }}
+              >
+                Draw {target} player {target === 1 ? "card" : "cards"}
+              </button>
+              {available < target && (
+                <p className="notice">
+                  Only {available} of the {target} required player cards remain.
+                  Check your physical game instructions.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="notice">
+              {g.pending
+                ? "Resolve pending epidemics before the next player draw."
+                : "No player draw is due for this player. Follow the guided turn or align its position."}
+            </p>
+          )}
+        </>
       ) : (
-        <p className="muted">
-          {E.playerCount(g)
-            ? "Only an epidemic is possible in this position."
-            : "Player deck empty."}
-        </p>
+        <>
+          <button
+            className="epidemic-button"
+            disabled={!E.canDrawEpidemic(g)}
+            onClick={() =>
+              act("Player draw: epidemic", (g) =>
+                E.drawPlayer(g, player, E.EPIDEMIC),
+              )
+            }
+          >
+            Record observed epidemic
+          </button>
+          {E.canDrawRegular(g) ? (
+            <CardPicker
+              label="Player card"
+              cards={cards.filter((c) => g.playerDeck.includes(c.id))}
+              onPick={(id) =>
+                act("Player draw: " + name(id), (g) =>
+                  E.drawPlayer(g, player, id),
+                )
+              }
+            />
+          ) : (
+            <p className="muted">
+              {E.playerCount(g)
+                ? "Only an epidemic is possible in this position."
+                : "Player deck empty."}
+            </p>
+          )}
+        </>
       )}
     </section>
   );
@@ -3192,6 +3404,16 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
       <div className="guide-grid">
         <div className="column guide-primary">
           <div className="column guide-step-content">
+            {E.isDigitalPlayer(g) &&
+              g.digitalPlayer?.lastDraw &&
+              (resolvingEpidemics ||
+              (t &&
+                !needsAlignment &&
+                (phase === "draw" || phase === "hand") &&
+                g.digitalPlayer.lastDraw.turn === t.number &&
+                g.digitalPlayer.lastDraw.player === t.player) ? (
+                <DigitalPlayerDrawResult g={g} />
+              ) : null)}
             {needsAlignment ? (
               <>
                 <TurnAlignment
@@ -3519,9 +3741,13 @@ export function App() {
             <div>
               Deck Companion
               <small>
-                {g && E.isDigitalInfection(g)
-                  ? "LOCAL · DIGITAL INFECTION DECK"
-                  : "LOCAL · OBSERVATIONS ONLY"}
+                {g && E.isDigitalInfection(g) && E.isDigitalPlayer(g)
+                  ? "LOCAL · DIGITAL DECKS"
+                  : g && E.isDigitalInfection(g)
+                    ? "LOCAL · DIGITAL INFECTION DECK"
+                    : g && E.isDigitalPlayer(g)
+                      ? "LOCAL · DIGITAL PLAYER DECK"
+                      : "LOCAL · OBSERVATIONS ONLY"}
               </small>
             </div>
           </div>
@@ -3767,7 +3993,7 @@ export function App() {
       )}
       <footer>
         Unofficial, independent deck tracker ·{" "}
-        {g && E.isDigitalInfection(g)
+        {g && (E.isDigitalInfection(g) || E.isDigitalPlayer(g))
           ? "Shuffled order concealed"
           : "No hidden information"}{" "}
         · No strategic recommendations

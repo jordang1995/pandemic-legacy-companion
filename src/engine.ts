@@ -18,6 +18,7 @@ export type Config = {
   extraSetupTasks?: string[];
   handLimit?: number;
   infectionMode?: "physical" | "digital";
+  playerMode?: "physical" | "digital";
 };
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
@@ -33,6 +34,13 @@ export type DigitalInfectionDeck = {
   // Entire most recent regular draw, in resolution order. Old saves can
   // contain only lastDraw; they remain valid and show that one observed card.
   lastRegularDraw?: string[];
+};
+// Before starting, order contains only the shuffled ordinary cards. Once
+// setup finishes, it contains the remaining slots of the five concealed piles.
+export type DigitalPlayerDeck = {
+  order: string[];
+  epidemicSlots: number[];
+  lastDraw?: { player: number; cards: string[]; turn?: number };
 };
 export type TurnPhase = "actions" | "draw" | "hand" | "infection" | "complete";
 export type TurnGuide = {
@@ -71,6 +79,7 @@ export type Game = {
   ready: boolean;
   hands: string[][];
   playerDeck: string[];
+  digitalPlayer?: DigitalPlayerDeck;
   playerDiscard: string[];
   playerRemoved: string[];
   piles: Pile[];
@@ -192,6 +201,12 @@ export function validateConfig(c: Config): void {
       c.infectionMode === "digital",
     "Invalid infection deck mode.",
   );
+  assert(
+    c.playerMode === undefined ||
+      c.playerMode === "physical" ||
+      c.playerMode === "digital",
+    "Invalid player deck mode.",
+  );
 }
 export function init(config: Config): Game {
   const c = structuredClone(config);
@@ -202,6 +217,9 @@ export function init(config: Config): Game {
     ready: false,
     hands: c.players.map(() => []),
     playerDeck: ids,
+    ...(c.playerMode === "digital"
+      ? { digitalPlayer: createDigitalPlayer(c) }
+      : {}),
     playerDiscard: [],
     playerRemoved: [],
     piles: [],
@@ -231,8 +249,39 @@ export function setupHand(g: Game, player: number, id: string) {
     "Starting hand is full.",
   );
   assert(g.playerDeck.includes(id), "Card is not available.");
+  if (isDigitalPlayer(g)) {
+    assert(
+      g.digitalPlayer?.order[0] === id,
+      "Use the actual digital player deck order.",
+    );
+    g.digitalPlayer!.order.shift();
+  }
   g.hands[player].push(id);
   g.playerDeck = g.playerDeck.filter((x) => x !== id);
+}
+export function isDigitalPlayer(g: Game): boolean {
+  return g.config.playerMode === "digital";
+}
+export function dealDigitalStartingHands(g: Game) {
+  assert(
+    !g.ready && isDigitalPlayer(g) && g.digitalPlayer,
+    "No digital starting deal is available.",
+  );
+  assert(!startingHandsReady(g), "Starting hands are already complete.");
+  // Deal round-robin in the configured seating order, independently of
+  // which player will take the first turn.
+  while (!startingHandsReady(g)) {
+    for (let player = 0; player < g.hands.length; player++) {
+      if (g.hands[player].length < g.config.handSize) {
+        const id = g.digitalPlayer.order[0];
+        assert(
+          id && id !== EPIDEMIC,
+          "Not enough ordinary player cards to deal.",
+        );
+        setupHand(g, player, id);
+      }
+    }
+  }
 }
 export function setupProgress(g: Game): SetupGuide {
   return g.setup ?? { confirmed: [], order: [] };
@@ -344,6 +393,36 @@ export function shuffled<T>(items: readonly T[], random?: () => number): T[] {
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
+}
+function createDigitalPlayer(config: Config): DigitalPlayerDeck {
+  const order = shuffled(playerCards(config).map((card) => card.id));
+  const afterDeal = order.length - config.players.length * config.handSize;
+  const epidemicSlots = makePiles(afterDeal).map((pile) =>
+    secureRandomIndex(pile.remaining),
+  );
+  return { order, epidemicSlots };
+}
+function buildDigitalPlayerPiles(g: Game) {
+  const deck = g.digitalPlayer;
+  assert(deck, "Digital player deck is missing.");
+  const ordinary = deck.order;
+  let offset = 0;
+  deck.order = g.piles.flatMap((pile, index) => {
+    const n = pile.remaining - 1;
+    const cards = ordinary.slice(offset, offset + n);
+    offset += n;
+    const slot = deck.epidemicSlots[index];
+    assert(
+      Number.isInteger(slot) && slot >= 0 && slot <= n,
+      "Invalid digital epidemic position.",
+    );
+    cards.splice(slot, 0, EPIDEMIC);
+    return cards;
+  });
+  assert(
+    offset === ordinary.length,
+    "Digital player piles do not match the remaining deck.",
+  );
 }
 // A full uniform permutation restricted to any subset is a uniform
 // permutation of that subset. Pre-generate one per possible epidemic:
@@ -463,8 +542,11 @@ export function setSetupEvents(g: Game, names: string[], catalogue: string[]) {
   });
   const config = { ...g.config, events, eventCatalogue: [...catalogue] };
   validateConfig(config);
+  const changed = JSON.stringify(g.config.events) !== JSON.stringify(events);
   g.config = config;
   g.playerDeck = playerCards(config).map((card) => card.id);
+  if (isDigitalPlayer(g) && changed)
+    g.digitalPlayer = createDigitalPlayer(config);
   invalidateSetup(g, "player-deck");
   invalidateSetup(g, "epidemic-piles");
 }
@@ -574,6 +656,7 @@ export function finishSetup(g: Game) {
     "Finish all starting hands and initial infections first.",
   );
   g.piles = makePiles(g.playerDeck.length);
+  if (isDigitalPlayer(g)) buildDigitalPlayerPiles(g);
   g.ready = true;
   const order = setupProgress(g).order;
   g.turnOrder = fullOrder(g, order) ? [...order] : configuredOrder(g);
@@ -757,6 +840,11 @@ export function drawPlayer(g: Game, player: number, id: string) {
   assert(g.ready && g.hands[player], "Finish setup and select a player.");
   const p = currentPile(g);
   assert(p, "Player deck is empty.");
+  if (isDigitalPlayer(g))
+    assert(
+      g.digitalPlayer?.order[0] === id,
+      "Use the actual digital player draw.",
+    );
   if (id === EPIDEMIC) {
     assert(p.epidemic, "This pile has already yielded its epidemic.");
     p.epidemic = false;
@@ -771,9 +859,54 @@ export function drawPlayer(g: Game, player: number, id: string) {
     g.playerDeck = g.playerDeck.filter((x) => x !== id);
     g.hands[player].push(id);
   }
+  if (g.digitalPlayer) {
+    g.digitalPlayer.order.shift();
+    g.digitalPlayer.lastDraw = {
+      player,
+      cards: [id],
+      ...(g.guide && !g.guide.paused && g.guide.player === player
+        ? { turn: g.guide.number }
+        : {}),
+    };
+  }
   p.remaining--;
   g.playerDrawn++;
   trackPlayerDraw(g, player);
+}
+export function digitalPlayerDrawTarget(g: Game, player: number): number {
+  if (!g.ready || !isDigitalPlayer(g) || !g.hands[player]) return 0;
+  const t = g.guide;
+  if (t && !t.paused) {
+    if (t.player !== player || (t.phase !== "actions" && t.phase !== "draw"))
+      return 0;
+    if (g.pending && t.phase !== "draw") return 0;
+    return Math.max(0, 2 - t.drawn);
+  }
+  return g.pending ? 0 : 2;
+}
+export function drawDigitalPlayerCards(g: Game, player: number): string[] {
+  const target = digitalPlayerDrawTarget(g, player);
+  const deck = g.digitalPlayer;
+  assert(
+    deck && target > 0,
+    "No player draw is due. Check the guided turn or resolve pending epidemics.",
+  );
+  assert(
+    deck.order.length >= target,
+    "Not enough player cards remain for this draw.",
+  );
+  const ids = deck.order.slice(0, target);
+  const turn =
+    g.guide && !g.guide.paused && g.guide.player === player
+      ? g.guide.number
+      : undefined;
+  for (const id of ids) drawPlayer(g, player, id);
+  deck.lastDraw = {
+    player,
+    cards: ids,
+    ...(turn !== undefined ? { turn } : {}),
+  };
+  return ids;
 }
 export function moveHand(
   g: Game,
@@ -857,7 +990,7 @@ export function recordEpidemicBottom(g: Game, bottom: string) {
     g.ready && g.pending > 0 && !g.intensifying,
     "No epidemic bottom draw is pending.",
   );
-  if (isDigitalInfection(g)) {
+  if (isDigitalInfection(g) || isDigitalPlayer(g)) {
     const guide = g.guide;
     assert(
       !guide || guide.paused || guide.phase !== "draw" || guide.drawn === 2,
@@ -1048,7 +1181,7 @@ export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
   );
 }
 export function check(g: Game) {
-  // Every physical non-epidemic card must be in precisely one location.
+  // Every ordinary player card must be in precisely one location.
   const all = playerCards(g.config).map((c) => c.id);
   const observed = [
     ...g.playerDeck,
@@ -1062,6 +1195,82 @@ export function check(g: Game) {
       observed.every((x) => all.includes(x)),
     "Player card conservation failed.",
   );
+  if (isDigitalPlayer(g)) {
+    const deck = g.digitalPlayer;
+    assert(
+      deck && Array.isArray(deck.order) && Array.isArray(deck.epidemicSlots),
+      "Invalid saved digital player deck.",
+    );
+    const basePiles = makePiles(
+      all.length - g.config.players.length * g.config.handSize,
+    );
+    assert(
+      deck.epidemicSlots.length === basePiles.length &&
+        deck.epidemicSlots.every(
+          (slot, i) =>
+            Number.isInteger(slot) &&
+            slot >= 0 &&
+            slot < basePiles[i].remaining,
+        ),
+      "Invalid saved digital player epidemic positions.",
+    );
+    const ordinary = deck.order.filter((id) => id !== EPIDEMIC);
+    assert(
+      ordinary.length === g.playerDeck.length &&
+        new Set(ordinary).size === ordinary.length &&
+        ordinary.every((id) => g.playerDeck.includes(id)),
+      "Digital player deck does not match remaining ordinary cards.",
+    );
+    if (g.ready) {
+      let at = 0;
+      assert(
+        deck.order.length === playerCount(g),
+        "Digital player deck length does not match the piles.",
+      );
+      for (const [i, pile] of g.piles.entries()) {
+        const segment = deck.order.slice(at, at + pile.remaining);
+        const consumed = basePiles[i].remaining - pile.remaining;
+        const slot = deck.epidemicSlots[i] - consumed;
+        assert(
+          consumed >= 0 &&
+            segment.filter((id) => id === EPIDEMIC).length ===
+              Number(pile.epidemic) &&
+            (pile.epidemic
+              ? slot >= 0 && segment[slot] === EPIDEMIC
+              : slot < 0),
+          "Digital player deck does not match epidemic pile membership.",
+        );
+        at += pile.remaining;
+      }
+    } else {
+      assert(
+        deck.order.length === ordinary.length,
+        "Starting deal must not include epidemics.",
+      );
+    }
+    if (deck.lastDraw) {
+      const draw = deck.lastDraw;
+      assert(
+        g.ready &&
+          Number.isInteger(draw.player) &&
+          !!g.hands[draw.player] &&
+          Array.isArray(draw.cards) &&
+          draw.cards.length >= 1 &&
+          draw.cards.length <= 2 &&
+          draw.cards.every((id) => id === EPIDEMIC || all.includes(id)) &&
+          new Set(draw.cards.filter((id) => id !== EPIDEMIC)).size ===
+            draw.cards.filter((id) => id !== EPIDEMIC).length &&
+          (draw.turn === undefined ||
+            (Number.isInteger(draw.turn) && draw.turn >= 1)),
+        "Invalid saved digital player draw.",
+      );
+    }
+  } else {
+    assert(
+      g.digitalPlayer === undefined,
+      "Physical player deck mode must not store a hidden card order.",
+    );
+  }
   const cities = g.config.cities.map((c) => c.id),
     infections = [
       ...g.layers.flatMap((l) => l.cards),

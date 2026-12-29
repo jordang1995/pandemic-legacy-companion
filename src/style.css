@@ -1180,3 +1180,14 @@ footer {
   overflow-wrap: anywhere;
   font-size: 1rem;
 }
+
+.digital-starting-hand {
+  border: 1px solid #dce5df;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.digital-draw-list .digital-epidemic-card {
+  background: #f9e4e1;
+  border-color: #e4b5b1;
+  color: #982c28;
+}
