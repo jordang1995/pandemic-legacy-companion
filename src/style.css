@@ -816,3 +816,113 @@ footer {
     gap: 3px;
   }
 }
+
+.guide-header {
+  margin-bottom: 16px;
+}
+.turn-steps {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 14px 0 0;
+}
+.turn-steps li {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  background: #f3f6f4;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.turn-steps li.current {
+  color: var(--teal);
+  background: var(--light);
+  border-color: #9bc3b7;
+  font-weight: 750;
+}
+.turn-steps li.complete {
+  color: var(--teal);
+}
+.step-indicator {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #dde8e2;
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+.turn-steps li.current .step-indicator {
+  color: white;
+  background: var(--teal);
+}
+.guide-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.hand-review-list {
+  display: grid;
+  gap: 6px;
+}
+.hand-review-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+}
+.hand-review-row[aria-pressed="true"] {
+  border-color: #75a89b;
+  background: #e1f0e9;
+}
+@media (max-width: 760px) {
+  .guide-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .guide-primary,
+  .guide-secondary {
+    display: contents;
+  }
+  .guide-step-content,
+  .guide-hands,
+  .guide-events,
+  .guide-probabilities {
+    width: 100%;
+    min-width: 0;
+  }
+  .guide-step-content {
+    order: 0;
+  }
+  .guide-hands {
+    order: 1;
+  }
+  .guide-events {
+    order: 2;
+  }
+  .guide-probabilities {
+    order: 3;
+  }
+  .turn-steps {
+    gap: 4px;
+  }
+  .turn-steps li {
+    flex-direction: column;
+    text-align: center;
+    padding: 5px 2px;
+    font-size: 0.66rem;
+    gap: 4px;
+  }
+}

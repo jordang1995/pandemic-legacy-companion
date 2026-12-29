@@ -257,6 +257,126 @@ describe("tracker UI integration", () => {
     expect(card(5).getAttribute("aria-pressed")).toBe("false");
     expect(card(6).getAttribute("aria-pressed")).toBe("false");
   });
+  it("finishes an epidemic turn entirely in the guide, including an event and hand review", () => {
+    const c = cfg();
+    c.handSize = 1;
+    c.events = [{ id: "event-a", name: "One Quiet Night" }];
+    const game = E.init(c);
+    E.setupHand(game, 0, "c0");
+    E.setupHand(game, 1, "event-a");
+    E.drawInfection(game, "c0");
+    E.finishSetup(game);
+    E.setHandLimit(game, 1);
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    const view = render(<App />);
+    expect(screen.getByRole("heading", { name: "One's turn" })).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Finish actions & draw" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Record observed epidemic" }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Resolve epidemic" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Two 1" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Event One Quiet Night" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Discard / play / spend" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Skip next phase" }));
+    expect(stored().game.skip).toBe(true);
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search Bottom card" }),
+      { target: { value: "City 47" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Red City 47" }));
+    expect(stored().game.guide?.drawn).toBe(1);
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search Player card" }),
+      { target: { value: "City 01" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 01" }));
+    expect(stored().game.guide?.phase).toBe("hand");
+    const proceed = screen.getByRole("button", {
+      name: "Continue to infections",
+    }) as HTMLButtonElement;
+    expect(proceed.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "One 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 00" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Discard / play / spend" }),
+    );
+    expect(proceed.disabled).toBe(false);
+    fireEvent.click(proceed);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Acknowledge skipped phase" }),
+    );
+    expect(stored().game.guide?.phase).toBe("complete");
+    fireEvent.click(screen.getByRole("button", { name: "Start Two's turn" }));
+    expect(screen.getByRole("heading", { name: "Two's turn" })).toBeTruthy();
+    view.unmount();
+    render(<App />);
+    expect(screen.getByRole("heading", { name: "Two's turn" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
+    expect(screen.getByRole("heading", { name: "Turn complete" })).toBeTruthy();
+  });
+  it("aligns an existing game without clearing cards and keeps guide in sync when navigating manually", () => {
+    const game = E.init(cfg());
+    E.drawInfection(game, "c0");
+    E.finishSetup(game);
+    E.drawPlayer(game, 0, "c1");
+    delete game.guide;
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    render(<App />);
+    expect(
+      screen.getByRole("heading", { name: "Start guided tracking" }),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Current step"), {
+      target: { value: "draw" },
+    });
+    fireEvent.change(
+      screen.getByLabelText("Player cards already recorded this turn"),
+      { target: { value: "1" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start guided turn" }));
+    expect(stored().game.hands[0]).toEqual(["c1"]);
+    fireEvent.click(screen.getByRole("button", { name: "Player deck" }));
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search Player card" }),
+      { target: { value: "City 02" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 02" }));
+    fireEvent.click(screen.getByRole("button", { name: "Guided turn" }));
+    expect(
+      screen.getByRole("heading", { name: "Review hand sizes" }),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue to infections" }),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search Top card" }),
+      { target: { value: "City 03" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 03" }));
+    expect(stored().game.guide?.infected).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Infection deck" }));
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search Top card" }),
+      { target: { value: "City 04" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 04" }));
+    fireEvent.click(screen.getByRole("button", { name: "Guided turn" }));
+    expect(screen.getByRole("heading", { name: "Turn complete" })).toBeTruthy();
+  });
   it("retains corrupt local save until explicitly cleared", () => {
     localStorage.setItem(E.STORAGE_KEY, "not valid json");
     render(<App />);

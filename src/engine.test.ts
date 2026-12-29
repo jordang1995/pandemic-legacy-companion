@@ -268,3 +268,112 @@ describe("manual ownership and correction", () => {
     expect(() => E.finishSetup(E.init(fixture()))).toThrow();
   });
 });
+
+describe("guided observation flow", () => {
+  it("guides two observed draws, checks the configured hand limit, tracks infections, then rotates players", () => {
+    const g = ready(3, 4, 0);
+    expect(g.guide).toMatchObject({
+      player: 0,
+      phase: "actions",
+      drawn: 0,
+      handLimit: 9,
+    });
+    E.setHandLimit(g, 4);
+    E.beginPlayerDraw(g);
+    regular(g);
+    expect(g.guide).toMatchObject({ phase: "draw", drawn: 1 });
+    regular(g);
+    expect(g.guide).toMatchObject({ phase: "hand", drawn: 2 });
+    expect(E.excessHands(g)).toEqual([0]);
+    expect(() => E.beginInfection(g)).toThrow();
+    E.moveHand(g, 0, g.hands[0][0], "discard");
+    E.beginInfection(g);
+    E.drawInfection(g, "c0");
+    expect(g.guide).toMatchObject({ phase: "infection", infected: 1 });
+    E.drawInfection(g, "c1");
+    expect(g.guide?.phase).toBe("complete");
+    E.nextGuidedPlayer(g);
+    expect(g.guide).toMatchObject({
+      player: 1,
+      number: 2,
+      phase: "actions",
+      drawn: 0,
+      infected: 0,
+      handLimit: 4,
+    });
+    E.check(g);
+  });
+  it("resolves each observed epidemic before hand review including two consecutive epidemics across piles", () => {
+    const g = ready();
+    for (let i = 0; i < 9; i++) regular(g);
+    // Resume an accurately observed physical position after manual tracking.
+    E.alignGuide(g, 0, "draw", 0, 0, 9);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    E.recordEpidemicBottom(g, "c47");
+    expect(g.guide).toMatchObject({ phase: "draw", drawn: 1 });
+    E.removeInfectionDiscard(g, "c47");
+    E.intensify(g);
+    expect(g.guide).toMatchObject({ phase: "draw", drawn: 1 });
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    expect(g.guide).toMatchObject({ phase: "draw", drawn: 2 });
+    E.resolveEpidemic(g, "c46");
+    expect(g.pending).toBe(0);
+    expect(g.guide?.phase).toBe("hand");
+    E.check(g);
+  });
+  it("handles a skipped infection phase without drawing cards and defers a skip marked after current draws begin", () => {
+    const g = ready();
+    E.beginPlayerDraw(g);
+    regular(g);
+    regular(g);
+    E.beginInfection(g);
+    E.drawInfection(g, "c0");
+    E.setSkip(g);
+    expect(E.skipDueNow(g)).toBe(false);
+    E.drawInfection(g, "c1");
+    expect(g.guide?.phase).toBe("complete");
+    E.nextGuidedPlayer(g);
+    E.drawPlayer(g, 1, g.playerDeck[0]);
+    E.drawPlayer(g, 1, g.playerDeck[0]);
+    E.beginInfection(g);
+    expect(E.skipDueNow(g)).toBe(true);
+    const before = E.infectionCount(g);
+    E.acknowledgeSkip(g);
+    expect(E.infectionCount(g)).toBe(before);
+    expect(g.guide?.phase).toBe("complete");
+    expect(g.skip).toBe(false);
+    E.check(g);
+  });
+  it("syncs compatible manual observations and pauses mismatched position without losing observed cards", () => {
+    const g = ready();
+    E.drawPlayer(g, 0, g.playerDeck[0]); // manual draw from actions
+    expect(g.guide).toMatchObject({ phase: "draw", drawn: 1, paused: false });
+    E.drawPlayer(g, 1, g.playerDeck[0]); // wrong player for guide, but valid observed card
+    expect(g.hands[1]).toHaveLength(5);
+    expect(g.guide?.paused).toBe(true);
+    E.alignGuide(g, 1, "draw", 1, 0, 9);
+    E.drawPlayer(g, 1, g.playerDeck[0]);
+    expect(g.guide).toMatchObject({
+      player: 1,
+      phase: "hand",
+      drawn: 2,
+      paused: false,
+    });
+    E.drawInfection(g, "c0");
+    expect(g.guide).toMatchObject({ phase: "infection", infected: 1 });
+    E.check(g);
+  });
+  it("persists guide progress and restores previous progress on undo; legacy saves need no migration", () => {
+    const g = ready();
+    const before: E.Save = { version: 1, game: g, history: [] };
+    const one = E.commit(before, "start draw", E.beginPlayerDraw);
+    const two = E.commit(one, "draw", (x) =>
+      E.drawPlayer(x, 0, x.playerDeck[0]),
+    );
+    expect(E.restore(JSON.stringify(two)).game.guide).toEqual(two.game.guide);
+    expect(E.rewind(two, 1).game.guide).toEqual(one.game.guide);
+    const old = structuredClone(before);
+    delete old.game.guide;
+    expect(E.restore(JSON.stringify(old)).game.guide).toBeUndefined();
+  });
+});

@@ -12,6 +12,18 @@ export type Config = {
 };
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
+export type TurnPhase = "actions" | "draw" | "hand" | "infection" | "complete";
+export type TurnGuide = {
+  number: number;
+  player: number;
+  phase: TurnPhase;
+  drawn: number;
+  infected: number;
+  infectionTarget: number;
+  handLimit: number;
+  paused: boolean;
+  deferSkip: boolean;
+};
 export type Game = {
   config: Config;
   ready: boolean;
@@ -30,6 +42,7 @@ export type Game = {
   initialDrawn: number;
   rateIndex: number;
   skip: boolean;
+  guide?: TurnGuide;
 };
 export type History = { label: string; game: Game }[];
 export type Save = { version: 1; game: Game; history: History };
@@ -140,6 +153,166 @@ export function finishSetup(g: Game) {
   );
   g.piles = makePiles(g.playerDeck.length);
   g.ready = true;
+  g.guide = newGuide(g, 0, 1, 9);
+}
+// Guided tracking is optional metadata, never a source of hidden deck order.
+function newGuide(
+  g: Game,
+  player: number,
+  number: number,
+  handLimit: number,
+): TurnGuide {
+  return {
+    number,
+    player,
+    phase: "actions",
+    drawn: 0,
+    infected: 0,
+    infectionTarget: rate(g),
+    handLimit,
+    paused: false,
+    deferSkip: false,
+  };
+}
+export function excessHands(g: Game): number[] {
+  const limit = g.guide?.handLimit ?? 9;
+  return g.hands.flatMap((h, i) => (h.length > limit ? [i] : []));
+}
+export function skipDueNow(g: Game): boolean {
+  return (
+    g.skip &&
+    !(g.guide?.phase === "infection" && g.guide.deferSkip && !g.guide.paused)
+  );
+}
+export function alignGuide(
+  g: Game,
+  player: number,
+  phase: TurnPhase,
+  drawn: number,
+  infected: number,
+  handLimit: number,
+) {
+  assert(g.ready && !!g.hands[player], "Select the current physical player.");
+  assert(
+    Number.isInteger(handLimit) && handLimit >= 1 && handLimit <= 48,
+    "Enter a positive hand limit.",
+  );
+  assert(
+    Number.isInteger(drawn) && drawn >= 0 && drawn <= 2,
+    "Record 0–2 already observed player cards.",
+  );
+  assert(
+    Number.isInteger(infected) && infected >= 0 && infected <= rate(g),
+    "Enter the number of infection cards already recorded in this phase.",
+  );
+  assert(
+    !g.pending || (phase === "draw" && drawn >= g.pending),
+    "Align to the draw step with the observed draws, or resolve pending epidemics manually first.",
+  );
+  const guide = newGuide(g, player, g.guide?.number ?? 1, handLimit);
+  guide.phase = phase;
+  guide.drawn = phase === "actions" ? 0 : phase === "draw" ? drawn : 2;
+  guide.infected =
+    phase === "infection" ? infected : phase === "complete" ? rate(g) : 0;
+  guide.deferSkip = phase === "infection" && infected > 0 && g.skip;
+  if (guide.phase === "draw" && guide.drawn === 2 && !g.pending)
+    guide.phase = "hand";
+  if (guide.phase === "infection" && guide.infected === guide.infectionTarget) {
+    guide.phase = "complete";
+    guide.deferSkip = false;
+  }
+  g.guide = guide;
+}
+export function setHandLimit(g: Game, limit: number) {
+  assert(
+    g.guide && Number.isInteger(limit) && limit >= 1 && limit <= 48,
+    "Enter a positive hand limit.",
+  );
+  g.guide.handLimit = limit;
+}
+export function beginPlayerDraw(g: Game) {
+  assert(
+    g.guide && !g.guide.paused && g.guide.phase === "actions" && !g.pending,
+    "Finish or align the current guided step.",
+  );
+  g.guide.phase = "draw";
+}
+function maybeFinishDraw(g: Game) {
+  if (
+    g.guide &&
+    !g.guide.paused &&
+    g.guide.phase === "draw" &&
+    g.guide.drawn === 2 &&
+    !g.pending
+  )
+    g.guide.phase = "hand";
+}
+function trackPlayerDraw(g: Game, player: number) {
+  const t = g.guide;
+  if (!t || t.paused) return;
+  if (
+    t.player !== player ||
+    (t.phase !== "actions" && t.phase !== "draw") ||
+    t.drawn >= 2
+  ) {
+    t.paused = true;
+    return;
+  }
+  t.phase = "draw";
+  t.drawn++;
+  maybeFinishDraw(g);
+}
+export function beginInfection(g: Game) {
+  const t = g.guide;
+  assert(
+    t && !t.paused && t.phase === "hand" && !g.pending,
+    "Finish or align the current guided step.",
+  );
+  assert(
+    !excessHands(g).length,
+    "Resolve hands above the selected hand limit.",
+  );
+  t.phase = "infection";
+  t.infected = 0;
+  t.infectionTarget = rate(g);
+  t.deferSkip = false;
+}
+function trackInfection(g: Game, skipped: boolean) {
+  const t = g.guide;
+  if (!t || t.paused) return;
+  // Observations recorded on a manual page can satisfy the next guided step.
+  if (t.phase === "hand" && !excessHands(g).length) beginInfection(g);
+  if (t.phase !== "infection") {
+    t.paused = true;
+    return;
+  }
+  if (skipped) {
+    t.phase = "complete";
+    t.deferSkip = false;
+    return;
+  }
+  if (t.infected >= t.infectionTarget) {
+    t.paused = true;
+    return;
+  }
+  t.infected++;
+  if (t.infected === t.infectionTarget) {
+    t.phase = "complete";
+    t.deferSkip = false;
+  }
+}
+export function nextGuidedPlayer(g: Game) {
+  const t = g.guide;
+  assert(
+    t && !t.paused && t.phase === "complete" && !g.pending,
+    "Complete this turn before moving on.",
+  );
+  g.guide = newGuide(
+    g,
+    (t.player + 1) % g.config.players.length,
+    t.number + 1,
+    t.handLimit,
+  );
 }
 export function currentPile(g: Game) {
   return g.piles.find((p) => p.remaining > 0);
@@ -171,6 +344,7 @@ export function drawPlayer(g: Game, player: number, id: string) {
   }
   p.remaining--;
   g.playerDrawn++;
+  trackPlayerDraw(g, player);
 }
 export function moveHand(
   g: Game,
@@ -227,12 +401,13 @@ export function drawInfection(g: Game, id: string) {
     );
   else
     assert(
-      g.pending === 0 && !g.skip,
+      g.pending === 0 && !skipDueNow(g),
       "Resolve pending epidemics or acknowledge the skipped phase first.",
     );
   takeEdge(g, "top", id);
   g.infectionDiscard.push(id);
   if (!g.ready) g.initialDrawn++;
+  else trackInfection(g, false);
 }
 export function recordEpidemicBottom(g: Game, bottom: string) {
   assert(
@@ -251,6 +426,7 @@ export function intensify(g: Game) {
   g.infectionDiscard = [];
   g.pending--;
   g.intensifying = false;
+  maybeFinishDraw(g);
 }
 export function resolveEpidemic(g: Game, bottom: string) {
   recordEpidemicBottom(g, bottom);
@@ -280,13 +456,17 @@ export function revealTop(g: Game, observed: string[], reordered: string[]) {
 export function setSkip(g: Game) {
   assert(g.ready && !g.skip, "A skip is already recorded.");
   g.skip = true;
+  const t = g.guide;
+  if (t && !t.paused && t.phase === "infection" && t.infected > 0)
+    t.deferSkip = true;
 }
 export function acknowledgeSkip(g: Game) {
   assert(
-    g.skip && !g.pending,
+    skipDueNow(g) && !g.pending,
     "No skipped phase available; resolve epidemics first.",
   );
   g.skip = false;
+  trackInfection(g, true);
 }
 export function infectionProbability(g: Game, id: string, draws: number) {
   let left = Math.max(0, Math.min(draws, infectionCount(g)));
@@ -386,6 +566,33 @@ export function check(g: Game) {
       g.rateIndex < g.config.rates.length,
     "Epidemic state inconsistent.",
   );
+  if (g.guide) {
+    const t = g.guide;
+    assert(
+      g.ready &&
+        Number.isInteger(t.number) &&
+        t.number >= 1 &&
+        Number.isInteger(t.player) &&
+        !!g.hands[t.player] &&
+        ["actions", "draw", "hand", "infection", "complete"].includes(
+          t.phase,
+        ) &&
+        Number.isInteger(t.drawn) &&
+        t.drawn >= 0 &&
+        t.drawn <= 2 &&
+        Number.isInteger(t.infected) &&
+        t.infected >= 0 &&
+        t.infected <= t.infectionTarget &&
+        Number.isInteger(t.infectionTarget) &&
+        t.infectionTarget > 0 &&
+        Number.isInteger(t.handLimit) &&
+        t.handLimit >= 1 &&
+        t.handLimit <= 48 &&
+        typeof t.paused === "boolean" &&
+        typeof t.deferSkip === "boolean",
+      "Invalid guided turn progress.",
+    );
+  }
   if (g.ready) {
     assert(
       g.piles.length === 5 &&

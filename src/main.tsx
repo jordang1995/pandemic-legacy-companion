@@ -486,10 +486,12 @@ function ProbabilityTable({
   g,
   deck,
   draws,
+  guided = false,
 }: {
   g: E.Game;
   deck: "infection" | "player";
   draws: number;
+  guided?: boolean;
 }) {
   const [query, setQuery] = useState(""),
     [color, setColor] = useState("All"),
@@ -504,9 +506,9 @@ function ProbabilityTable({
         : E.playerTargetProbability(g, [c.id], 1),
     phase:
       deck === "infection"
-        ? g.skip
+        ? (guided ? E.skipDueNow(g) : g.skip)
           ? 0
-          : E.infectionProbability(g, c.id, E.rate(g))
+          : E.infectionProbability(g, c.id, draws)
         : E.playerTargetProbability(g, [c.id], draws),
   }));
   const filtered = cards
@@ -531,7 +533,9 @@ function ProbabilityTable({
       </div>
       <p className="muted">
         {deck === "infection"
-          ? "Next card and at least once in the next full regular infection phase, assuming no intervening epidemic. Not outbreak risk."
+          ? guided
+            ? "Next card and at least once in the remaining regular infection draws, assuming no intervening epidemic. Not outbreak risk."
+            : "Next card and at least once in the next full regular infection phase, assuming no intervening epidemic. Not outbreak risk."
           : "At least once in the selected number of upcoming player cards; no unobserved card order is assumed."}
       </p>
       {deck === "infection" && g.pending > 0 && (
@@ -575,7 +579,9 @@ function ProbabilityTable({
               <th>Next card</th>
               <th>
                 {deck === "infection"
-                  ? "Next phase"
+                  ? guided
+                    ? "Remaining phase"
+                    : "Next phase"
                   : draws === 1
                     ? "1 draw"
                     : "2 draws"}
@@ -612,108 +618,272 @@ function ProbabilityTable({
     </section>
   );
 }
-function Infection({ g, act }: { g: E.Game; act: Action }) {
-  const cities = g.config.cities,
-    map = new Map(cities.map((c) => [c.id, c])),
-    cards = (ids: string[]) => ids.map((id) => map.get(id)!);
+function InfectionDrawPanel({
+  g,
+  act,
+  guided = false,
+}: {
+  g: E.Game;
+  act: Action;
+  guided?: boolean;
+}) {
+  const map = new Map(g.config.cities.map((c) => [c.id, c]));
+  const cards = (ids: string[]) => ids.map((id) => map.get(id)!);
+  const byName = (id: string) => map.get(id)?.name ?? id;
+  const [pause, setPause] = useState(false);
+  return (
+    <section className="panel action-panel">
+      <div className="section-head">
+        <h2>{g.pending ? "Resolve epidemic" : "Record infection draw"}</h2>
+        <span className="pill">
+          {g.pending
+            ? g.pending + " pending"
+            : E.skipDueNow(g)
+              ? "Phase skipped"
+              : guided && g.guide?.phase === "infection"
+                ? g.guide.infected + " / " + g.guide.infectionTarget
+                : E.rate(g) + " / phase"}
+        </span>
+      </div>
+      {g.intensifying ? (
+        <>
+          <p className="notice">
+            Bottom draw recorded. Apply any permitted event effects, then
+            confirm the discard was shuffled onto the deck.
+          </p>
+          <button
+            className="primary"
+            onClick={() => act("Intensify infection discard", E.intensify)}
+          >
+            Record intensify
+          </button>
+        </>
+      ) : g.pending > 0 ? (
+        <>
+          <p className="muted">
+            Select the observed bottom card. The default records the increased
+            rate and the completed shuffle of the discard onto the top.
+          </p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={pause}
+              onChange={(e) => setPause(e.target.checked)}
+            />{" "}
+            Pause before intensify for an observed event effect
+          </label>
+          <CardPicker
+            key="bottom"
+            label="Bottom card"
+            cards={cards(E.edgeCards(g, "bottom"))}
+            onPick={(id) => {
+              act(
+                (pause ? "Epidemic bottom: " : "Resolve epidemic: ") +
+                  byName(id),
+                (g) =>
+                  pause
+                    ? E.recordEpidemicBottom(g, id)
+                    : E.resolveEpidemic(g, id),
+              );
+              setPause(false);
+            }}
+          />
+        </>
+      ) : E.skipDueNow(g) ? (
+        <>
+          <p className="notice">
+            The next regular infection phase is marked skipped.
+          </p>
+          <button
+            className="primary"
+            onClick={() => act("Acknowledge skipped phase", E.acknowledgeSkip)}
+          >
+            Acknowledge skipped phase
+          </button>
+        </>
+      ) : (
+        <>
+          {g.skip && !E.skipDueNow(g) && (
+            <p className="notice">
+              The following infection phase is marked skipped. Finish the
+              current phase.
+            </p>
+          )}
+          <CardPicker
+            key="top"
+            label="Top card"
+            cards={cards(E.edgeCards(g, "top"))}
+            onPick={(id) =>
+              act("Infection draw: " + byName(id), (g) =>
+                E.drawInfection(g, id),
+              )
+            }
+          />
+        </>
+      )}
+    </section>
+  );
+}
+function InfectionEffects({ g, act }: { g: E.Game; act: Action }) {
+  const map = new Map(g.config.cities.map((c) => [c.id, c]));
+  const cards = (ids: string[]) => ids.map((id) => map.get(id)!);
+  const byName = (id: string) => map.get(id)?.name ?? id;
+  const deckIds = g.layers.flatMap((l) => l.cards);
   const [effect, setEffect] = useState<"none" | "remove" | "reveal">("none"),
     [observed, setObserved] = useState<string[]>([]),
     [reordered, setReordered] = useState<string[]>([]),
-    [editing, setEditing] = useState(false),
-    [pause, setPause] = useState(false);
+    [editing, setEditing] = useState(false);
   const resetReveal = () => {
     setObserved([]);
     setReordered([]);
     setEditing(false);
   };
-  const byName = (id: string) => map.get(id)?.name ?? id;
-  const deckIds = g.layers.flatMap((l) => l.cards);
   return (
-    <div className="two-col">
-      <div className="column">
-        <section className="panel action-panel">
-          <div className="section-head">
-            <h2>{g.pending ? "Resolve epidemic" : "Record infection draw"}</h2>
-            <span className="pill">
-              {g.pending
-                ? g.pending + " pending"
-                : g.skip
-                  ? "Phase skipped"
-                  : E.rate(g) + " / phase"}
-            </span>
-          </div>
-          {g.intensifying ? (
+    <section className="panel">
+      <h2>Manual event effects</h2>
+      <p className="muted">
+        Apply only effects explicitly permitted by a card you have played.
+        Record the spent event in the player hand separately.
+      </p>
+      <div className="actions">
+        <button
+          className="secondary"
+          onClick={() => {
+            setEffect(effect === "remove" ? "none" : "remove");
+            resetReveal();
+          }}
+        >
+          Remove from discard
+        </button>
+        <button
+          className="secondary"
+          onClick={() => {
+            setEffect(effect === "reveal" ? "none" : "reveal");
+            resetReveal();
+          }}
+        >
+          Reveal / reorder top
+        </button>
+        <button
+          className="secondary"
+          disabled={g.skip}
+          onClick={() => act("Mark next infection phase skipped", E.setSkip)}
+        >
+          Skip next phase
+        </button>
+      </div>
+      {effect === "remove" && (
+        <div className="effect">
+          <h3>Remove infection discard card</h3>
+          <CardPicker
+            label="Discard"
+            cards={cards(g.infectionDiscard)}
+            onPick={(id) =>
+              act("Remove infection card: " + byName(id), (g) =>
+                E.removeInfectionDiscard(g, id),
+              )
+            }
+          />
+        </div>
+      )}
+      {effect === "reveal" && (
+        <div className="effect">
+          <h3>
+            {editing
+              ? "New top-to-bottom order"
+              : "Record revealed top-to-bottom order"}
+          </h3>
+          {!editing ? (
             <>
-              <p className="notice">
-                Bottom draw recorded. Apply any permitted event effects, then
-                confirm the discard was shuffled onto the deck.
-              </p>
-              <button
-                className="primary"
-                onClick={() => act("Intensify infection discard", E.intensify)}
-              >
-                Record intensify
-              </button>
-            </>
-          ) : g.pending > 0 ? (
-            <>
-              <p className="muted">
-                Select the observed bottom card. The default records the
-                increased rate and the completed shuffle of the discard onto the
-                top.
-              </p>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={pause}
-                  onChange={(e) => setPause(e.target.checked)}
-                />{" "}
-                Pause before intensify for an observed event effect
-              </label>
+              <ol className="ordered">
+                {observed.map((id) => (
+                  <li key={id}>{byName(id)}</li>
+                ))}
+              </ol>
               <CardPicker
-                key="bottom"
-                label="Bottom card"
-                cards={cards(E.edgeCards(g, "bottom"))}
-                onPick={(id) => {
-                  act(
-                    (pause ? "Epidemic bottom: " : "Resolve epidemic: ") +
-                      byName(id),
-                    (g) =>
-                      pause
-                        ? E.recordEpidemicBottom(g, id)
-                        : E.resolveEpidemic(g, id),
-                  );
-                  setPause(false);
-                }}
+                label="Revealed card"
+                cards={cards(deckIds.filter((id) => !observed.includes(id)))}
+                onPick={(id) => setObserved((prev) => [...prev, id])}
               />
-            </>
-          ) : g.skip ? (
-            <>
-              <p className="notice">
-                The next regular infection phase is marked skipped.
-              </p>
               <button
                 className="primary"
-                onClick={() =>
-                  act("Acknowledge skipped phase", E.acknowledgeSkip)
-                }
+                disabled={!observed.length}
+                onClick={() => {
+                  setReordered([...observed]);
+                  setEditing(true);
+                }}
               >
-                Acknowledge skipped phase
+                Continue to reorder
               </button>
             </>
           ) : (
-            <CardPicker
-              key="top"
-              label="Top card"
-              cards={cards(E.edgeCards(g, "top"))}
-              onPick={(id) =>
-                act("Infection draw: " + byName(id), (g) =>
-                  E.drawInfection(g, id),
-                )
-              }
-            />
+            <>
+              <ol className="ordered">
+                {reordered.map((id, i) => (
+                  <li key={id}>
+                    <span>{byName(id)}</span>
+                    <div>
+                      <button
+                        aria-label={"Move " + byName(id) + " up"}
+                        className="secondary small"
+                        disabled={!i}
+                        onClick={() =>
+                          setReordered((a) =>
+                            a.map((v, j) =>
+                              j === i ? a[i - 1] : j === i - 1 ? a[i] : v,
+                            ),
+                          )
+                        }
+                      >
+                        ↑
+                      </button>{" "}
+                      <button
+                        aria-label={"Move " + byName(id) + " down"}
+                        className="secondary small"
+                        disabled={i === reordered.length - 1}
+                        onClick={() =>
+                          setReordered((a) =>
+                            a.map((v, j) =>
+                              j === i ? a[i + 1] : j === i + 1 ? a[i] : v,
+                            ),
+                          )
+                        }
+                      >
+                        ↓
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <button
+                className="primary"
+                onClick={() => {
+                  act(
+                    "Reveal / reorder " + observed.length + " infection cards",
+                    (g) => E.revealTop(g, observed, reordered),
+                  );
+                  resetReveal();
+                }}
+              >
+                Apply observed order
+              </button>
+            </>
           )}
-        </section>
+          <button className="secondary" onClick={resetReveal}>
+            Clear selection
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+function Infection({ g, act }: { g: E.Game; act: Action }) {
+  const map = new Map(g.config.cities.map((c) => [c.id, c]));
+  const cards = (ids: string[]) => ids.map((id) => map.get(id)!);
+  return (
+    <div className="two-col">
+      <div className="column">
+        <InfectionDrawPanel g={g} act={act} />
         <section className="panel">
           <div className="section-head">
             <h2>Infection layers</h2>
@@ -774,166 +944,104 @@ function Infection({ g, act }: { g: E.Game; act: Action }) {
             </div>
           </details>
         </section>
-        <section className="panel">
-          <h2>Manual event effects</h2>
-          <p className="muted">
-            Apply only effects explicitly permitted by a card you have played.
-            Record the spent event in the player hand separately.
-          </p>
-          <div className="actions">
-            <button
-              className="secondary"
-              onClick={() => {
-                setEffect(effect === "remove" ? "none" : "remove");
-                resetReveal();
-              }}
-            >
-              Remove from discard
-            </button>
-            <button
-              className="secondary"
-              onClick={() => {
-                setEffect(effect === "reveal" ? "none" : "reveal");
-                resetReveal();
-              }}
-            >
-              Reveal / reorder top
-            </button>
-            <button
-              className="secondary"
-              disabled={g.skip}
-              onClick={() =>
-                act("Mark next infection phase skipped", E.setSkip)
-              }
-            >
-              Skip next phase
-            </button>
-          </div>
-          {effect === "remove" && (
-            <div className="effect">
-              <h3>Remove infection discard card</h3>
-              <CardPicker
-                label="Discard"
-                cards={cards(g.infectionDiscard)}
-                onPick={(id) =>
-                  act("Remove infection card: " + byName(id), (g) =>
-                    E.removeInfectionDiscard(g, id),
-                  )
-                }
-              />
-            </div>
-          )}
-          {effect === "reveal" && (
-            <div className="effect">
-              <h3>
-                {editing
-                  ? "New top-to-bottom order"
-                  : "Record revealed top-to-bottom order"}
-              </h3>
-              {!editing ? (
-                <>
-                  <ol className="ordered">
-                    {observed.map((id) => (
-                      <li key={id}>{byName(id)}</li>
-                    ))}
-                  </ol>
-                  <CardPicker
-                    label="Revealed card"
-                    cards={cards(
-                      deckIds.filter((id) => !observed.includes(id)),
-                    )}
-                    onPick={(id) => setObserved((prev) => [...prev, id])}
-                  />
-                  <button
-                    className="primary"
-                    disabled={!observed.length}
-                    onClick={() => {
-                      setReordered([...observed]);
-                      setEditing(true);
-                    }}
-                  >
-                    Continue to reorder
-                  </button>
-                </>
-              ) : (
-                <>
-                  <ol className="ordered">
-                    {reordered.map((id, i) => (
-                      <li key={id}>
-                        <span>{byName(id)}</span>
-                        <div>
-                          <button
-                            aria-label={"Move " + byName(id) + " up"}
-                            className="secondary small"
-                            disabled={!i}
-                            onClick={() =>
-                              setReordered((a) =>
-                                a.map((v, j) =>
-                                  j === i ? a[i - 1] : j === i - 1 ? a[i] : v,
-                                ),
-                              )
-                            }
-                          >
-                            ↑
-                          </button>{" "}
-                          <button
-                            aria-label={"Move " + byName(id) + " down"}
-                            className="secondary small"
-                            disabled={i === reordered.length - 1}
-                            onClick={() =>
-                              setReordered((a) =>
-                                a.map((v, j) =>
-                                  j === i ? a[i + 1] : j === i + 1 ? a[i] : v,
-                                ),
-                              )
-                            }
-                          >
-                            ↓
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      act(
-                        "Reveal / reorder " +
-                          observed.length +
-                          " infection cards",
-                        (g) => E.revealTop(g, observed, reordered),
-                      );
-                      resetReveal();
-                    }}
-                  >
-                    Apply observed order
-                  </button>
-                </>
-              )}
-              <button className="secondary" onClick={resetReveal}>
-                Clear selection
-              </button>
-            </div>
-          )}
-        </section>
+
+        <InfectionEffects g={g} act={act} />
       </div>
       <ProbabilityTable g={g} deck="infection" draws={E.rate(g)} />
     </div>
   );
 }
-function Player({
+function PlayerSelector({
+  g,
+  player,
+  onSelect,
+}: {
+  g: E.Game;
+  player: number;
+  onSelect: (n: number) => void;
+}) {
+  return (
+    <div className="segmented" role="group" aria-label="Select player">
+      {g.config.players.map((n, i) => (
+        <button key={i} aria-pressed={player === i} onClick={() => onSelect(i)}>
+          {n} <span>{g.hands[i].length}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+function PlayerDrawPanel({
   g,
   act,
-  draws,
-  setDraws,
+  player,
+  onSelectPlayer,
+  guided = false,
 }: {
   g: E.Game;
   act: Action;
-  draws: number;
-  setDraws: (n: number) => void;
+  player: number;
+  onSelectPlayer?: (n: number) => void;
+  guided?: boolean;
 }) {
-  const [player, setPlayer] = useState(0),
-    [handCards, setHandCards] = useState<string[]>([]),
+  const cards = E.playerCards(g.config);
+  const name = (id: string) =>
+    cards.find((c) => c.id === id)?.name ?? "Epidemic";
+  return (
+    <section className="panel action-panel">
+      <div className="section-head">
+        <h2>Record player draw</h2>
+        <span className="pill">
+          {guided
+            ? (g.guide?.drawn ?? 0) + " / 2 drawn"
+            : g.playerDrawn + " drawn"}
+        </span>
+      </div>
+      {onSelectPlayer ? (
+        <PlayerSelector g={g} player={player} onSelect={onSelectPlayer} />
+      ) : (
+        <p className="muted">Drawing for {g.config.players[player]}</p>
+      )}
+      <button
+        className="epidemic-button"
+        disabled={!E.canDrawEpidemic(g)}
+        onClick={() =>
+          act("Player draw: epidemic", (g) =>
+            E.drawPlayer(g, player, E.EPIDEMIC),
+          )
+        }
+      >
+        Record observed epidemic
+      </button>
+      {E.canDrawRegular(g) ? (
+        <CardPicker
+          label="Player card"
+          cards={cards.filter((c) => g.playerDeck.includes(c.id))}
+          onPick={(id) =>
+            act("Player draw: " + name(id), (g) => E.drawPlayer(g, player, id))
+          }
+        />
+      ) : (
+        <p className="muted">
+          {E.playerCount(g)
+            ? "Only an epidemic is possible in this position."
+            : "Player deck empty."}
+        </p>
+      )}
+    </section>
+  );
+}
+function HandPanel({
+  g,
+  act,
+  player,
+  onSelectPlayer,
+}: {
+  g: E.Game;
+  act: Action;
+  player: number;
+  onSelectPlayer?: (n: number) => void;
+}) {
+  const [handCards, setHandCards] = useState<string[]>([]),
     [recover, setRecover] = useState("");
   const cards = E.playerCards(g.config),
     get = (id: string) => cards.find((c) => c.id === id),
@@ -963,181 +1071,152 @@ function Player({
     setHandCards([]);
   }
   return (
-    <div className="two-col">
-      <div className="column">
-        <section className="panel action-panel">
-          <div className="section-head">
-            <h2>Record player draw</h2>
-            <span className="pill">{g.playerDrawn} drawn</span>
-          </div>
-          <div className="segmented">
-            {g.config.players.map((n, i) => (
-              <button
-                key={i}
-                aria-pressed={player === i}
-                onClick={() => {
-                  setPlayer(i);
-                  setHandCards([]);
-                }}
-              >
-                {n} <span>{g.hands[i].length}</span>
-              </button>
-            ))}
-          </div>
+    <section className="panel">
+      <div className="section-head">
+        <h2>{g.config.players[player]}'s hand</h2>
+        <span className="pill">{g.hands[player].length} cards</span>
+      </div>
+      {onSelectPlayer && (
+        <PlayerSelector g={g} player={player} onSelect={onSelectPlayer} />
+      )}
+      <div className="chips selectable">
+        {g.hands[player].map((id) => (
           <button
-            className="epidemic-button"
-            disabled={!E.canDrawEpidemic(g)}
+            key={id}
+            aria-pressed={selectedCards.includes(id)}
             onClick={() =>
-              act("Player draw: epidemic", (g) =>
-                E.drawPlayer(g, player, E.EPIDEMIC),
+              setHandCards((selected) =>
+                selected.includes(id)
+                  ? selected.filter((card) => card !== id)
+                  : [...selected, id],
               )
             }
           >
-            Record observed epidemic
+            <Dot card={get(id)!} />
+            {name(id)}
           </button>
-          {E.canDrawRegular(g) ? (
-            <CardPicker
-              label="Player card"
-              cards={cards.filter((c) => g.playerDeck.includes(c.id))}
-              onPick={(id) =>
-                act("Player draw: " + name(id), (g) =>
-                  E.drawPlayer(g, player, id),
-                )
-              }
-            />
-          ) : (
-            <p className="muted">
-              {E.playerCount(g)
-                ? "Only an epidemic is possible in this position."
-                : "Player deck empty."}
-            </p>
-          )}
-        </section>
-        <section className="panel">
-          <div className="section-head">
-            <h2>{g.config.players[player]}'s hand</h2>
-            <span className="pill">{g.hands[player].length} cards</span>
-          </div>
-          <div className="chips selectable">
-            {g.hands[player].map((id) => (
+        ))}
+      </div>
+      <div className="section-head">
+        <p className="muted" aria-live="polite">
+          {selectedCards.length === 1
+            ? "Move " + name(selectedCards[0]) + " to:"
+            : hasSelection
+              ? selectedCards.length + " cards selected"
+              : g.hands[player].length
+                ? "Select one or more cards to move."
+                : "No cards in hand."}
+        </p>
+        {hasSelection && (
+          <button className="secondary small" onClick={() => setHandCards([])}>
+            Clear selection
+          </button>
+        )}
+      </div>
+      <div
+        className="actions hand-actions"
+        role="group"
+        aria-label="Move selected cards"
+      >
+        <button
+          disabled={!hasSelection}
+          onClick={() => moveSelected("discard")}
+        >
+          Discard / play / spend
+        </button>
+        <button
+          disabled={!hasSelection}
+          onClick={() => moveSelected("removed")}
+        >
+          Remove from game
+        </button>
+        {g.config.players.map(
+          (n, i) =>
+            i !== player && (
               <button
-                key={id}
-                aria-pressed={selectedCards.includes(id)}
-                onClick={() =>
-                  setHandCards((selected) =>
-                    selected.includes(id)
-                      ? selected.filter((card) => card !== id)
-                      : [...selected, id],
-                  )
-                }
+                key={i}
+                disabled={!hasSelection}
+                onClick={() => moveSelected(i)}
               >
-                <Dot card={get(id)!} />
-                {name(id)}
+                Give to {n}
               </button>
-            ))}
-          </div>
-          <div className="section-head">
-            <p className="muted" aria-live="polite">
-              {selectedCards.length === 1
-                ? "Move " + name(selectedCards[0]) + " to:"
-                : hasSelection
-                  ? selectedCards.length + " cards selected"
-                  : g.hands[player].length
-                    ? "Select one or more cards to move."
-                    : "No cards in hand."}
-            </p>
-            {hasSelection && (
-              <button
-                className="secondary small"
-                onClick={() => setHandCards([])}
-              >
-                Clear selection
-              </button>
-            )}
-          </div>
-          <div
-            className="actions hand-actions"
-            role="group"
-            aria-label="Move selected cards"
-          >
-            <button
-              disabled={!hasSelection}
-              onClick={() => moveSelected("discard")}
-            >
-              Discard / play / spend
-            </button>
-            <button
-              disabled={!hasSelection}
-              onClick={() => moveSelected("removed")}
-            >
-              Remove from game
-            </button>
-            {g.config.players.map(
-              (n, i) =>
-                i !== player && (
-                  <button
-                    key={i}
-                    disabled={!hasSelection}
-                    onClick={() => moveSelected(i)}
-                  >
-                    Give to {n}
-                  </button>
-                ),
-            )}
-          </div>
-          <details className="layer">
-            <summary>
-              <strong>Player discard</strong>
-              <span>{g.playerDiscard.length}</span>
-            </summary>
-            <div className="chips">
-              {g.playerDiscard.map((id, i) => (
-                <span key={id + "-" + i}>
-                  {get(id) && <Dot card={get(id)!} />} {name(id)}
-                </span>
+            ),
+        )}
+      </div>
+      <details className="layer">
+        <summary>
+          <strong>Player discard</strong>
+          <span>{g.playerDiscard.length}</span>
+        </summary>
+        <div className="chips">
+          {g.playerDiscard.map((id, i) => (
+            <span key={id + "-" + i}>
+              {get(id) && <Dot card={get(id)!} />} {name(id)}
+            </span>
+          ))}
+        </div>
+        <label>
+          Recover card to {g.config.players[player]}
+          <select value={recover} onChange={(e) => setRecover(e.target.value)}>
+            <option value="">Select eligible card</option>
+            {g.playerDiscard
+              .filter((id) => id !== E.EPIDEMIC)
+              .map((id) => (
+                <option key={id} value={id}>
+                  {name(id)}
+                </option>
               ))}
-            </div>
-            <label>
-              Recover card to {g.config.players[player]}
-              <select
-                value={recover}
-                onChange={(e) => setRecover(e.target.value)}
-              >
-                <option value="">Select eligible card</option>
-                {g.playerDiscard
-                  .filter((id) => id !== E.EPIDEMIC)
-                  .map((id) => (
-                    <option key={id} value={id}>
-                      {name(id)}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <button
-              className="secondary"
-              disabled={!recover || !g.playerDiscard.includes(recover)}
-              onClick={() => {
-                act("Recover " + name(recover), (g) =>
-                  E.recoverDiscard(g, recover, player),
-                );
-                setRecover("");
-              }}
-            >
-              Recover observed card
-            </button>
-          </details>
-          <details className="layer">
-            <summary>
-              <strong>Removed from game</strong>
-              <span>{g.playerRemoved.length}</span>
-            </summary>
-            <div className="chips">
-              {g.playerRemoved.map((id) => (
-                <span key={id}>{name(id)}</span>
-              ))}
-            </div>
-          </details>
-        </section>
+          </select>
+        </label>
+        <button
+          className="secondary"
+          disabled={!recover || !g.playerDiscard.includes(recover)}
+          onClick={() => {
+            act("Recover " + name(recover), (g) =>
+              E.recoverDiscard(g, recover, player),
+            );
+            setRecover("");
+          }}
+        >
+          Recover observed card
+        </button>
+      </details>
+      <details className="layer">
+        <summary>
+          <strong>Removed from game</strong>
+          <span>{g.playerRemoved.length}</span>
+        </summary>
+        <div className="chips">
+          {g.playerRemoved.map((id) => (
+            <span key={id}>{name(id)}</span>
+          ))}
+        </div>
+      </details>
+    </section>
+  );
+}
+function Player({
+  g,
+  act,
+  draws,
+  setDraws,
+}: {
+  g: E.Game;
+  act: Action;
+  draws: number;
+  setDraws: (n: number) => void;
+}) {
+  const [player, setPlayer] = useState(g.guide?.player ?? 0);
+  return (
+    <div className="two-col">
+      <div className="column">
+        <PlayerDrawPanel
+          g={g}
+          act={act}
+          player={player}
+          onSelectPlayer={setPlayer}
+        />
+        <HandPanel g={g} act={act} player={player} />
         <section className="panel">
           <div className="section-head">
             <h2>Five epidemic piles</h2>
@@ -1229,6 +1308,397 @@ function Player({
     </div>
   );
 }
+const TURN_STEPS: readonly { phase: E.TurnPhase; label: string }[] = [
+  { phase: "actions", label: "Actions" },
+  { phase: "draw", label: "Draw 2" },
+  { phase: "hand", label: "Hand review" },
+  { phase: "infection", label: "Infection" },
+  { phase: "complete", label: "Next player" },
+];
+function TurnAlignment({
+  g,
+  act,
+  onDone,
+  onCancel,
+}: {
+  g: E.Game;
+  act: Action;
+  onDone: () => void;
+  onCancel?: () => void;
+}) {
+  const t = g.guide;
+  const [player, setPlayer] = useState(t?.player ?? 0);
+  const [phase, setPhase] = useState<E.TurnPhase>(
+    g.pending ? "draw" : (t?.phase ?? "actions"),
+  );
+  const [drawn, setDrawn] = useState(t?.drawn ?? Math.min(2, g.pending));
+  const [infected, setInfected] = useState(
+    Math.min(t?.infected ?? 0, E.rate(g)),
+  );
+  const [limit, setLimit] = useState(t?.handLimit ?? 9);
+  const validPending = !g.pending || (phase === "draw" && drawn >= g.pending);
+  return (
+    <section className="panel">
+      <h2>
+        {t
+          ? t.paused
+            ? "Realign the guided turn"
+            : "Adjust guided turn"
+          : "Start guided tracking"}
+      </h2>
+      <p className="muted">
+        {t?.paused
+          ? "A manual observation did not match the current guided step. The card data was still recorded. "
+          : ""}
+        Match these fields to your current physical turn. No cards will be
+        added, removed, or redrawn.
+      </p>
+      <label>
+        Current player
+        <select
+          value={player}
+          onChange={(e) => setPlayer(Number(e.target.value))}
+        >
+          {g.config.players.map((name, i) => (
+            <option key={i} value={i}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Current step
+        <select
+          value={phase}
+          onChange={(e) => setPhase(e.target.value as E.TurnPhase)}
+        >
+          {TURN_STEPS.map((step) => (
+            <option key={step.phase} value={step.phase}>
+              {step.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {phase === "draw" && (
+        <label>
+          Player cards already recorded this turn
+          <select
+            value={drawn}
+            onChange={(e) => setDrawn(Number(e.target.value))}
+          >
+            {[0, 1, 2].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {phase === "infection" && (
+        <label>
+          Regular infection cards already recorded this phase
+          <select
+            value={infected}
+            onChange={(e) => setInfected(Number(e.target.value))}
+          >
+            {Array.from({ length: E.rate(g) + 1 }, (_, i) => (
+              <option key={i}>{i}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label>
+        Hand limit for guided review
+        <input
+          type="number"
+          min={1}
+          max={48}
+          step={1}
+          value={limit}
+          onChange={(e) => setLimit(Number(e.target.value))}
+        />
+      </label>
+      {!validPending && (
+        <p className="notice">
+          Resolve pending epidemics or choose the draw step with the number of
+          already recorded player cards.
+        </p>
+      )}
+      <div className="actions">
+        <button
+          className="primary"
+          disabled={
+            !validPending || !Number.isInteger(limit) || limit < 1 || limit > 48
+          }
+          onClick={() => {
+            act(
+              "Align guided turn to " +
+                g.config.players[player] +
+                " — " +
+                phase,
+              (next) =>
+                E.alignGuide(next, player, phase, drawn, infected, limit),
+            );
+            onDone();
+          }}
+        >
+          {t ? "Save guided position" : "Start guided turn"}
+        </button>
+        {onCancel && (
+          <button className="secondary" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
+  const t = g.guide;
+  const [adjusting, setAdjusting] = useState(false);
+  const [handPlayer, setHandPlayer] = useState(t?.player ?? 0);
+  useEffect(() => {
+    setHandPlayer(t?.player ?? 0);
+  }, [t?.player, t?.number]);
+  const needsAlignment = !t || t.paused || adjusting;
+  const phase = t?.phase ?? "actions";
+  const phaseIndex = TURN_STEPS.findIndex((s) => s.phase === phase);
+  const player = g.config.players[t?.player ?? 0];
+  const excess = E.excessHands(g);
+  const remainingDraws = t ? 2 - t.drawn : 2;
+  const remainingInfections = t
+    ? Math.max(0, t.infectionTarget - t.infected)
+    : E.rate(g);
+  return (
+    <>
+      {!needsAlignment && t && (
+        <section className="panel guide-header">
+          <div className="section-head">
+            <div>
+              <h2>{player}'s turn</h2>
+              <span className="muted">
+                Guided turn {t.number} · Hand limit {t.handLimit}
+              </span>
+            </div>
+            <button
+              className="secondary small"
+              onClick={() => setAdjusting(true)}
+            >
+              Adjust turn
+            </button>
+          </div>
+          <ol className="turn-steps" aria-label="Turn progress">
+            {TURN_STEPS.map((s, i) => (
+              <li
+                key={s.phase}
+                className={
+                  i === phaseIndex
+                    ? "current"
+                    : i < phaseIndex
+                      ? "complete"
+                      : ""
+                }
+                aria-current={i === phaseIndex ? "step" : undefined}
+              >
+                <span className="step-indicator">
+                  {i < phaseIndex ? "✓" : i + 1}
+                </span>
+                <span>{s.label}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      <div className="guide-grid">
+        <div className="column guide-primary">
+          <div className="column guide-step-content">
+            {needsAlignment ? (
+              <>
+                <TurnAlignment
+                  g={g}
+                  act={act}
+                  onDone={() => setAdjusting(false)}
+                  onCancel={
+                    adjusting && !t?.paused
+                      ? () => setAdjusting(false)
+                      : undefined
+                  }
+                />
+                {g.pending > 0 && <InfectionDrawPanel g={g} act={act} />}
+              </>
+            ) : g.pending > 0 ? (
+              <>
+                <section className="panel">
+                  <div className="section-head">
+                    <h2>Resolve epidemic before continuing</h2>
+                    <span className="pill">{t!.drawn} / 2 player cards</span>
+                  </div>
+                  <p className="muted">
+                    Record the physical bottom infection card and shuffle. If
+                    another player card remains, the guide returns to the draw
+                    step afterward.
+                  </p>
+                </section>
+                <InfectionDrawPanel g={g} act={act} guided />
+              </>
+            ) : phase === "actions" ? (
+              <section className="panel action-panel">
+                <h2>Record observed actions</h2>
+                <p className="muted">
+                  Play your physical turn. Use either player's hand to record
+                  any cards spent, transferred, or played. If no tracked card
+                  changes occurred, continue directly.
+                </p>
+                <button
+                  className="primary"
+                  onClick={() =>
+                    act("Finish " + player + "'s actions", E.beginPlayerDraw)
+                  }
+                >
+                  Finish actions &amp; draw
+                </button>
+              </section>
+            ) : phase === "draw" ? (
+              <>
+                <PlayerDrawPanel g={g} act={act} player={t!.player} guided />
+                <section className="panel">
+                  <div className="section-head">
+                    <h2>Remaining draw risk</h2>
+                    <span className="pill">
+                      {remainingDraws} card{remainingDraws === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  <div className="risk">
+                    <div>
+                      <span className="muted">At least one epidemic</span>
+                      <strong>
+                        {pct(E.epidemicProbability(g, remainingDraws))}
+                      </strong>
+                    </div>
+                  </div>
+                </section>
+              </>
+            ) : phase === "hand" ? (
+              <section className="panel action-panel">
+                <h2>Review hand sizes</h2>
+                <p className="muted">
+                  Resolve any hands over the configured limit of {t!.handLimit}.
+                  Select a hand below or use the card actions at any time.
+                </p>
+                <div className="hand-review-list">
+                  {g.config.players.map((name, i) => (
+                    <button
+                      className="secondary hand-review-row"
+                      key={i}
+                      onClick={() => setHandPlayer(i)}
+                      aria-pressed={handPlayer === i}
+                    >
+                      <span>{name}</span>
+                      <strong
+                        className={
+                          g.hands[i].length > t!.handLimit ? "danger-text" : ""
+                        }
+                      >
+                        {g.hands[i].length} / {t!.handLimit}
+                        {g.hands[i].length > t!.handLimit
+                          ? " · " + (g.hands[i].length - t!.handLimit) + " over"
+                          : ""}
+                      </strong>
+                    </button>
+                  ))}
+                </div>
+                {excess.length > 0 ? (
+                  <p className="notice">
+                    Resolve the extra cards before proceeding.
+                  </p>
+                ) : (
+                  <p className="success">
+                    All hands are within the configured limit.
+                  </p>
+                )}
+                <button
+                  className="primary"
+                  disabled={!!excess.length}
+                  onClick={() =>
+                    act(
+                      "Confirm hand sizes; begin infections",
+                      E.beginInfection,
+                    )
+                  }
+                >
+                  Continue to infections
+                </button>
+              </section>
+            ) : phase === "infection" ? (
+              <InfectionDrawPanel g={g} act={act} guided />
+            ) : (
+              <section className="panel action-panel">
+                <h2>Turn complete</h2>
+                <p className="muted">
+                  The regular infection phase is recorded. Make sure all
+                  physical effects have been resolved before passing the turn.
+                </p>
+                <button
+                  className="primary"
+                  onClick={() =>
+                    act(
+                      "Start " +
+                        g.config.players[
+                          (t!.player + 1) % g.config.players.length
+                        ] +
+                        "'s turn",
+                      E.nextGuidedPlayer,
+                    )
+                  }
+                >
+                  Start{" "}
+                  {g.config.players[(t!.player + 1) % g.config.players.length]}
+                  's turn
+                </button>
+              </section>
+            )}
+          </div>
+          {!needsAlignment &&
+            !g.pending &&
+            phase === "draw" &&
+            remainingDraws > 0 && (
+              <div className="guide-probabilities">
+                <ProbabilityTable
+                  key="guide-player"
+                  g={g}
+                  deck="player"
+                  draws={remainingDraws}
+                  guided
+                />
+              </div>
+            )}
+          {!needsAlignment && !g.pending && phase === "infection" && (
+            <div className="guide-probabilities">
+              <ProbabilityTable
+                key="guide-infection"
+                g={g}
+                deck="infection"
+                draws={remainingInfections}
+                guided
+              />
+            </div>
+          )}
+        </div>
+        <div className="column guide-secondary">
+          <div className="guide-hands">
+            <HandPanel
+              g={g}
+              act={act}
+              player={handPlayer}
+              onSelectPlayer={setHandPlayer}
+            />
+          </div>
+          <div className="guide-events">
+            <InfectionEffects g={g} act={act} />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
 export function App() {
   const [initial] = useState(() => {
     try {
@@ -1246,7 +1716,9 @@ export function App() {
   const [save, setSave] = useState<E.Save | null>(initial.save),
     [error, setError] = useState(initial.error),
     [blocked, setBlocked] = useState(!!initial.error),
-    [tab, setTab] = useState<"infection" | "player" | "history">("infection"),
+    [tab, setTab] = useState<"turn" | "infection" | "player" | "history">(
+      "turn",
+    ),
     [editing, setEditing] = useState(false),
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
@@ -1279,7 +1751,7 @@ export function App() {
     setBlocked(false);
     setEditing(false);
     setError("");
-    setTab("infection");
+    setTab("turn");
   };
   const g = save?.game;
   const reset = () => {
@@ -1397,7 +1869,9 @@ export function App() {
               <span className="eyebrow">ACTIVE GAME</span>
               <h1>Deck tracker</h1>
             </div>
-            <span className="status">Manual tracking</span>
+            <span className="status">
+              {tab === "turn" ? "Guided tracking" : "Manual tracking"}
+            </span>
           </section>
           <div className="stats">
             <div>
@@ -1429,7 +1903,7 @@ export function App() {
               <small>At least one epidemic</small>
             </div>
           </div>
-          {g.pending > 0 && (
+          {g.pending > 0 && tab !== "turn" && (
             <div className="notice pending">
               {g.pending} epidemic{g.pending !== 1 ? "s" : ""} awaiting
               resolution.{" "}
@@ -1442,21 +1916,25 @@ export function App() {
             </div>
           )}
           <nav aria-label="Tracker sections" className="tabs">
-            {(["infection", "player", "history"] as const).map((t) => (
+            {(["turn", "infection", "player", "history"] as const).map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
                 onClick={() => setTab(t)}
               >
-                {t === "infection"
-                  ? "Infection deck"
-                  : t === "player"
-                    ? "Player deck"
-                    : "Activity / corrections"}
+                {t === "turn"
+                  ? "Guided turn"
+                  : t === "infection"
+                    ? "Infection deck"
+                    : t === "player"
+                      ? "Player deck"
+                      : "Activity / corrections"}
               </button>
             ))}
           </nav>
-          {tab === "infection" ? (
+          {tab === "turn" ? (
+            <GuidedTurn g={g} act={act} />
+          ) : tab === "infection" ? (
             <Infection g={g} act={act} />
           ) : tab === "player" ? (
             <Player g={g} act={act} draws={draws} setDraws={setDraws} />
