@@ -884,12 +884,24 @@ function Player({
 }) {
   const [player, setPlayer] = useState(0),
     [handCard, setHandCard] = useState(""),
-    [target, setTarget] = useState("discard"),
     [recover, setRecover] = useState("");
   const cards = E.playerCards(g.config),
     get = (id: string) => cards.find((c) => c.id === id),
     name = (id: string) => get(id)?.name ?? "Epidemic";
   const belongs = g.hands[player]?.includes(handCard);
+  function moveSelected(to: number | "discard" | "removed") {
+    if (!belongs) return;
+    const destination =
+      typeof to === "number"
+        ? g.config.players[to]
+        : to === "discard"
+          ? "discard"
+          : "removed from game";
+    act("Move " + name(handCard) + " to " + destination, (g) =>
+      E.moveHand(g, player, handCard, to),
+    );
+    setHandCard("");
+  }
   return (
     <div className="two-col">
       <div className="column">
@@ -906,7 +918,6 @@ function Player({
                 onClick={() => {
                   setPlayer(i);
                   setHandCard("");
-                  setTarget("discard");
                 }}
               >
                 {n} <span>{g.hands[i].length}</span>
@@ -952,66 +963,46 @@ function Player({
               <button
                 key={id}
                 aria-pressed={handCard === id}
-                onClick={() => setHandCard(id)}
+                onClick={() =>
+                  setHandCard((selected) => (selected === id ? "" : id))
+                }
               >
                 <Dot card={get(id)!} />
                 {name(id)}
               </button>
             ))}
           </div>
-          <div className="field-row">
-            <label>
-              Selected card
-              <select
-                value={belongs ? handCard : ""}
-                onChange={(e) => setHandCard(e.target.value)}
-              >
-                <option value="">Select card</option>
-                {g.hands[player].map((id) => (
-                  <option key={id} value={id}>
-                    {name(id)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Move to
-              <select
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-              >
-                <option value="discard">Discard / played / spent</option>
-                <option value="removed">Removed from game</option>
-                {g.config.players.map(
-                  (n, i) =>
-                    i !== player && (
-                      <option key={i} value={String(i)}>
-                        {n}
-                      </option>
-                    ),
-                )}
-              </select>
-            </label>
-          </div>
-          <button
-            className="primary"
-            disabled={!belongs}
-            onClick={() => {
-              act("Move " + name(handCard), (g) =>
-                E.moveHand(
-                  g,
-                  player,
-                  handCard,
-                  target === "discard" || target === "removed"
-                    ? target
-                    : Number(target),
-                ),
-              );
-              setHandCard("");
-            }}
+          <p className="muted" aria-live="polite">
+            {belongs
+              ? "Move " + name(handCard) + " to:"
+              : g.hands[player].length
+                ? "Select a card to move it."
+                : "No cards in hand."}
+          </p>
+          <div
+            className="actions hand-actions"
+            role="group"
+            aria-label="Move selected card"
           >
-            Move card
-          </button>
+            <button disabled={!belongs} onClick={() => moveSelected("discard")}>
+              Discard / play / spend
+            </button>
+            <button disabled={!belongs} onClick={() => moveSelected("removed")}>
+              Remove from game
+            </button>
+            {g.config.players.map(
+              (n, i) =>
+                i !== player && (
+                  <button
+                    key={i}
+                    disabled={!belongs}
+                    onClick={() => moveSelected(i)}
+                  >
+                    Give to {n}
+                  </button>
+                ),
+            )}
+          </div>
           <details className="layer">
             <summary>
               <strong>Player discard</strong>

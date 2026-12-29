@@ -433,8 +433,8 @@ h3 {
   flex-wrap: wrap;
   gap: 5px;
 }
-.chips span,
-.chips button {
+.chips > span,
+.chips > button {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -610,13 +610,13 @@ td.prob-value {
   background: #f8dcd5;
   border-color: #c86d5c;
 }
-.field-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+.hand-actions button {
+  flex: 1 1 auto;
+  min-height: 44px;
 }
-.field-row label {
-  margin: 0;
+.chips.selectable > button {
+  min-height: 44px;
+  font-size: 0.87rem;
 }
 .pile {
   display: grid;
@@ -782,7 +782,6 @@ footer {
 }
 @media (max-width: 350px) {
   .catalogue,
-  .field-row,
   .card-options {
     grid-template-columns: 1fr;
   }

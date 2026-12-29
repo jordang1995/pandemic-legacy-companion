@@ -129,6 +129,48 @@ describe("tracker UI integration", () => {
     expect(stored().game.config.cities).toHaveLength(48);
     expect(stored().history).toHaveLength(0);
   });
+  it("moves selected hand cards with one direct action button and supports undo", () => {
+    const game = E.init(cfg());
+    E.drawInfection(game, "c0");
+    E.finishSetup(game);
+    E.drawPlayer(game, 0, "c1");
+    E.drawPlayer(game, 0, "c2");
+    E.drawPlayer(game, 0, "c3");
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Player deck" }));
+    const discard = screen.getByRole("button", {
+      name: "Discard / play / spend",
+    }) as HTMLButtonElement;
+    const remove = screen.getByRole("button", {
+      name: "Remove from game",
+    }) as HTMLButtonElement;
+    const transfer = screen.getByRole("button", {
+      name: "Give to Two",
+    }) as HTMLButtonElement;
+    expect(discard.disabled).toBe(true);
+    expect(remove.disabled).toBe(true);
+    expect(transfer.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 01" }));
+    expect(transfer.disabled).toBe(false);
+    fireEvent.click(transfer);
+    expect(stored().game.hands[1]).toContain("c1");
+    expect(stored().game.hands[0]).not.toContain("c1");
+    expect(discard.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 02" }));
+    fireEvent.click(discard);
+    expect(stored().game.playerDiscard).toContain("c2");
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 03" }));
+    fireEvent.click(remove);
+    expect(stored().game.playerRemoved).toContain("c3");
+    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
+    expect(stored().game.hands[0]).toContain("c3");
+    expect(stored().game.playerRemoved).not.toContain("c3");
+    expect(remove.disabled).toBe(true);
+  });
   it("retains corrupt local save until explicitly cleared", () => {
     localStorage.setItem(E.STORAGE_KEY, "not valid json");
     render(<App />);
