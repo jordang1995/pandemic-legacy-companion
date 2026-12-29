@@ -715,7 +715,7 @@ function InfectionDrawPanel({
             cards={cards(E.edgeCards(g, "top"))}
             onPick={(id) =>
               act("Infection draw: " + byName(id), (g) =>
-                E.drawInfection(g, id),
+                guided ? E.guidedDrawInfection(g, id) : E.drawInfection(g, id),
               )
             }
           />
@@ -1451,6 +1451,126 @@ function TurnAlignment({
     </section>
   );
 }
+function GuidedCheckpointPanel({
+  g,
+  act,
+  step,
+}: {
+  g: E.Game;
+  act: Action;
+  step: E.GuideCheckpoint;
+}) {
+  const city = g.config.cities.find((c) => c.id === step.city)?.name;
+  const epidemic = step.kind.startsWith("epidemic-");
+  const steps = epidemic
+    ? [
+        "epidemic-rate",
+        "epidemic-bottom",
+        "epidemic-board",
+        "epidemic-outbreaks",
+        "epidemic-intensify",
+        "epidemic-complete",
+      ]
+    : ["infection-board", "infection-outbreaks"];
+  const copy = {
+    "epidemic-rate": {
+      title: "Advance infection-rate marker",
+      detail:
+        "Move the physical infection-rate marker one position. The tracked rate updates when the bottom card is recorded.",
+      button: "Marker advanced",
+    },
+    "epidemic-bottom": {
+      title: "Record bottom infection card",
+      detail:
+        "Draw the physical bottom card of the infection deck and select the city you observed.",
+      button: "",
+    },
+    "epidemic-board": {
+      title: "Resolve infection on the board",
+      detail:
+        "Apply the epidemic infection to the observed city on your physical board.",
+      button: "Infection resolved",
+    },
+    "epidemic-outbreaks": {
+      title: "Resolve any outbreaks",
+      detail:
+        "Check the physical board and resolve any resulting outbreaks before continuing.",
+      button: "Outbreaks resolved / none",
+    },
+    "epidemic-intensify": {
+      title: "Shuffle infection discard",
+      detail:
+        "After any event effects, shuffle the physical infection discard and place it on top of the infection deck. Confirm only after doing so.",
+      button: "Record intensify",
+    },
+    "epidemic-complete": {
+      title: "Epidemic complete",
+      detail: g.pending
+        ? "This epidemic is recorded. Continue to resolve the next one separately."
+        : "All observed epidemics are resolved. Continue to review hand sizes.",
+      button: "Continue",
+    },
+    "infection-board": {
+      title: "Resolve infection on the board",
+      detail:
+        "Apply the observed infection to the city on your physical board.",
+      button: "Infection resolved",
+    },
+    "infection-outbreaks": {
+      title: "Resolve any outbreaks",
+      detail:
+        "Check the physical board and resolve any resulting outbreaks before moving on.",
+      button: "Outbreaks resolved / none",
+    },
+  }[step.kind];
+  return (
+    <section className="panel action-panel">
+      <div className="section-head">
+        <span className="muted">
+          {epidemic
+            ? step.kind === "epidemic-complete"
+              ? g.pending + " epidemic(s) remaining"
+              : "Epidemic · " + g.pending + " pending"
+            : "Infection " +
+              g.guide!.infected +
+              " / " +
+              g.guide!.infectionTarget}
+        </span>
+        <span className="pill">
+          Step {steps.indexOf(step.kind) + 1} / {steps.length}
+        </span>
+      </div>
+      <h2>{copy.title}</h2>
+      {city && <strong>{city}</strong>}
+      <p className="muted">{copy.detail}</p>
+      {step.kind === "epidemic-bottom" ? (
+        <CardPicker
+          key="guided-bottom"
+          label="Bottom card"
+          cards={E.edgeCards(g, "bottom").map(
+            (id) => g.config.cities.find((c) => c.id === id)!,
+          )}
+          onPick={(id) =>
+            act(
+              "Epidemic bottom: " +
+                g.config.cities.find((c) => c.id === id)!.name,
+              (g) => E.guidedRecordEpidemicBottom(g, id),
+            )
+          }
+        />
+      ) : (
+        <button
+          className="primary"
+          onClick={() =>
+            act(copy.title + ": " + copy.button, E.advanceGuideCheckpoint)
+          }
+        >
+          {copy.button}
+        </button>
+      )}
+    </section>
+  );
+}
 function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
   const t = g.guide;
   const [adjusting, setAdjusting] = useState(false);
@@ -1467,6 +1587,7 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
   const waitingForDraws =
     !!t && !t.paused && phase === "draw" && remainingDraws > 0;
   const resolvingEpidemics = g.pending > 0 && !waitingForDraws;
+  const checkpoint = E.guideCheckpoint(g);
   const remainingInfections = t
     ? Math.max(0, t.infectionTarget - t.infected)
     : E.rate(g);
@@ -1527,22 +1648,10 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
                 />
                 {resolvingEpidemics && <InfectionDrawPanel g={g} act={act} />}
               </>
+            ) : checkpoint ? (
+              <GuidedCheckpointPanel g={g} act={act} step={checkpoint} />
             ) : resolvingEpidemics ? (
-              <>
-                <section className="panel">
-                  <div className="section-head">
-                    <h2>Resolve pending epidemics</h2>
-                    <span className="pill">{t!.drawn} / 2 player cards</span>
-                  </div>
-                  <p className="muted">
-                    Both player cards are recorded. Resolve each of the{" "}
-                    {g.pending} remaining epidemic{g.pending === 1 ? "" : "s"}{" "}
-                    separately, recording the bottom infection card and
-                    completing the shuffle before the next one.
-                  </p>
-                </section>
-                <InfectionDrawPanel g={g} act={act} guided />
-              </>
+              <InfectionDrawPanel g={g} act={act} />
             ) : phase === "actions" ? (
               <section className="panel action-panel">
                 <h2>Record observed actions</h2>
@@ -1678,17 +1787,20 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
               />
             </div>
           )}
-          {!needsAlignment && !g.pending && phase === "infection" && (
-            <div className="guide-probabilities">
-              <ProbabilityTable
-                key="guide-infection"
-                g={g}
-                deck="infection"
-                draws={remainingInfections}
-                guided
-              />
-            </div>
-          )}
+          {!needsAlignment &&
+            !g.pending &&
+            !checkpoint &&
+            phase === "infection" && (
+              <div className="guide-probabilities">
+                <ProbabilityTable
+                  key="guide-infection"
+                  g={g}
+                  deck="infection"
+                  draws={remainingInfections}
+                  guided
+                />
+              </div>
+            )}
         </div>
         <div className="column guide-secondary">
           <div className="guide-hands">

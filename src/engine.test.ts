@@ -366,6 +366,71 @@ describe("guided observation flow", () => {
     expect(g.guide).toMatchObject({ phase: "infection", infected: 1 });
     E.check(g);
   });
+  it("keeps physical epidemic acknowledgements separate from observations and resumes a saved bottom draw", () => {
+    const g = ready();
+    E.beginPlayerDraw(g);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    expect(E.guideCheckpoint(g)).toBeUndefined();
+    regular(g);
+    expect(E.guideCheckpoint(g)?.kind).toBe("epidemic-rate");
+    expect(() => E.guidedRecordEpidemicBottom(g, "c47")).toThrow();
+    const original = structuredClone(g);
+    E.advanceGuideCheckpoint(g);
+    expect(g.rateIndex).toBe(original.rateIndex);
+    expect(g.layers).toEqual(original.layers);
+    expect(E.guideCheckpoint(g)?.kind).toBe("epidemic-bottom");
+    E.guidedRecordEpidemicBottom(g, "c47");
+    expect(g.rateIndex).toBe(1);
+    expect(g.pending).toBe(1);
+    const legacy = structuredClone(g);
+    delete legacy.guide!.checkpoint;
+    expect(
+      E.guideCheckpoint(
+        E.restore(JSON.stringify({ version: 1, game: legacy, history: [] }))
+          .game,
+      )?.kind,
+    ).toBe("epidemic-board");
+    E.advanceGuideCheckpoint(g);
+    E.advanceGuideCheckpoint(g);
+    expect(g.infectionDiscard).toEqual(["c47"]);
+    E.removeInfectionDiscard(g, "c47");
+    E.advanceGuideCheckpoint(g);
+    expect(g.pending).toBe(0);
+    expect(E.guideCheckpoint(g)?.kind).toBe("epidemic-complete");
+    expect(g.guide?.phase).toBe("draw");
+    E.advanceGuideCheckpoint(g);
+    expect(g.guide?.phase).toBe("hand");
+    expect(E.guideCheckpoint(g)).toBeUndefined();
+    E.check(g);
+  });
+  it("pauses guidance rather than advancing past an unresolved physical infection on manual observation", () => {
+    const g = ready();
+    E.alignGuide(g, 0, "infection", 2, 0, 7);
+    E.guidedDrawInfection(g, "c0");
+    expect(() => E.guidedDrawInfection(g, "c1")).toThrow();
+    E.drawInfection(g, "c1");
+    expect(g.infectionDiscard).toEqual(["c0", "c1"]);
+    expect(g.guide?.paused).toBe(true);
+    expect(E.guideCheckpoint(g)).toBeUndefined();
+    E.alignGuide(g, 0, "infection", 2, 2, 7);
+    expect(g.guide?.phase).toBe("complete");
+    E.check(g);
+  });
+  it("keeps a deferred skip for the following phase while the final infection confirmation is pending", () => {
+    const g = ready();
+    E.alignGuide(g, 0, "infection", 2, 0, 7);
+    E.guidedDrawInfection(g, "c0");
+    E.setSkip(g);
+    E.advanceGuideCheckpoint(g);
+    E.advanceGuideCheckpoint(g);
+    E.guidedDrawInfection(g, "c1");
+    expect(E.skipDueNow(g)).toBe(false);
+    E.advanceGuideCheckpoint(g);
+    E.advanceGuideCheckpoint(g);
+    expect(g.guide?.phase).toBe("complete");
+    expect(E.skipDueNow(g)).toBe(true);
+    E.check(g);
+  });
   it("corrects old default hand limits in active and undo states without changing explicitly configured limits", () => {
     const g = ready();
     expect(g.guide?.handLimit).toBe(7);
