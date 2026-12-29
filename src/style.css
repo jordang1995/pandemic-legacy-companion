@@ -243,7 +243,7 @@ h3 {
 }
 .setup-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 16px;
 }
@@ -1069,4 +1069,64 @@ footer {
 
 .configuration-description {
   margin: 0 0 16px;
+}
+
+.advanced-options {
+  margin: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f7f9f8;
+}
+.advanced-options > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.advanced-options[open] > summary {
+  margin-bottom: 12px;
+}
+.catalogue-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.catalogue-counts > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  background: #f3f6f4;
+  padding: 8px 10px;
+}
+.catalogue-counts strong {
+  margin-left: auto;
+}
+.custom-name-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.custom-name-row input {
+  min-width: 0;
+  flex: 1;
+}
+.character-players button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.character-players small {
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+.rate-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 10px;
+}
+.rate-options label {
+  margin: 4px 0;
 }

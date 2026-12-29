@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import * as E from "./engine";
 import { CATALOGUE_SOURCE, DEFAULT_CITIES } from "./cityCatalogue";
 import { INITIAL_EVENTS } from "./eventCatalogue";
+import { STARTING_CHARACTERS } from "./characterCatalogue";
 import "./style.css";
 
 type Action = (label: string, fn: (g: E.Game) => void) => void;
@@ -116,8 +117,67 @@ const defaults = (config?: E.Config) => ({
   names: config?.players ?? ["Player 1", "Player 2"],
   hand: config?.handSize ?? 4,
   initial: config?.initialInfections ?? 9,
-  rates: config?.rates.join(", ") ?? "2, 2, 2, 3, 3, 4",
+  rates: config?.rates ?? [2, 2, 2, 3, 3, 4],
 });
+function ExtraEventNames({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const names = split(value);
+  const next = name.trim();
+  return (
+    <details className="advanced-options">
+      <summary>
+        Additional event names{names.length ? " (" + names.length + ")" : ""}
+      </summary>
+      {names.length > 0 && (
+        <div className="chips selectable">
+          {names.map((item) => (
+            <button
+              type="button"
+              key={item}
+              aria-label={"Remove extra event " + item}
+              onClick={() =>
+                onChange(names.filter((n) => n !== item).join("\n"))
+              }
+            >
+              {item} ×
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="custom-name-row">
+        <input
+          aria-label="Additional event name"
+          placeholder="Name from your physical card"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button
+          type="button"
+          className="secondary"
+          disabled={
+            !next ||
+            [...names, ...INITIAL_EVENTS].some(
+              (item) => item.toLowerCase() === next.toLowerCase(),
+            ) ||
+            /[,\n]/.test(next)
+          }
+          onClick={() => {
+            onChange([...names, next].join("\n"));
+            setName("");
+          }}
+        >
+          Add event
+        </button>
+      </div>
+    </details>
+  );
+}
 function SetupForm({
   onStart,
   initial,
@@ -165,9 +225,10 @@ function SetupForm({
         players: form.names,
         handSize: form.hand,
         initialInfections: form.initial,
-        rates: split(form.rates).map(Number),
+        rates: form.rates,
         eventCatalogue: eventOptions,
-        characters: initial?.characters,
+        characters: initial?.characters ?? [...STARTING_CHARACTERS],
+        characterCatalogue: initial?.characterCatalogue,
         specialRules: initial?.specialRules,
         extraSetupTasks: initial?.extraSetupTasks,
         handLimit: initial?.handLimit,
@@ -200,47 +261,6 @@ function SetupForm({
           " Viewing configuration does not change your current setup."}
       </p>
       <form onSubmit={submit} className="setup-layout">
-        <section className="panel">
-          <div className="section-head">
-            <h2>City catalogue</h2>
-            <span className={"pill " + (total === 48 ? "good" : "")}>
-              {total} / 48
-            </span>
-          </div>
-          <p className="muted">
-            Prefilled from an{" "}
-            <a href={CATALOGUE_SOURCE} target="_blank" rel="noreferrer">
-              openly licensed graph
-            </a>
-            . Edit names if your edition differs. The catalogue is reused on
-            reset.
-          </p>
-          <div className="catalogue">
-            {E.COLORS.map((c, i) => (
-              <label key={c}>
-                <span className="label-row">
-                  <span className={"dot " + c.toLowerCase()} />
-                  {c}
-                  <span className="muted">{split(form.cities[i]).length}</span>
-                </span>
-                <textarea
-                  aria-label={c + " cities"}
-                  rows={6}
-                  value={form.cities[i]}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      cities: f.cities.map((s, j) =>
-                        j === i ? e.target.value : s,
-                      ),
-                    }))
-                  }
-                  placeholder={"Enter " + c.toLowerCase() + " city names"}
-                />
-              </label>
-            ))}
-          </div>
-        </section>
         <div className="setup-side">
           <section className="panel">
             <h2>Players</h2>
@@ -296,123 +316,185 @@ function SetupForm({
             </label>
           </section>
           <section className="panel">
-            <h2>Events & infection</h2>
-            <label>
-              Funding / selected events
-              <input
-                type="number"
-                min={0}
-                max={eventOptions.length}
-                value={form.funding}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, funding: Number(e.target.value) }))
-                }
-              />
-            </label>
-            <label>
-              Other available event cards (optional)
-              <textarea
-                rows={2}
-                value={form.extraEvents}
-                placeholder="Names from your physical cards, one per line"
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, extraEvents: e.target.value }))
-                }
-              />
-            </label>
             <div className="section-head">
-              <h3>Funded events</h3>
-              <span
-                className={
-                  "pill " + (selectedCount === form.funding ? "good" : "")
-                }
-                role="status"
-              >
-                {selectedCount} / {form.funding} selected
+              <h2>City catalogue</h2>
+              <span className={"pill " + (total === 48 ? "good" : "")}>
+                {total} / 48
               </span>
             </div>
             <p className="muted">
-              Set funding, then select the corresponding event cards from your
-              physical deck.
+              Prefilled from an{" "}
+              <a href={CATALOGUE_SOURCE} target="_blank" rel="noreferrer">
+                openly licensed graph
+              </a>
+              . Edit names if your edition differs. The catalogue is reused on
+              reset.
             </p>
-            <button
-              type="button"
-              className="secondary"
-              disabled={
-                !Number.isInteger(form.funding) ||
-                form.funding < 1 ||
-                form.funding > eventOptions.length
-              }
-              onClick={() =>
-                setForm((f) => ({
-                  ...f,
-                  events: E.shuffled(eventOptions).slice(0, f.funding),
-                }))
-              }
-            >
-              Randomize funded events
-            </button>
-            <div
-              className="event-options selectable"
-              role="group"
-              aria-label="Funded event choices"
-            >
-              {eventOptions.map((name) => {
-                const selected = form.events.includes(name);
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    aria-pressed={selected}
-                    disabled={!selected && selectedCount >= form.funding}
-                    onClick={() =>
-                      setForm((f) => ({
-                        ...f,
-                        events: f.events.includes(name)
-                          ? f.events.filter((event) => event !== name)
-                          : [...f.events, name],
-                      }))
-                    }
-                  >
-                    <span className="dot event" aria-hidden="true" />
-                    {name}
-                  </button>
-                );
-              })}
+            <div className="catalogue-counts">
+              {E.COLORS.map((color, i) => (
+                <span key={color}>
+                  <span className={"dot " + color.toLowerCase()} />
+                  {color} <strong>{split(form.cities[i]).length}</strong>
+                </span>
+              ))}
             </div>
-            {selectedCount > form.funding && (
-              <p className="notice">
-                Deselect {selectedCount - form.funding} event(s) to match
-                funding.
-              </p>
-            )}
-            <label>
-              Initial infection cards
-              <input
-                type="number"
-                min={0}
-                max={48}
-                value={form.initial}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, initial: Number(e.target.value) }))
-                }
-              />
-            </label>
-            <label>
-              Infection rate track (six steps)
-              <input
-                value={form.rates}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, rates: e.target.value }))
-                }
-              />
-            </label>
-            <p className="muted">
-              Confirm the defaults against your physical setup. Practice and
-              campaign games use the same configurable model.
-            </p>
+            <details className="advanced-options">
+              <summary>Edit city catalogue</summary>
+              <div className="catalogue">
+                {E.COLORS.map((c, i) => (
+                  <label key={c}>
+                    <span className="label-row">
+                      <span className={"dot " + c.toLowerCase()} />
+                      {c}
+                      <span className="muted">
+                        {split(form.cities[i]).length}
+                      </span>
+                    </span>
+                    <textarea
+                      aria-label={c + " cities"}
+                      rows={6}
+                      value={form.cities[i]}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          cities: f.cities.map((s, j) =>
+                            j === i ? e.target.value : s,
+                          ),
+                        }))
+                      }
+                      placeholder={"Enter " + c.toLowerCase() + " city names"}
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
           </section>
         </div>
+        <section className="panel">
+          <h2>Events & infection</h2>
+          <label>
+            Funding / selected events
+            <input
+              type="number"
+              min={0}
+              max={eventOptions.length}
+              value={form.funding}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, funding: Number(e.target.value) }))
+              }
+            />
+          </label>
+          <ExtraEventNames
+            value={form.extraEvents}
+            onChange={(extraEvents) => setForm((f) => ({ ...f, extraEvents }))}
+          />
+          <div className="section-head">
+            <h3>Funded events</h3>
+            <span
+              className={
+                "pill " + (selectedCount === form.funding ? "good" : "")
+              }
+              role="status"
+            >
+              {selectedCount} / {form.funding} selected
+            </span>
+          </div>
+          <p className="muted">
+            Set funding, then select the corresponding event cards from your
+            physical deck.
+          </p>
+          <button
+            type="button"
+            className="secondary"
+            disabled={
+              !Number.isInteger(form.funding) ||
+              form.funding < 1 ||
+              form.funding > eventOptions.length
+            }
+            onClick={() =>
+              setForm((f) => ({
+                ...f,
+                events: E.shuffled(eventOptions).slice(0, f.funding),
+              }))
+            }
+          >
+            Randomize funded events
+          </button>
+          <div
+            className="event-options selectable"
+            role="group"
+            aria-label="Funded event choices"
+          >
+            {eventOptions.map((name) => {
+              const selected = form.events.includes(name);
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={!selected && selectedCount >= form.funding}
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      events: f.events.includes(name)
+                        ? f.events.filter((event) => event !== name)
+                        : [...f.events, name],
+                    }))
+                  }
+                >
+                  <span className="dot event" aria-hidden="true" />
+                  {name}
+                </button>
+              );
+            })}
+          </div>
+          {selectedCount > form.funding && (
+            <p className="notice">
+              Deselect {selectedCount - form.funding} event(s) to match funding.
+            </p>
+          )}
+          <label>
+            Initial infection cards
+            <input
+              type="number"
+              min={0}
+              max={48}
+              value={form.initial}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, initial: Number(e.target.value) }))
+              }
+            />
+          </label>
+          <div className="rate-settings">
+            <h3>Infection rate track</h3>
+            <div className="rate-options">
+              {form.rates.map((rate, index) => (
+                <label key={index}>
+                  Step {index + 1}
+                  <input
+                    type="number"
+                    min={1}
+                    max={48}
+                    aria-label={"Infection rate step " + (index + 1)}
+                    value={rate}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        rates: f.rates.map((value, i) =>
+                          i === index ? Number(e.target.value) : value,
+                        ),
+                      }))
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+          <p className="muted">
+            Confirm the defaults against your physical setup. Practice and
+            campaign games use the same configurable model.
+          </p>
+        </section>
         <div className="setup-submit">
           {error && (
             <p role="alert" className="error">
@@ -814,14 +896,10 @@ function SetupEvents({
               onChange={(e) => change(draft, Number(e.target.value), extras)}
             />
           </label>
-          <label>
-            Other available event cards (optional)
-            <textarea
-              rows={2}
-              value={extras}
-              onChange={(e) => change(draft, funding, e.target.value)}
-            />
-          </label>
+          <ExtraEventNames
+            value={extras}
+            onChange={(next) => change(draft, funding, next)}
+          />
           <button
             className="secondary"
             disabled={
@@ -920,74 +998,81 @@ function SetupEvents({
     </>
   );
 }
-function CharacterSetup({
-  g,
-  act,
-  onDirty,
-}: {
-  g: E.Game;
-  act: Action;
-  onDirty: (dirty: boolean) => void;
-}) {
-  const names = g.config.characters ?? [];
-  const saved = names.join("\n");
-  const [draft, setDraft] = useState(saved);
-  useEffect(() => {
-    setDraft(saved);
-    onDirty(false);
-  }, [saved, onDirty]);
-  const dirty = draft !== saved;
+function CharacterSetup({ g, act }: { g: E.Game; act: Action }) {
+  const names = E.getAvailableCharacters(g);
+  const known = E.getKnownCharacters(g);
   const assigned = E.getCharacterAssignments(g);
-  const update = (index: number, name: string) => {
+  const [player, setPlayer] = useState(0);
+  const [custom, setCustom] = useState("");
+  const update = (name: string | null) => {
     const next = [...assigned];
-    next[index] = name || null;
+    next[player] = name;
     act(
       "Assign character: " +
-        g.config.players[index] +
+        g.config.players[player] +
         " · " +
-        (name || "Unassigned"),
+        (name ?? "Unassigned"),
       (g) => E.setCharacterAssignments(g, next),
     );
   };
+  const setAvailable = (next: string[]) =>
+    act("Update available characters", (g) => E.setCharacterCatalogue(g, next));
+  const customName = custom.trim();
   return (
     <>
-      <label>
-        Available characters
-        <textarea
-          rows={3}
-          value={draft}
-          placeholder="Enter names from your available character cards, one per line"
-          onChange={(e) => {
-            setDraft(e.target.value);
-            onDirty(e.target.value !== saved);
-          }}
-        />
-      </label>
-      <button
-        className="secondary"
-        disabled={!dirty}
-        onClick={() => {
-          const next = split(draft);
-          if (next.join("\n") === saved) {
-            setDraft(saved);
-            onDirty(false);
-          } else
-            act("Save available characters", (g) =>
-              E.setCharacterCatalogue(g, next),
-            );
-        }}
-      >
-        Save character roster
-      </button>
-      <p className="muted">
-        Only enter characters you currently have available. Leave this list
-        empty if you prefer not to track character assignments.
-      </p>
-      {!!names.length && (
+      <div className="section-head">
+        <h3>Characters</h3>
+        <span className="pill">
+          {assigned.filter(Boolean).length} / {g.config.players.length} assigned
+        </span>
+      </div>
+      {names.length ? (
         <>
+          <div
+            className="segmented character-players"
+            role="group"
+            aria-label="Choose player for character assignment"
+          >
+            {g.config.players.map((name, i) => (
+              <button
+                key={i}
+                aria-pressed={player === i}
+                onClick={() => setPlayer(i)}
+              >
+                {name}
+                <small>{assigned[i] ?? "Unassigned"}</small>
+              </button>
+            ))}
+          </div>
+          <div className="section-head">
+            <h3>Character for {g.config.players[player]}</h3>
+            {assigned[player] && (
+              <button className="secondary small" onClick={() => update(null)}>
+                Clear assignment
+              </button>
+            )}
+          </div>
+          <div
+            className="event-options selectable"
+            role="group"
+            aria-label={"Character for " + g.config.players[player]}
+          >
+            {names.map((name) => (
+              <button
+                key={name}
+                aria-pressed={assigned[player] === name}
+                disabled={assigned.some(
+                  (value, i) => i !== player && value === name,
+                )}
+                onClick={() => update(assigned[player] === name ? null : name)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
           <button
             className="secondary"
-            disabled={dirty || names.length < g.config.players.length}
+            disabled={names.length < g.config.players.length}
             onClick={() => {
               const next = E.randomCharacterAssignments(g);
               act("Randomize characters: " + next.join(", "), (g) =>
@@ -997,36 +1082,83 @@ function CharacterSetup({
           >
             Randomize characters
           </button>
-          {g.config.players.map((player, i) => (
-            <label key={i}>
-              Character for {player}
-              <select
-                disabled={dirty}
-                value={assigned[i] ?? ""}
-                onChange={(e) => update(i, e.target.value)}
-              >
-                <option value="">Choose a character</option>
-                {names.map((name) => (
-                  <option
-                    key={name}
-                    disabled={assigned.some(
-                      (value, j) => j !== i && value === name,
-                    )}
-                  >
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
           {names.length < g.config.players.length && (
             <p className="notice">
-              Add enough available characters for all players, or clear the
-              roster to skip character tracking.
+              Enable enough available characters for every player.
             </p>
           )}
         </>
+      ) : (
+        <p className="muted">
+          Character tracking skipped. Enable characters below if you want to
+          assign them.
+        </p>
       )}
+      <details className="advanced-options">
+        <summary>Manage available characters ({names.length})</summary>
+        <p className="muted">
+          Use only the role names available in your physical game.
+        </p>
+        <div
+          className="event-options selectable"
+          role="group"
+          aria-label="Available characters"
+        >
+          {known.map((name) => (
+            <button
+              key={name}
+              aria-pressed={names.includes(name)}
+              onClick={() =>
+                setAvailable(
+                  names.includes(name)
+                    ? names.filter((item) => item !== name)
+                    : [...names, name],
+                )
+              }
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <div className="actions">
+          <button
+            className="secondary small"
+            onClick={() => setAvailable([...STARTING_CHARACTERS])}
+          >
+            Use starting characters
+          </button>
+          <button
+            className="secondary small"
+            onClick={() => setAvailable([])}
+            disabled={!names.length}
+          >
+            Skip character tracking
+          </button>
+        </div>
+        <div className="custom-name-row">
+          <input
+            aria-label="Additional character name"
+            placeholder="Add a character from your cards"
+            value={custom}
+            onChange={(e) => setCustom(e.target.value)}
+          />
+          <button
+            className="secondary"
+            disabled={
+              !customName ||
+              known.some(
+                (name) => name.toLowerCase() === customName.toLowerCase(),
+              )
+            }
+            onClick={() => {
+              setAvailable([...names, customName]);
+              setCustom("");
+            }}
+          >
+            Add character
+          </button>
+        </div>
+      </details>
     </>
   );
 }
@@ -1066,29 +1198,32 @@ function SpecialSetup({
   const confirmed = E.setupProgress(g).extraConfirmed ?? [];
   return (
     <>
-      <p className="muted">
-        Record only rules and changes you've already revealed. Notes will be
-        visible during the guided turn; they don't alter probabilities
-        automatically.
-      </p>
-      <label>
-        Special rules / notes
-        <textarea
-          rows={4}
-          value={rules}
-          placeholder="Enter any rules, exceptions, or ongoing reminders for this game"
-          onChange={(e) => change(e.target.value, tasks, limit)}
-        />
-      </label>
-      <label>
-        Extra physical setup tasks (one per line)
-        <textarea
-          rows={3}
-          value={tasks}
-          placeholder="Add any extra setup actions you need to remember"
-          onChange={(e) => change(rules, e.target.value, limit)}
-        />
-      </label>
+      <details className="advanced-options" open={!!savedRules || !!savedTasks}>
+        <summary>Custom rules and extra setup tasks</summary>
+        <p className="muted">
+          Record only rules and changes you've already revealed. Notes will be
+          visible during the guided turn; they don't alter probabilities
+          automatically.
+        </p>
+        <label>
+          Special rules / notes
+          <textarea
+            rows={4}
+            value={rules}
+            placeholder="Enter any rules, exceptions, or ongoing reminders for this game"
+            onChange={(e) => change(e.target.value, tasks, limit)}
+          />
+        </label>
+        <label>
+          Extra physical setup tasks (one per line)
+          <textarea
+            rows={3}
+            value={tasks}
+            placeholder="Add any extra setup actions you need to remember"
+            onChange={(e) => change(rules, e.target.value, limit)}
+          />
+        </label>
+      </details>
       <label>
         Hand limit
         <input
@@ -1195,7 +1330,7 @@ function SetupStepCard({
         />
       ) : step === "players" ? (
         <>
-          <CharacterSetup g={g} act={act} onDirty={setUnsaved} />
+          <CharacterSetup g={g} act={act} />
           <PhysicalReminders
             items={[
               "Prepare the chosen characters and their player pieces.",
@@ -1280,7 +1415,11 @@ function SetupStepCard({
       ) : (
         <button
           className="primary"
-          disabled={unsaved || !E.canConfirmSetup(g, step)}
+          disabled={
+            unsaved ||
+            !E.canConfirmSetup(g, step) ||
+            (step === "players" && g.config.characters === undefined)
+          }
           onClick={() =>
             act("Setup confirmed: " + info.title, (g) =>
               E.confirmSetupStep(g, step),

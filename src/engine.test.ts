@@ -330,6 +330,23 @@ describe("guided setup", () => {
     expect(restored.setup).toEqual({ confirmed: ["board"], order: [1] });
     expect(E.canConfirmSetup(restored, "turn-order")).toBe(false);
   });
+  it("offers the default character roster and remembers additional names even when unavailable", () => {
+    const g = E.init(fixture(2, 4, 0));
+    expect(E.getAvailableCharacters(g)).toContain("Medic");
+    const random = E.randomCharacterAssignments(g, () => 0);
+    expect(new Set(random).size).toBe(2);
+    E.setCharacterAssignments(g, ["Medic", "Researcher"]);
+    expect(g.config.characters).toContain("Medic");
+    E.setCharacterCatalogue(g, ["Researcher", "Scientist", "My revealed role"]);
+    expect(g.characterAssignments).toEqual([null, "Researcher"]);
+    E.setCharacterCatalogue(g, ["Researcher", "Scientist"]);
+    expect(E.getKnownCharacters(g)).toContain("My revealed role");
+    expect(E.randomCharacterAssignments(g)).not.toContain("Medic");
+    E.setCharacterCatalogue(g, []);
+    expect(E.getAvailableCharacters(g)).toEqual([]);
+    expect(E.canConfirmSetup(g, "players")).toBe(true);
+    E.check(g);
+  });
   it("supports optional recorded roles, extra tasks and notes without changing deck observations", () => {
     const g = E.init(fixture(2, 2, 1));
     E.drawInfection(g, "c0");

@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+  within,
+} from "@testing-library/react";
 import { App } from "./main";
 import * as E from "./engine";
 import { INITIAL_EVENTS } from "./eventCatalogue";
+import { STARTING_CHARACTERS } from "./characterCatalogue";
 function cfg(): E.Config {
   return {
     cities: Array.from({ length: 48 }, (_, i) => ({
@@ -33,6 +40,14 @@ afterEach(() => {
 describe("tracker UI integration", () => {
   it("prefills 48 unique editable cities, twelve per color, and supports accent-insensitive search", () => {
     render(<App />);
+    expect(
+      (
+        screen
+          .getByText("Edit city catalogue")
+          .closest("details") as HTMLDetailsElement
+      ).open,
+    ).toBe(false);
+    fireEvent.click(screen.getByText("Edit city catalogue"));
     const names = E.COLORS.flatMap((color) => {
       const input = screen.getByRole("textbox", {
         name: color + " cities",
@@ -94,6 +109,31 @@ describe("tracker UI integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
     expect(btn("One Quiet Night").getAttribute("aria-pressed")).toBe("true");
     expect(btn("Forecast").getAttribute("aria-pressed")).toBe("false");
+  });
+  it("keeps optional event names and the city editor collapsed while using numeric rate controls", () => {
+    render(<App />);
+    const custom = screen.getByText("Additional event names");
+    expect((custom.closest("details") as HTMLDetailsElement).open).toBe(false);
+    fireEvent.click(custom);
+    fireEvent.change(screen.getByLabelText("Additional event name"), {
+      target: { value: "My revealed event" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add event" }));
+    fireEvent.change(screen.getByLabelText("Funding / selected events"), {
+      target: { value: 1 },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "My revealed event" }));
+    fireEvent.change(screen.getByLabelText("Infection rate step 1"), {
+      target: { value: 3 },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm configuration" }),
+    );
+    expect(stored().game.config.rates[0]).toBe(3);
+    expect(stored().game.config.events.map((event) => event.name)).toEqual([
+      "My revealed event",
+    ]);
+    expect(stored().game.config.characters).toEqual([...STARTING_CHARACTERS]);
   });
   it("keeps manually entered event names available when editing existing setup", () => {
     localStorage.setItem(E.STORAGE_KEY, JSON.stringify(E.fresh(cfg())));
@@ -161,6 +201,7 @@ describe("tracker UI integration", () => {
     expect(
       screen.getByRole("heading", { name: "Set up your decks" }),
     ).toBeTruthy();
+    fireEvent.click(screen.getByText("Edit city catalogue"));
     for (const color of E.COLORS)
       fireEvent.change(
         screen.getByRole("textbox", { name: color + " cities" }),
@@ -190,6 +231,7 @@ describe("tracker UI integration", () => {
       "Confirm board ready",
       "Confirm special rules",
       "Confirm markers ready",
+      "Randomize characters",
       "Confirm players ready",
       "Confirm infection deck ready",
     ])
@@ -300,6 +342,7 @@ describe("tracker UI integration", () => {
     click("Confirm board ready");
     click("Confirm special rules");
     click("Confirm markers ready");
+    click("Randomize characters");
     click("Confirm players ready");
     expect(button("Start tracking").disabled).toBe(false);
     click("Start tracking");
@@ -328,6 +371,7 @@ describe("tracker UI integration", () => {
       screen.getByRole("button", { name }) as HTMLButtonElement;
     const click = (name: string) => fireEvent.click(button(name));
     click("Board & players");
+    fireEvent.click(screen.getByText("Custom rules and extra setup tasks"));
     fireEvent.change(screen.getByLabelText("Special rules / notes"), {
       target: { value: "Use our agreed setup exception." },
     });
@@ -348,18 +392,38 @@ describe("tracker UI integration", () => {
       screen.getByRole("checkbox", { name: "Place reminder card" }),
     );
     click("Confirm special rules");
-    fireEvent.change(screen.getByLabelText("Available characters"), {
-      target: { value: "Role A\nRole B\nRole C\nRole D" },
-    });
-    click("Save character roster");
     expect(button("Confirm players ready").disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Character for One"), {
-      target: { value: "Role A" },
+    const group = within(
+      screen.getByRole("group", { name: "Character for One" }),
+    );
+    for (const name of STARTING_CHARACTERS)
+      expect(group.getByRole("button", { name })).toBeTruthy();
+    fireEvent.click(group.getByRole("button", { name: "Medic" }));
+    expect(stored().game.characterAssignments).toEqual(["Medic", null, null]);
+    click("Two Unassigned");
+    expect(
+      (
+        within(
+          screen.getByRole("group", { name: "Character for Two" }),
+        ).getByRole("button", { name: "Medic" }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByText(/Manage available characters/));
+    const available = within(
+      screen.getByRole("group", { name: "Available characters" }),
+    );
+    fireEvent.click(available.getByRole("button", { name: "Generalist" }));
+    fireEvent.change(screen.getByLabelText("Additional character name"), {
+      target: { value: "My revealed role" },
     });
+    click("Add character");
+    expect(stored().game.config.characters).toContain("My revealed role");
+    expect(stored().game.config.characters).not.toContain("Generalist");
     click("Randomize characters");
     const roles = stored().game.characterAssignments!;
     expect(new Set(roles).size).toBe(3);
     expect(roles.every((role) => typeof role === "string")).toBe(true);
+    expect(roles).not.toContain("Generalist");
     click("Confirm players ready");
     click("Confirm board ready");
     click("Confirm markers ready");

@@ -1,3 +1,5 @@
+import { STARTING_CHARACTERS } from "./characterCatalogue";
+
 export const COLORS = ["Blue", "Yellow", "Black", "Red"] as const;
 export type Color = (typeof COLORS)[number];
 export type City = { id: string; name: string; color: Color };
@@ -11,6 +13,7 @@ export type Config = {
   rates: number[];
   eventCatalogue?: string[];
   characters?: string[];
+  characterCatalogue?: string[];
   specialRules?: string;
   extraSetupTasks?: string[];
   handLimit?: number;
@@ -154,6 +157,10 @@ export function init(config: Config): Game {
     "Character names must be unique and nonempty.",
   );
   assert(
+    c.characterCatalogue === undefined || validNames(c.characterCatalogue),
+    "Character catalogue names must be unique and nonempty.",
+  );
+  assert(
     c.eventCatalogue === undefined || validNames(c.eventCatalogue),
     "Event names must be unique and nonempty.",
   );
@@ -286,6 +293,20 @@ function validNames(names: string[]): boolean {
       names.length
   );
 }
+export function getAvailableCharacters(g: Game): string[] {
+  return g.config.characters ?? [...STARTING_CHARACTERS];
+}
+export function getKnownCharacters(g: Game): string[] {
+  const labels = [
+    ...getAvailableCharacters(g),
+    ...(g.config.characterCatalogue ?? []),
+    ...STARTING_CHARACTERS,
+  ];
+  return labels.filter(
+    (name, i) =>
+      labels.findIndex((n) => n.toLowerCase() === name.toLowerCase()) === i,
+  );
+}
 export function getCharacterAssignments(g: Game): (string | null)[] {
   return g.characterAssignments ?? g.config.players.map(() => null);
 }
@@ -295,7 +316,7 @@ function validCharacters(g: Game, assignments: (string | null)[]): boolean {
     Array.isArray(assignments) &&
     assignments.length === g.config.players.length &&
     new Set(chosen).size === chosen.length &&
-    chosen.every((name) => g.config.characters?.includes(name))
+    chosen.every((name) => getAvailableCharacters(g).includes(name))
   );
 }
 function invalidateSetup(g: Game, step: SetupStep) {
@@ -334,6 +355,11 @@ export function setCharacterCatalogue(g: Game, names: string[]) {
     !g.ready && validNames(names),
     "Enter unique available character names.",
   );
+  const known = [...getKnownCharacters(g), ...names];
+  g.config.characterCatalogue = known.filter(
+    (name, i) =>
+      known.findIndex((n) => n.toLowerCase() === name.toLowerCase()) === i,
+  );
   g.config.characters = [...names];
   g.characterAssignments = getCharacterAssignments(g).map((name) =>
     name && names.includes(name) ? name : null,
@@ -348,6 +374,8 @@ export function setCharacterAssignments(
     !g.ready && validCharacters(g, assignments),
     "Choose a distinct available character for each player.",
   );
+  if (g.config.characters === undefined)
+    g.config.characters = [...STARTING_CHARACTERS];
   g.characterAssignments = [...assignments];
   invalidateSetup(g, "players");
 }
@@ -355,7 +383,7 @@ export function randomCharacterAssignments(
   g: Game,
   random = Math.random,
 ): string[] {
-  const names = g.config.characters ?? [];
+  const names = getAvailableCharacters(g);
   assert(
     names.length >= g.config.players.length,
     "Enter enough available characters for every player.",
