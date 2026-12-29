@@ -1,6 +1,7 @@
 // Alerts are evaluated from public observations only, never concealed deck order.
 // Definitions and acknowledgement progress are separate from deck undo snapshots.
-import type { Game, SetupStep, TurnPhase } from "./engine";
+import type { Color, Game, SetupStep, TurnPhase } from "./engine";
+import * as B from "./cubes";
 
 export const ALERT_STORAGE_KEY = "deck-companion-alerts-v1";
 
@@ -105,6 +106,38 @@ export const METRICS = {
     label: "Number of players",
     read: (g: Game) => g.config.players.length,
   },
+  cubesOnBoard: {
+    label: "Total cubes on board",
+    read: (g: Game) =>
+      B.reliableCubes(g)
+        ? B.CUBE_COLORS.reduce((n, c) => n + B.usedCubes(g, c), 0)
+        : undefined,
+  },
+  occupiedCities: {
+    label: "Cities with cubes",
+    read: (g: Game) =>
+      B.reliableCubes(g) ? Object.keys(g.cubes!.cities).length : undefined,
+  },
+  blueSupply: {
+    label: "Blue cubes remaining",
+    read: (g: Game) =>
+      B.reliableCubes(g) ? B.remainingCubes(g, "Blue") : undefined,
+  },
+  yellowSupply: {
+    label: "Yellow cubes remaining",
+    read: (g: Game) =>
+      B.reliableCubes(g) ? B.remainingCubes(g, "Yellow") : undefined,
+  },
+  blackSupply: {
+    label: "Black cubes remaining",
+    read: (g: Game) =>
+      B.reliableCubes(g) ? B.remainingCubes(g, "Black") : undefined,
+  },
+  redSupply: {
+    label: "Red cubes remaining",
+    read: (g: Game) =>
+      B.reliableCubes(g) ? B.remainingCubes(g, "Red") : undefined,
+  },
   fundedEvents: {
     label: "Funded events selected",
     read: (g: Game) => g.config.events.length,
@@ -144,6 +177,13 @@ export type Condition =
   | { kind: "phase"; value: TurnPhase | "epidemic" | "intensify" | "paused" }
   | { kind: "setup"; step: SetupStep; status: "next" | "confirmed" }
   | { kind: "card"; name: string; location: (typeof CARD_LOCATIONS)[number][0] }
+  | {
+      kind: "city-cubes";
+      name: string;
+      color: Color;
+      comparison: (typeof COMPARISONS)[number][0];
+      value: number;
+    }
   | {
       kind: "metric";
       metric: keyof typeof METRICS;
@@ -200,6 +240,15 @@ function validCondition(c: Condition): boolean {
         typeof c.name === "string" &&
         c.name.trim().length > 0 &&
         CARD_LOCATIONS.some(([key]) => key === c.location)
+      );
+    case "city-cubes":
+      return (
+        typeof c.name === "string" &&
+        c.name.trim().length > 0 &&
+        B.CUBE_COLORS.includes(c.color) &&
+        COMPARISONS.some(([key]) => key === c.comparison) &&
+        Number.isSafeInteger(c.value) &&
+        c.value >= 0
       );
     case "metric":
       return (
@@ -302,7 +351,17 @@ export function matchesCondition(c: Condition, g?: Game): boolean {
               : g.infectionRemoved;
     return ids.includes(card.id);
   }
-  const value = METRICS[c.metric].read(g);
+  const city =
+    c.kind === "city-cubes" &&
+    g.config.cities.find(
+      (city) => city.name.trim().toLowerCase() === c.name.trim().toLowerCase(),
+    );
+  const value =
+    c.kind === "city-cubes"
+      ? city && B.reliableCubes(g)
+        ? B.cubeCount(g, city.id, c.color)
+        : undefined
+      : METRICS[c.metric].read(g);
   if (value === undefined) return false;
   return c.comparison === "equals"
     ? value === c.value
@@ -421,6 +480,16 @@ export function describeCondition(c: Condition): string {
         c.name +
         " in " +
         CARD_LOCATIONS.find(([key]) => key === c.location)![1].toLowerCase()
+      );
+    case "city-cubes":
+      return (
+        c.name +
+        " · " +
+        c.color +
+        " cubes · " +
+        COMPARISONS.find(([key]) => key === c.comparison)![1].toLowerCase() +
+        " " +
+        c.value
       );
     case "metric":
       return (

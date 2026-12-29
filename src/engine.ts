@@ -1,4 +1,5 @@
 import { STARTING_CHARACTERS } from "./characterCatalogue";
+import * as B from "./cubes";
 
 export const COLORS = ["Blue", "Yellow", "Black", "Red"] as const;
 export type Color = (typeof COLORS)[number];
@@ -19,6 +20,7 @@ export type Config = {
   handLimit?: number;
   infectionMode?: "physical" | "digital";
   playerMode?: "physical" | "digital";
+  cubeSettings?: B.CubeSettings;
 };
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
@@ -77,6 +79,7 @@ export type SetupGuide = {
 export type Game = {
   config: Config;
   ready: boolean;
+  cubes?: B.CubeTracker;
   hands: string[][];
   playerDeck: string[];
   digitalPlayer?: DigitalPlayerDeck;
@@ -132,6 +135,8 @@ export function makePiles(n: number): Pile[] {
   }));
 }
 export function validateConfig(c: Config): void {
+  if (c.cubeSettings !== undefined)
+    B.validateCubeSettings(c.cubeSettings, c.initialInfections);
   const ids = playerCards(c).map((x) => x.id);
   const names = playerCards(c).map((x) => x.name.trim().toLowerCase());
   assert(
@@ -215,6 +220,7 @@ export function init(config: Config): Game {
   return {
     config: c,
     ready: false,
+    ...(c.cubeSettings ? { cubes: B.newCubeTracker() } : {}),
     hands: c.players.map(() => []),
     playerDeck: ids,
     ...(c.playerMode === "digital"
@@ -303,7 +309,8 @@ export function canConfirmSetup(g: Game, step: SetupStep): boolean {
     return (g.config.extraSetupTasks ?? []).every((_, i) =>
       setupProgress(g).extraConfirmed?.includes(i),
     );
-  if (step === "initial-infections") return initialInfectionsReady(g);
+  if (step === "initial-infections")
+    return initialInfectionsReady(g) && !g.cubes?.needsReview;
   if (step === "starting-hands" || step === "epidemic-piles")
     return startingHandsReady(g);
   return true;
@@ -651,6 +658,7 @@ export function finishGuidedSetup(g: Game) {
   finishSetup(g);
 }
 export function finishSetup(g: Game) {
+  B.assertCubeReady(g);
   assert(
     !g.ready && startingHandsReady(g) && initialInfectionsReady(g),
     "Finish all starting hands and initial infections first.",
@@ -706,6 +714,7 @@ export function alignGuide(
   infected: number,
   handLimit: number,
 ) {
+  B.assertCubeReady(g);
   assert(g.ready && !!g.hands[player], "Select the current physical player.");
   assert(
     Number.isInteger(handLimit) && handLimit >= 1 && handLimit <= 48,
@@ -746,6 +755,7 @@ export function setHandLimit(g: Game, limit: number) {
   g.guide.handLimitCorrected = true;
 }
 export function beginPlayerDraw(g: Game) {
+  B.assertCubeReady(g);
   assert(
     g.guide && !g.guide.paused && g.guide.phase === "actions" && !g.pending,
     "Finish or align the current guided step.",
@@ -778,6 +788,7 @@ function trackPlayerDraw(g: Game, player: number) {
   maybeFinishDraw(g);
 }
 export function beginInfection(g: Game) {
+  B.assertCubeReady(g);
   const t = g.guide;
   assert(
     t && !t.paused && t.phase === "hand" && !g.pending,
@@ -819,6 +830,7 @@ function trackInfection(g: Game, skipped: boolean, city?: string) {
   }
 }
 export function nextGuidedPlayer(g: Game) {
+  B.assertCubeReady(g);
   const t = g.guide;
   assert(
     t && !t.paused && t.phase === "complete" && !g.pending,
@@ -837,6 +849,7 @@ export function canDrawEpidemic(g: Game) {
   return !!currentPile(g)?.epidemic;
 }
 export function drawPlayer(g: Game, player: number, id: string) {
+  B.assertCubeReady(g);
   assert(g.ready && g.hands[player], "Finish setup and select a player.");
   const p = currentPile(g);
   assert(p, "Player deck is empty.");
@@ -966,6 +979,10 @@ function takeEdge(g: Game, edge: "top" | "bottom", id: string) {
   g.layers = nonempty(g.layers);
 }
 export function drawInfection(g: Game, id: string) {
+  B.assertCubeReady(g);
+  consumeInfection(g, id);
+}
+function consumeInfection(g: Game, id: string) {
   if (!g.ready)
     assert(
       g.initialDrawn < g.config.initialInfections,
@@ -982,10 +999,18 @@ export function drawInfection(g: Game, id: string) {
     g.digitalInfection.lastDraw = { id, kind: g.ready ? "regular" : "initial" };
     if (g.ready) g.digitalInfection.lastRegularDraw = [id];
   }
-  if (!g.ready) g.initialDrawn++;
-  else trackInfection(g, false, id);
+  if (!g.ready) {
+    B.recordCubePlacement(g, id, "initial");
+    g.initialDrawn++;
+  } else {
+    // A manual regular draw may advance the guide from hand review. Advance
+    // before marking this draw's placement as requiring reconciliation.
+    trackInfection(g, false, id);
+    B.recordCubePlacement(g, id, "regular");
+  }
 }
 export function recordEpidemicBottom(g: Game, bottom: string) {
+  B.assertCubeReady(g);
   assert(
     g.ready && g.pending > 0 && !g.intensifying,
     "No epidemic bottom draw is pending.",
@@ -999,6 +1024,7 @@ export function recordEpidemicBottom(g: Game, bottom: string) {
   }
   takeEdge(g, "bottom", bottom);
   g.infectionDiscard.push(bottom);
+  B.recordCubePlacement(g, bottom, "epidemic");
   if (g.digitalInfection) {
     g.digitalInfection.lastDraw = { id: bottom, kind: "epidemic" };
     delete g.digitalInfection.lastRegularDraw;
@@ -1010,6 +1036,7 @@ export function recordEpidemicBottom(g: Game, bottom: string) {
     t.lastInfection = bottom;
 }
 export function intensify(g: Game) {
+  B.assertCubeReady(g);
   assert(g.intensifying && g.pending > 0, "No intensify step is pending.");
   if (g.infectionDiscard.length) {
     g.layers.unshift({ cards: [...g.infectionDiscard], known: false });
@@ -1048,13 +1075,25 @@ export function revealTop(g: Game, observed: string[], reordered: string[]) {
   if (g.digitalInfection) g.digitalInfection.order.unshift(...reordered);
 }
 export function drawDigitalInfection(g: Game): string {
+  B.assertCubeReady(g);
+  return consumeDigitalInfection(g);
+}
+function consumeDigitalInfection(g: Game): string {
   const id = g.digitalInfection?.order[0];
   assert(
     isDigitalInfection(g) && id,
     "The digital infection deck is empty or disabled.",
   );
-  drawInfection(g, id);
+  consumeInfection(g, id);
   return id;
+}
+export function drawDigitalInitialInfections(g: Game) {
+  B.assertCubeReady(g);
+  assert(
+    !g.ready && isDigitalInfection(g) && !initialInfectionsReady(g),
+    "No initial digital infection draw is due.",
+  );
+  while (!initialInfectionsReady(g)) consumeDigitalInfection(g);
 }
 // A phase draw uses the observed rate or the remainder of the guided phase.
 export function digitalRegularDrawTarget(g: Game): number {
@@ -1069,6 +1108,7 @@ export function digitalRegularDrawTarget(g: Game): number {
   return rate(g);
 }
 export function drawDigitalInfectionPhase(g: Game): string[] {
+  B.assertCubeReady(g);
   const target = digitalRegularDrawTarget(g);
   const count = Math.min(target, infectionCount(g));
   assert(target > 0, "No regular infection draw is due.");
@@ -1079,7 +1119,7 @@ export function drawDigitalInfectionPhase(g: Game): string[] {
   const ids: string[] = [];
   // One caller/commit handles the entire batch, but each card still consumes
   // the actual top position and updates the existing probability model.
-  for (let i = 0; i < count; i++) ids.push(drawDigitalInfection(g));
+  for (let i = 0; i < count; i++) ids.push(consumeDigitalInfection(g));
   g.digitalInfection.lastRegularDraw = ids;
   return ids;
 }
@@ -1116,6 +1156,7 @@ export function setSkip(g: Game) {
     t.deferSkip = true;
 }
 export function acknowledgeSkip(g: Game) {
+  B.assertCubeReady(g);
   assert(
     skipDueNow(g) && !g.pending,
     "No skipped phase available; resolve epidemics first.",
@@ -1181,6 +1222,7 @@ export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
   );
 }
 export function check(g: Game) {
+  B.validateCubeTracker(g);
   // Every ordinary player card must be in precisely one location.
   const all = playerCards(g.config).map((c) => c.id);
   const observed = [
@@ -1433,6 +1475,11 @@ export function commit(
 ): Save {
   const game = structuredClone(save.game);
   action(game);
+  if (
+    game.cubes &&
+    game.cubes.placements.length > (save.game.cubes?.placements.length ?? 0)
+  )
+    game.cubes.lastBatchStart = save.game.cubes?.placements.length ?? 0;
   check(game);
   return {
     version: 1,

@@ -2,6 +2,8 @@ import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import * as E from "./engine";
 import * as A from "./alerts";
+import * as B from "./cubes";
+import { CubeSettingsEditor, CubePanel, CubePlacementList } from "./CubePanel";
 import { CAMPAIGN_ALERTS } from "./campaignAlerts";
 import { AlertPanel, AlertInterruption } from "./AlertPanel";
 import { CATALOGUE_SOURCE } from "./cityCatalogue";
@@ -122,6 +124,7 @@ const defaults = (config?: E.Config) => ({
   initial: config?.initialInfections ?? 9,
   infectionMode: config?.infectionMode ?? "physical",
   playerMode: config?.playerMode ?? "physical",
+  cubeSettings: config?.cubeSettings,
 });
 function ExtraEventNames({
   value,
@@ -233,6 +236,7 @@ function GameDetailsForm({
         initialInfections: form.initial,
         infectionMode: form.infectionMode,
         playerMode: form.playerMode,
+        cubeSettings: form.cubeSettings,
         eventCatalogue: eventOptions,
       };
       E.validateConfig(config);
@@ -465,10 +469,25 @@ function GameDetailsForm({
               max={48}
               value={form.initial}
               onChange={(e) =>
-                setForm((f) => ({ ...f, initial: Number(e.target.value) }))
+                setForm((f) => ({
+                  ...f,
+                  initial: Number(e.target.value),
+                  cubeSettings: B.resizeCubeSettings(
+                    f.cubeSettings,
+                    Number(e.target.value),
+                  ),
+                }))
               }
             />
           </label>
+          <h3>Cube tracking</h3>
+          <CubeSettingsEditor
+            settings={form.cubeSettings}
+            initialCount={form.initial}
+            onChange={(cubeSettings) =>
+              setForm((f) => ({ ...f, cubeSettings }))
+            }
+          />
         </section>
         <div className="setup-submit">
           {error && (
@@ -517,6 +536,7 @@ function ConfigurationForm({
     handLimit: configuration.handLimit,
     infectionMode: configuration.infectionMode ?? "physical",
     playerMode: configuration.playerMode ?? "physical",
+    cubeSettings: configuration.cubeSettings,
     characters: configuration.characters,
     characterCatalogue: configuration.characterCatalogue,
   }));
@@ -540,6 +560,7 @@ function ConfigurationForm({
     handLimit: form.handLimit,
     infectionMode: form.infectionMode,
     playerMode: form.playerMode,
+    cubeSettings: form.cubeSettings,
   };
   // Comparison uses city names/colors (rather than regenerated card IDs).
   const comparable = (c: Configuration) =>
@@ -557,6 +578,7 @@ function ConfigurationForm({
       handLimit: c.handLimit,
       infectionMode: c.infectionMode ?? "physical",
       playerMode: c.playerMode ?? "physical",
+      cubeSettings: c.cubeSettings,
     });
   const dirty = comparable(config) !== comparable(configuration);
   const submit = (e: React.FormEvent) => {
@@ -769,10 +791,26 @@ function ConfigurationForm({
               max={48}
               value={form.initial}
               onChange={(e) =>
-                setForm((f) => ({ ...f, initial: Number(e.target.value) }))
+                setForm((f) => ({
+                  ...f,
+                  initial: Number(e.target.value),
+                  cubeSettings: B.resizeCubeSettings(
+                    f.cubeSettings,
+                    Number(e.target.value),
+                  ),
+                }))
               }
             />
           </label>
+          <h3>Default cube tracking</h3>
+          <CubeSettingsEditor
+            defaultMode
+            settings={form.cubeSettings}
+            initialCount={form.initial}
+            onChange={(cubeSettings) =>
+              setForm((f) => ({ ...f, cubeSettings }))
+            }
+          />
           <label>
             Default hand limit
             <input
@@ -831,6 +869,7 @@ function ConfigurationForm({
   );
 }
 type SetupTab =
+  | "cubes"
   | "alerts"
   | "configuration"
   | "details"
@@ -844,6 +883,7 @@ const SETUP_TABS: { id: SetupTab; label: string }[] = [
   { id: "guided", label: "Guided setup" },
   { id: "board", label: "Board & players" },
   { id: "infection", label: "Infection setup" },
+  { id: "cubes", label: "Cubes" },
   { id: "player", label: "Player deck setup" },
   { id: "review", label: "Review & start" },
   { id: "alerts", label: "Alerts" },
@@ -1120,13 +1160,17 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
           E.isDigitalInfection(g)
             ? "Use the digital deck to draw your initial infections."
             : "Draw and record the initial infection cards in their observed order.",
-          ...(g.config.initialInfections === 9
+          ...(g.cubes
             ? [
-                "For the standard nine-card start, the first, second and third groups of three receive 3, 2 and 1 cubes per city respectively. Follow your current physical instructions if they differ.",
+                "Follow the configured placement list and match your physical board.",
               ]
-            : [
-                "Apply the initial infections according to your current physical instructions.",
-              ]),
+            : g.config.initialInfections === 9
+              ? [
+                  "For the standard nine-card start, the first, second and third groups of three receive 3, 2 and 1 cubes per city respectively. Follow your current physical instructions if they differ.",
+                ]
+              : [
+                  "Apply the initial infections according to your current physical instructions.",
+                ]),
           E.isDigitalInfection(g)
             ? "Apply the revealed infections to your physical board. No physical infection discard is needed."
             : "Make sure the physical infection discard and board match the recorded cards.",
@@ -1138,7 +1182,9 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
           {g.initialDrawn} / {g.config.initialInfections}
         </span>
       </div>
-      {E.isDigitalInfection(g) ? (
+      {g.cubes ? (
+        <CubePlacementList g={g} initial />
+      ) : E.isDigitalInfection(g) ? (
         <>
           <ol className="ordered initial-digital-infections">
             {g.infectionDiscard.map((id, i) => (
@@ -1167,15 +1213,16 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
           ))}
         </div>
       )}
-      {!E.initialInfectionsReady(g) ? (
+      {g.cubes?.needsReview ? (
+        <p className="notice">
+          Reconcile the board in Cubes before continuing setup.
+        </p>
+      ) : !E.initialInfectionsReady(g) ? (
         E.isDigitalInfection(g) ? (
           <button
             className="primary"
             onClick={() =>
-              act("Draw initial infections", (next) => {
-                while (!E.initialInfectionsReady(next))
-                  E.drawDigitalInfection(next);
-              })
+              act("Draw initial infections", E.drawDigitalInitialInfections)
             }
             disabled={!E.infectionCount(g)}
           >
@@ -2286,8 +2333,17 @@ function InfectionDrawPanel({
                   : E.rate(g) + " / phase"}
         </span>
       </div>
-      {showDigitalResult && <DigitalDrawResult g={g} />}
-      {g.intensifying ? (
+      {showDigitalResult && !g.cubes && <DigitalDrawResult g={g} />}
+      {g.cubes &&
+        (g.cubes.needsReview ||
+          !guided ||
+          g.intensifying ||
+          alignedGuide?.lastInfection) && <CubePlacementList g={g} />}
+      {g.cubes?.needsReview ? (
+        <p className="notice">
+          Reconcile the physical board in Cubes before continuing infections.
+        </p>
+      ) : g.intensifying ? (
         <>
           {digital ? (
             <PhysicalReminders
@@ -2365,18 +2421,20 @@ function InfectionDrawPanel({
               ) : (
                 <>
                   <p className="muted">
-                    Select the observed bottom card. The default records the
-                    increased rate and the completed shuffle of the discard onto
-                    the top.
+                    {g.cubes
+                      ? "Select the observed bottom card, apply the placement instructions, then record intensify."
+                      : "Select the observed bottom card. The default records the increased rate and the completed shuffle of the discard onto the top."}
                   </p>
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={pause}
-                      onChange={(e) => setPause(e.target.checked)}
-                    />{" "}
-                    Pause before intensify for an observed event effect
-                  </label>
+                  {!g.cubes && (
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={pause}
+                        onChange={(e) => setPause(e.target.checked)}
+                      />{" "}
+                      Pause before intensify for an observed event effect
+                    </label>
+                  )}
                 </>
               )}
               <CardPicker
@@ -2385,11 +2443,11 @@ function InfectionDrawPanel({
                 cards={cards(E.edgeCards(g, "bottom"))}
                 onPick={(id) => {
                   act(
-                    (guided || pause
+                    (guided || pause || g.cubes
                       ? "Epidemic bottom: "
                       : "Resolve epidemic: ") + byName(id),
                     (g) =>
-                      guided || pause
+                      guided || pause || g.cubes
                         ? E.recordEpidemicBottom(g, id)
                         : E.resolveEpidemic(g, id),
                   );
@@ -3443,6 +3501,11 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
             ) : phase === "actions" ? (
               <section className="panel action-panel">
                 <h2>Record observed actions</h2>
+                {g.cubes && (
+                  <p className="muted">
+                    Record any cube changes in the Cubes tab.
+                  </p>
+                )}
                 <p className="muted">
                   Play your physical turn. Use either player's hand to record
                   any cards spent, transferred, or played. If no tracked card
@@ -3540,7 +3603,11 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
             ) : (
               <section className="panel action-panel">
                 <h2>Turn complete</h2>
-                {E.isDigitalInfection(g) &&
+                {g.cubes && (g.cubes.needsReview || t?.lastInfection) && (
+                  <CubePlacementList g={g} />
+                )}
+                {!g.cubes &&
+                  E.isDigitalInfection(g) &&
                   g.digitalInfection?.lastDraw?.kind === "regular" &&
                   g.digitalInfection?.lastDraw.id === t?.lastInfection && (
                     <DigitalDrawResult g={g} />
@@ -3562,6 +3629,7 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
                 />
                 <button
                   className="primary"
+                  disabled={!!g.cubes?.needsReview}
                   onClick={() =>
                     act(
                       "Start " +
@@ -3670,7 +3738,13 @@ export function App({
     [error, setError] = useState(initial.error),
     [blocked, setBlocked] = useState(!!initial.error),
     [tab, setTab] = useState<
-      "turn" | "infection" | "player" | "history" | "alerts" | "configuration"
+      | "turn"
+      | "infection"
+      | "player"
+      | "history"
+      | "alerts"
+      | "configuration"
+      | "cubes"
     >("turn"),
     [setupTab, setSetupTab] = useState<SetupTab>(
       initial.save ? "guided" : "details",
@@ -3743,6 +3817,12 @@ export function App({
     setSetupTab("guided");
   };
   const g = save?.game;
+  const alertCityNames = [
+    ...new Set([
+      ...(g?.config.cities ?? configuration.cities).map((c) => c.name),
+      ...configuration.cities.map((c) => c.name),
+    ]),
+  ].sort((a, b) => a.localeCompare(b));
   const alertCardNames = [
     ...new Set([
       ...configuration.cities.map((c) => c.name),
@@ -3899,6 +3979,19 @@ export function App({
           </p>
         </div>
       )}
+      {g?.cubes?.needsReview && (
+        <div className="alert-wrap">
+          <div className="notice pending">
+            Cube reconciliation required before continuing.{" "}
+            <button
+              className="secondary small"
+              onClick={() => (g.ready ? setTab("cubes") : setSetupTab("cubes"))}
+            >
+              Go to Cubes
+            </button>
+          </div>
+        </div>
+      )}
       {!persisted && (
         <div className="alert-wrap">
           <p className="error">
@@ -3942,6 +4035,7 @@ export function App({
             campaign={campaignAlerts}
             onSave={saveAlertData}
             cardNames={alertCardNames}
+            cityNames={alertCityNames}
           />
         </main>
       ) : (!g || !g.ready) && setupTab === "configuration" ? (
@@ -3960,6 +4054,14 @@ export function App({
             configuration={configuration}
             onSave={saveConfiguration}
           />
+        </main>
+      ) : g && !g.ready && setupTab === "cubes" ? (
+        <main className="setup-main">
+          <section className="game-heading">
+            <h1>Cubes</h1>
+          </section>
+          <SetupNavigation tab="cubes" onTab={setSetupTab} />
+          <CubePanel g={g} act={act} />
         </main>
       ) : !g || (!g.ready && setupTab === "details") ? (
         <GameDetailsForm
@@ -3993,7 +4095,9 @@ export function App({
                   ? "Configuration"
                   : tab === "alerts"
                     ? "Alerts"
-                    : "Deck tracker"}
+                    : tab === "cubes"
+                      ? "Cubes"
+                      : "Deck tracker"}
               </h1>
             </div>
             {tab !== "configuration" && tab !== "alerts" && (
@@ -4055,6 +4159,7 @@ export function App({
                 "turn",
                 "infection",
                 "player",
+                "cubes",
                 "history",
                 "alerts",
                 "configuration",
@@ -4071,11 +4176,13 @@ export function App({
                     ? "Infection deck"
                     : t === "player"
                       ? "Player deck"
-                      : t === "history"
-                        ? "Activity / corrections"
-                        : t === "alerts"
-                          ? "Alerts"
-                          : "Configuration"}
+                      : t === "cubes"
+                        ? "Cubes"
+                        : t === "history"
+                          ? "Activity / corrections"
+                          : t === "alerts"
+                            ? "Alerts"
+                            : "Configuration"}
               </button>
             ))}
           </nav>
@@ -4085,12 +4192,15 @@ export function App({
             <Infection g={g} act={act} />
           ) : tab === "player" ? (
             <Player g={g} act={act} draws={draws} setDraws={setDraws} />
+          ) : tab === "cubes" ? (
+            <CubePanel g={g} act={act} />
           ) : tab === "alerts" ? (
             <AlertPanel
               store={alertStore}
               campaign={campaignAlerts}
               onSave={saveAlertData}
               cardNames={alertCardNames}
+              cityNames={alertCityNames}
             />
           ) : tab === "configuration" ? (
             <ConfigurationForm

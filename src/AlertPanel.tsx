@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import * as A from "./alerts";
+import { CUBE_COLORS } from "./cubes";
 
 type SaveAlerts = (next: A.AlertStore) => boolean;
 
@@ -41,6 +42,7 @@ const CONDITION_TYPES = [
   ["phase", "Turn phase"],
   ["metric", "Tracked count / value"],
   ["card", "Card location"],
+  ["city-cubes", "City cube count"],
 ] as const;
 function initialCondition(kind: A.Condition["kind"]): A.Condition {
   switch (kind) {
@@ -54,6 +56,8 @@ function initialCondition(kind: A.Condition["kind"]): A.Condition {
       return { ...DEFAULT_CONDITION };
     case "card":
       return { kind, name: "", location: "hand" };
+    case "city-cubes":
+      return { kind, name: "", color: "Blue", comparison: "atLeast", value: 1 };
   }
 }
 
@@ -63,12 +67,14 @@ function ConditionEditor({
   index,
   onRemove,
   cardNames,
+  cityNames,
 }: {
   condition: A.Condition;
   onChange: (condition: A.Condition) => void;
   index: number;
   onRemove?: () => void;
   cardNames: readonly string[];
+  cityNames: readonly string[];
 }) {
   return (
     <fieldset className="alert-condition">
@@ -148,6 +154,50 @@ function ConditionEditor({
             onChange={(location) => onChange({ ...c, location })}
           />
         </>
+      ) : c.kind === "city-cubes" ? (
+        <>
+          <label>
+            City
+            <select
+              value={c.name}
+              onChange={(e) => onChange({ ...c, name: e.target.value })}
+            >
+              <option value="">Choose a city</option>
+              {c.name && !cityNames.includes(c.name) && (
+                <option value={c.name}>{c.name}</option>
+              )}
+              {cityNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Choices
+            label="Cube color"
+            options={CUBE_COLORS.map((color) => [color, color] as const)}
+            value={c.color}
+            onChange={(color) => onChange({ ...c, color })}
+          />
+          <Choices
+            label="Comparison"
+            options={A.COMPARISONS}
+            value={c.comparison}
+            onChange={(comparison) => onChange({ ...c, comparison })}
+          />
+          <label>
+            Threshold
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={Number.isNaN(c.value) ? "" : c.value}
+              onChange={(e) =>
+                onChange({ ...c, value: e.target.valueAsNumber })
+              }
+            />
+          </label>
+        </>
       ) : (
         <>
           <label>
@@ -202,9 +252,11 @@ function CustomAlertForm({
   onSave,
   onCancel,
   cardNames,
+  cityNames,
 }: {
   initial?: A.CustomAlert;
   cardNames: readonly string[];
+  cityNames: readonly string[];
   onSave: (alert: A.CustomAlert) => boolean;
   onCancel: () => void;
 }) {
@@ -298,6 +350,7 @@ function CustomAlertForm({
               index={index}
               condition={condition}
               cardNames={cardNames}
+              cityNames={cityNames}
               onChange={(value) =>
                 setConditions((prev) =>
                   prev.map((c, i) => (i === index ? value : c)),
@@ -350,11 +403,13 @@ export function AlertPanel({
   campaign,
   onSave,
   cardNames,
+  cityNames,
 }: {
   store: A.AlertStore;
   campaign: readonly A.AlertDefinition[];
   onSave: SaveAlerts;
   cardNames: readonly string[];
+  cityNames: readonly string[];
 }) {
   const [editing, setEditing] = useState<"new" | A.CustomAlert | null>(null);
   function item(alert: A.ActiveAlert, custom?: A.CustomAlert) {
@@ -481,6 +536,7 @@ export function AlertPanel({
           key={editing === "new" ? "new" : editing.id}
           initial={editing === "new" ? undefined : editing}
           cardNames={cardNames}
+          cityNames={cityNames}
           onSave={(alert) => onSave(A.saveCustomAlert(store, alert))}
           onCancel={() => setEditing(null)}
         />

@@ -15,6 +15,7 @@ export type Configuration = {
   handLimit: number;
   infectionMode?: E.Config["infectionMode"];
   playerMode?: E.Config["playerMode"];
+  cubeSettings?: E.Config["cubeSettings"];
 };
 const unique = (names: readonly string[]) =>
   names.filter(
