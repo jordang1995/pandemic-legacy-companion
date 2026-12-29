@@ -11,6 +11,7 @@ import {
 import { App } from "./main";
 import * as A from "./alerts";
 import * as E from "./engine";
+import { configurationFromGame, newGameConfig } from "./configuration";
 
 function fixture() {
   const game = E.init({
@@ -137,6 +138,33 @@ describe("blocking alerts UI", () => {
     expect(saved().campaign.acknowledged).toEqual(["draw"]);
     fireEvent.click(button("↶ Undo"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+  it("pauses automatic digital setup draws until a prerequisite alert is acknowledged", () => {
+    const save = E.fresh(newGameConfig(configurationFromGame()));
+    localStorage.setItem(E.STORAGE_KEY, JSON.stringify(save));
+    const alert: A.AlertDefinition = {
+      id: "before-initial",
+      title: "Check before initial infections",
+      message: "Check the setup.",
+      trigger: {
+        kind: "all",
+        conditions: [
+          { kind: "setup", step: "infection-deck", status: "confirmed" },
+        ],
+      },
+    };
+    render(<App campaignAlerts={[alert]} />);
+    fireEvent.click(button("Infection setup"));
+    fireEvent.click(button("Confirm infection deck ready"));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(
+      E.restore(localStorage.getItem(E.STORAGE_KEY)!).game.initialDrawn,
+    ).toBe(0);
+    fireEvent.click(button("Acknowledge & continue"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      E.restore(localStorage.getItem(E.STORAGE_KEY)!).game.initialDrawn,
+    ).toBe(9);
   });
   it("keeps a manual reusable alert separate, and refuses acknowledgement if saving fails", () => {
     render(<App />);

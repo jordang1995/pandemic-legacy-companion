@@ -77,7 +77,7 @@ describe("cube tracking integration", () => {
     localStorage.setItem(E.STORAGE_KEY, JSON.stringify(save));
     render(<App />);
     fireEvent.click(button("Infection setup"));
-    fireEvent.click(button("Draw initial infections"));
+    fireEvent.click(button("Confirm infection deck ready"));
     const result = screen.getByLabelText("Physical cube placements");
     expect(within(result).getByText(first.name)).toBeTruthy();
     expect(within(result).getAllByText(/Place 1/)).toHaveLength(2);
@@ -96,6 +96,28 @@ describe("cube tracking integration", () => {
     expect(B.cubeCount(stored().game, first.id, first.color)).toBe(0);
     fireEvent.click(button("↶ Undo"));
     expect(B.cubeCount(stored().game, first.id, first.color)).toBe(1);
+  });
+  it("populates an older waiting setup and regenerates initial cube placements with undo", () => {
+    const save = E.fresh(cfg(9));
+    E.confirmSetupStep(save.game, "infection-deck");
+    localStorage.setItem(E.STORAGE_KEY, JSON.stringify(save));
+    render(<App />);
+    fireEvent.click(button("Infection setup"));
+    expect(stored().game.initialDrawn).toBe(9);
+    const original = stored();
+    expect(original.game.cubes?.placements).toHaveLength(9);
+    fireEvent.click(button("Regenerate initial infections"));
+    const regenerated = stored().game;
+    expect(regenerated.initialDrawn).toBe(9);
+    expect(regenerated.cubes?.placements).toHaveLength(9);
+    expect(regenerated.cubes?.placements.map((p) => p.city)).toEqual(
+      regenerated.infectionDiscard,
+    );
+    expect(
+      E.COLORS.reduce((sum, color) => sum + B.usedCubes(regenerated, color), 0),
+    ).toBe(18);
+    fireEvent.click(button("↶ Undo"));
+    expect(stored()).toEqual(original);
   });
   it("guides the player to reconcile an exceptional batch rather than advancing the turn", () => {
     const game = E.init(cfg(0));

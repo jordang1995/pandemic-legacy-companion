@@ -2,6 +2,8 @@
 import * as E from "./engine";
 import * as B from "./cubes";
 import { DEFAULT_CITIES } from "./cityCatalogue";
+import { graphDefaults } from "./connectionCatalogue";
+import type { CityConnection } from "./connections";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 
@@ -13,6 +15,7 @@ export const defaultSetupRandomization = (): E.SetupRandomization => ({
 });
 export type Configuration = {
   cities: E.City[];
+  connections?: CityConnection[];
   eventCatalogue: string[];
   characterCatalogue: string[];
   characters: string[];
@@ -35,16 +38,20 @@ const unique = (names: readonly string[]) =>
 // Older saves stored catalogues inside the game. Recover those without
 // treating the last game's event choices, roles, rules or order as defaults.
 export function configurationFromGame(game?: E.Config): Configuration {
+  const cities =
+    game?.cities ??
+    E.COLORS.flatMap((color, i) =>
+      DEFAULT_CITIES[color].map((name, j) => ({
+        id: "city-" + i + "-" + j,
+        name,
+        color,
+      })),
+    );
   return {
-    cities:
-      game?.cities ??
-      E.COLORS.flatMap((color, i) =>
-        DEFAULT_CITIES[color].map((name, j) => ({
-          id: "city-" + i + "-" + j,
-          name,
-          color,
-        })),
-      ),
+    cities,
+    connections: structuredClone(
+      game?.connections ?? graphDefaults(cities) ?? [],
+    ),
     eventCatalogue: unique([
       ...INITIAL_EVENTS,
       ...(game?.eventCatalogue ?? []),
@@ -107,9 +114,13 @@ export function validateConfiguration(config: Configuration): Configuration {
 // both digital defaults and automatic setup. Later explicit preferences persist.
 export function restoreConfiguration(raw: string): Configuration {
   const prior = validateConfiguration(JSON.parse(raw));
-  if (prior.setupRandomization !== undefined) return prior;
-  return validateConfiguration({
+  const withConnections = {
     ...prior,
+    connections: prior.connections ?? graphDefaults(prior.cities) ?? [],
+  };
+  if (prior.setupRandomization !== undefined) return withConnections;
+  return validateConfiguration({
+    ...withConnections,
     infectionMode: "digital",
     playerMode: "digital",
     setupRandomization: defaultSetupRandomization(),

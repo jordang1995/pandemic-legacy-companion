@@ -1,5 +1,6 @@
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import * as B from "./cubes";
+import { validateConnections, type CityConnection } from "./connections";
 
 export const COLORS = ["Blue", "Yellow", "Black", "Red"] as const;
 export type Color = (typeof COLORS)[number];
@@ -12,6 +13,7 @@ export type SetupRandomization = {
 };
 export type Config = {
   cities: City[];
+  connections?: CityConnection[];
   events: Card[];
   players: string[];
   handSize: number;
@@ -169,6 +171,7 @@ export function validateConfig(c: Config): void {
     c.cities.every((x) => COLORS.includes(x.color)),
     "Invalid city color.",
   );
+  if (c.connections !== undefined) validateConnections(c.cities, c.connections);
   assert(
     c.players.length >= 2 &&
       c.players.length <= 4 &&
@@ -1124,6 +1127,71 @@ export function drawDigitalInitialInfections(g: Game) {
   );
   while (!initialInfectionsReady(g)) consumeDigitalInfection(g);
 }
+/** Setup random results are generated only after their prerequisite deck
+ * acknowledgement; physical decks remain entirely manual. The UI checks
+ * pending alerts before executing these actions.
+ */
+export function pendingDigitalSetup(
+  g: Game,
+): "initial-infections" | "starting-hands" | undefined {
+  if (g.ready) return;
+  const confirmed = setupProgress(g).confirmed;
+  if (
+    isDigitalInfection(g) &&
+    confirmed.includes("infection-deck") &&
+    !initialInfectionsReady(g) &&
+    !g.cubes?.needsReview
+  )
+    return "initial-infections";
+  if (
+    isDigitalPlayer(g) &&
+    confirmed.includes("player-deck") &&
+    !startingHandsReady(g)
+  )
+    return "starting-hands";
+}
+
+export function regenerateDigitalInitialInfections(g: Game) {
+  const confirmed = setupProgress(g).confirmed;
+  assert(
+    !g.ready &&
+      isDigitalInfection(g) &&
+      confirmed.includes("infection-deck") &&
+      !confirmed.includes("initial-infections") &&
+      g.config.initialInfections > 0 &&
+      initialInfectionsReady(g),
+    "Regenerate only before confirming initial infections.",
+  );
+  // This is an explicit setup replacement, not an in-game reshuffle.
+  // The UI warns that manual cube edits will also be reset.
+  const ids = g.config.cities.map((city) => city.id);
+  g.layers = [{ cards: ids, known: false }];
+  g.infectionDiscard = [];
+  g.infectionRemoved = [];
+  g.initialDrawn = 0;
+  g.digitalInfection = createDigitalInfection(ids);
+  if (g.cubes) g.cubes = B.newCubeTracker();
+  drawDigitalInitialInfections(g);
+}
+
+export function regenerateDigitalStartingHands(g: Game) {
+  const confirmed = setupProgress(g).confirmed;
+  assert(
+    !g.ready &&
+      isDigitalPlayer(g) &&
+      confirmed.includes("player-deck") &&
+      !confirmed.includes("starting-hands") &&
+      g.config.handSize > 0 &&
+      startingHandsReady(g),
+    "Regenerate only before confirming starting hands.",
+  );
+  g.hands = g.config.players.map(() => []);
+  g.playerDeck = playerCards(g.config).map((card) => card.id);
+  g.digitalPlayer = createDigitalPlayer(g.config);
+  invalidateSetup(g, "epidemic-piles");
+  dealDigitalStartingHands(g);
+}
+
 // A phase draw uses the observed rate or the remainder of the guided phase.
 export function digitalRegularDrawTarget(g: Game): number {
   if (!g.ready || !isDigitalInfection(g) || g.pending || skipDueNow(g))
@@ -1683,6 +1751,11 @@ export function restore(raw: string): Save {
   for (const entry of saved.history) {
     assert(typeof entry.label === "string", "Invalid history.");
     migrateGuide(entry.game);
+    if (entry.game.config.connections !== undefined)
+      validateConnections(
+        entry.game.config.cities,
+        entry.game.config.connections,
+      );
     check(entry.game);
   }
   // Old acknowledgement-only actions are no longer meaningful undo targets.

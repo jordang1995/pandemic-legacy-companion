@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import * as E from "./engine";
 import * as A from "./alerts";
@@ -7,6 +7,8 @@ import { CubeSettingsEditor, CubePanel, CubePlacementList } from "./CubePanel";
 import { CAMPAIGN_ALERTS } from "./campaignAlerts";
 import { AlertPanel, AlertInterruption } from "./AlertPanel";
 import { CATALOGUE_SOURCE } from "./cityCatalogue";
+import { stableCatalogueIds } from "./connections";
+import { ConnectionEditor } from "./ConnectionEditor";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import "./style.css";
@@ -534,6 +536,7 @@ function ConfigurationForm({
         .map((city) => city.name)
         .join("\n"),
     ),
+    connections: configuration.connections ?? [],
     extraEvents: configuration.eventCatalogue
       .filter(
         (name) =>
@@ -557,14 +560,20 @@ function ConfigurationForm({
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const total = form.cities.reduce((n, s) => n + split(s).length, 0);
-  const config: Configuration = {
-    cities: form.cities.flatMap((value, i) =>
-      split(value).map((name, j) => ({
-        id: "city-" + i + "-" + j,
-        name,
-        color: E.COLORS[i],
-      })),
+  const cities = stableCatalogueIds(
+    configuration.cities,
+    form.cities.flatMap((value, i) =>
+      split(value).map((name) => ({ name, color: E.COLORS[i] })),
     ),
+  );
+  const ids = new Set(cities.map((city) => city.id));
+  const connections = form.connections.filter(
+    ([a, b]) => ids.has(a) && ids.has(b),
+  );
+  const orphaned = form.connections.length - connections.length;
+  const config: Configuration = {
+    cities,
+    connections,
     eventCatalogue: [...INITIAL_EVENTS, ...split(form.extraEvents)],
     characterCatalogue: form.characterCatalogue,
     characters: form.characters,
@@ -584,6 +593,7 @@ function ConfigurationForm({
           .filter((city) => city.color === color)
           .map((city) => city.name),
       ),
+      connections: c.connections ?? [],
       eventCatalogue: c.eventCatalogue,
       characterCatalogue: c.characterCatalogue,
       characters: c.characters,
@@ -600,6 +610,7 @@ function ConfigurationForm({
     e.preventDefault();
     try {
       onSave(validateConfiguration(config));
+      setForm((f) => ({ ...f, connections }));
       setError("");
       setSaved(true);
     } catch (e) {
@@ -837,6 +848,24 @@ function ConfigurationForm({
               </div>
             </details>
           </section>
+          <section className="panel configuration-city-catalogue">
+            <ConnectionEditor
+              cities={cities}
+              connections={connections}
+              orphaned={orphaned}
+              onChange={(next) =>
+                setForm((f) => ({
+                  ...f,
+                  connections: [
+                    ...f.connections.filter(
+                      ([a, b]) => !ids.has(a) || !ids.has(b),
+                    ),
+                    ...next,
+                  ],
+                }))
+              }
+            />
+          </section>
           <section className="panel">
             <h2>Event catalogue</h2>
             <div className="chips">
@@ -1060,8 +1089,8 @@ function StartingHands({ g, act }: { g: E.Game; act: Action }) {
           </span>
         </div>
         <p className="muted">
-          Deal {g.config.handSize} starting cards to every player from the
-          shuffled digital deck.
+          {g.config.handSize} starting cards per player are generated
+          automatically when the digital player deck is confirmed.
         </p>
         {g.config.players.map((name, i) => (
           <div key={i} className="digital-starting-hand">
@@ -1081,20 +1110,41 @@ function StartingHands({ g, act }: { g: E.Game; act: Action }) {
             </div>
           </div>
         ))}
-        {!ready && (
+        {!ready && deckConfirmed && (
           <button
-            className="primary"
-            disabled={!deckConfirmed}
+            className="secondary"
             onClick={() =>
               act("Deal digital starting hands", E.dealDigitalStartingHands)
             }
           >
-            Deal starting hands
+            Generate starting hands
           </button>
         )}
+        {ready &&
+          deckConfirmed &&
+          g.config.handSize > 0 &&
+          !E.setupProgress(g).confirmed.includes("starting-hands") && (
+            <button
+              className="secondary"
+              onClick={() => {
+                if (
+                  confirm(
+                    "Replace all starting hands and reshuffle the digital player deck?",
+                  )
+                )
+                  act(
+                    "Regenerate starting hands",
+                    E.regenerateDigitalStartingHands,
+                  );
+              }}
+            >
+              Regenerate starting hands
+            </button>
+          )}
         {!ready && !deckConfirmed && (
           <p className="notice">
-            Confirm the player deck and funded events before dealing.
+            Confirm the player deck and funded events to generate the starting
+            hands.
           </p>
         )}
         {ready && (
@@ -1229,7 +1279,7 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
       <PhysicalReminders
         items={[
           E.isDigitalInfection(g)
-            ? "Use the digital deck to draw your initial infections."
+            ? "Initial infections are generated automatically once the digital infection deck is confirmed."
             : "Draw and record the initial infection cards in their observed order.",
           ...(g.cubes
             ? [
@@ -1284,23 +1334,22 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
           ))}
         </div>
       )}
-      {g.cubes?.needsReview ? (
-        <p className="notice">
-          Reconcile the board in Cubes before continuing setup.
-        </p>
-      ) : !E.initialInfectionsReady(g) ? (
+      {!g.cubes?.needsReview && !E.initialInfectionsReady(g) ? (
         E.isDigitalInfection(g) ? (
-          <button
-            className="primary"
-            onClick={() =>
-              act("Draw initial infections", E.drawDigitalInitialInfections)
-            }
-            disabled={!E.infectionCount(g)}
-          >
-            {g.initialDrawn
-              ? "Draw remaining initial infections"
-              : "Draw initial infections"}
-          </button>
+          E.setupProgress(g).confirmed.includes("infection-deck") ? (
+            <button
+              className="secondary"
+              onClick={() =>
+                act("Draw initial infections", E.drawDigitalInitialInfections)
+              }
+            >
+              Generate initial infections
+            </button>
+          ) : (
+            <p className="muted">
+              Confirm the infection deck to generate initial infections.
+            </p>
+          )
         ) : (
           <CardPicker
             label="Infection cities"
@@ -1315,11 +1364,34 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
           />
         )
       ) : (
-        <p className="success">
-          All initial cards recorded. Confirm once you have applied the physical
-          infections.
-        </p>
+        !g.cubes?.needsReview && (
+          <p className="success">
+            All initial cards recorded. Confirm once you have applied the
+            physical infections.
+          </p>
+        )
       )}
+      {E.isDigitalInfection(g) &&
+        E.initialInfectionsReady(g) &&
+        g.config.initialInfections > 0 &&
+        E.setupProgress(g).confirmed.includes("infection-deck") &&
+        !E.setupProgress(g).confirmed.includes("initial-infections") && (
+          <button
+            className="secondary"
+            onClick={() => {
+              const message = g.cubes
+                ? "Replace initial infections and reset tracked cube counts, including manual cube edits? Remove the old physical placements and follow the new list."
+                : "Replace initial infections? Remove the old physical placements and follow the new list.";
+              if (confirm(message))
+                act(
+                  "Regenerate initial infections",
+                  E.regenerateDigitalInitialInfections,
+                );
+            }}
+          >
+            Regenerate initial infections
+          </button>
+        )}
     </>
   );
 }
@@ -1960,7 +2032,7 @@ function SetupStepCard({
                   "The digital infection deck contains " +
                     g.config.cities.length +
                     " city cards and is already shuffled.",
-                  "Keep the physical infection cards in the box. Continue to draw the initial infections.",
+                  "Keep the physical infection cards in the box. Confirm to generate the initial infections.",
                 ]
               : [
                   "Separate the " +
@@ -3860,7 +3932,10 @@ export function App({
         localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(configuration));
       else {
         const prior = validateConfiguration(JSON.parse(raw));
-        if (prior.setupRandomization === undefined)
+        if (
+          prior.setupRandomization === undefined ||
+          prior.connections === undefined
+        )
           localStorage.setItem(
             CONFIGURATION_KEY,
             JSON.stringify(configuration),
@@ -3892,9 +3967,44 @@ export function App({
     !blocked && !alertBlocked
       ? A.pendingAlerts(alertStore, campaignAlerts, save?.game)
       : [];
+  const suppressAutomaticSetup = useRef(false);
+  useEffect(() => {
+    if (
+      !save ||
+      blocked ||
+      alertBlocked ||
+      pendingAlerts.length ||
+      suppressAutomaticSetup.current
+    )
+      return;
+    const next = E.pendingDigitalSetup(save.game);
+    if (!next) return;
+    try {
+      if (next === "initial-infections")
+        setSave(
+          E.commit(
+            save,
+            "Automatically generate initial infections",
+            E.drawDigitalInitialInfections,
+          ),
+        );
+      else
+        setSave(
+          E.commit(
+            save,
+            "Automatically generate starting hands",
+            E.dealDigitalStartingHands,
+          ),
+        );
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [save, blocked, alertBlocked, pendingAlerts.length]);
   const act: Action = (label, fn) => {
     if (!save || alertBlocked || pendingAlerts.length) return;
     try {
+      suppressAutomaticSetup.current = false;
       setSave(E.commit(save, label, fn));
       setError("");
     } catch (e) {
@@ -3904,11 +4014,27 @@ export function App({
   const undo = (index?: number) => {
     if (!save || !save.history.length || alertBlocked || pendingAlerts.length)
       return;
-    setSave(E.rewind(save, index ?? save.history.length - 1));
+    let target = index ?? save.history.length - 1;
+    // Undo an automatic result together with the immediately preceding deck
+    // acknowledgement, so the same saved draw is reused when reconfirmed.
+    if (index === undefined && target > 0) {
+      const label = save.history[target].label;
+      const previous = save.history[target - 1].label;
+      if (
+        (label === "Automatically generate initial infections" &&
+          previous === "Setup confirmed: Prepare the infection deck") ||
+        (label === "Automatically generate starting hands" &&
+          previous === "Setup confirmed: Prepare the player deck")
+      )
+        target--;
+    }
+    suppressAutomaticSetup.current = true;
+    setSave(E.rewind(save, target));
     setError("");
   };
   const start = (c: E.Config) => {
     if (alertBlocked || pendingAlerts.length) return;
+    suppressAutomaticSetup.current = false;
     setSave(E.fresh(c));
     setRecentPlayers(c.players);
     setBlocked(false);

@@ -936,23 +936,29 @@ describe("tracker UI integration", () => {
     ).toBe("true");
     click("Confirm game details");
     click("Infection setup");
-    click("Confirm infection deck ready");
     const order = stored().game.digitalInfection!.order;
+    click("Confirm infection deck ready");
     expect(
       screen.queryByRole("searchbox", { name: "Search Infection cities" }),
     ).toBeNull();
-    click("Draw initial infections");
     expect(stored().game.infectionDiscard).toEqual(order.slice(0, 9));
     expect(stored().game.digitalInfection!.order).toEqual(order.slice(9));
     expect(screen.getAllByText("3 cubes")).toHaveLength(3);
     expect(screen.getAllByText("2 cubes")).toHaveLength(3);
     expect(screen.getAllByText("1 cube")).toHaveLength(3);
+    const generated = stored();
+    click("Regenerate initial infections");
+    expect(stored().game.initialDrawn).toBe(9);
+    E.check(stored().game);
+    click("↶ Undo");
+    expect(stored()).toEqual(generated);
     view.unmount();
     render(<App />);
+    expect(stored()).toEqual(generated);
     click("Infection setup");
     click("↶ Undo");
     expect(stored().game.infectionDiscard).toEqual([]);
-    click("Draw initial infections");
+    click("Confirm infection deck ready");
     expect(stored().game.infectionDiscard).toEqual(order.slice(0, 9));
     click("Confirm initial infections");
     click("Reset");
@@ -1109,25 +1115,28 @@ describe("tracker UI integration", () => {
       "Randomize characters",
       "Confirm players ready",
       "Confirm infection deck ready",
-      "Draw initial infections",
       "Confirm initial infections",
-      "Confirm player deck ready",
     ])
       click(name);
     const before = stored();
+    click("Confirm player deck ready");
     expect(
       screen.queryByRole("searchbox", { name: "Search Starting cards" }),
     ).toBeNull();
-    click("Deal starting hands");
     const dealt = stored();
     const order = before.game.digitalPlayer!.order;
     expect(dealt.game.hands).toEqual([
       [order[0], order[2]],
       [order[1], order[3]],
     ]);
+    click("Regenerate starting hands");
+    E.check(stored().game);
+    expect(stored().game.hands.flat()).toHaveLength(4);
+    click("↶ Undo");
+    expect(stored()).toEqual(dealt);
     click("↶ Undo");
     expect(stored()).toEqual(before);
-    click("Deal starting hands");
+    click("Confirm player deck ready");
     expect(stored()).toEqual(dealt);
     for (const name of [
       "Confirm starting hands",

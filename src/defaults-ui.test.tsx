@@ -17,6 +17,7 @@ import {
   newGameConfig,
   restoreConfiguration,
 } from "./configuration";
+import { neighbors } from "./connections";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -178,5 +179,47 @@ describe("saved automatic setup preferences", () => {
     expect(preferences().infectionMode).toBe("physical");
     expect(preferences().setupRandomization?.order).toBe(false);
     expect(preferences().cubeSettings!.supply.Red).toBe(31);
+  });
+  it("prefills editable connections and inherits saved changes only for new games", () => {
+    render(<App />);
+    const original = preferences();
+    expect(original.connections).toHaveLength(93);
+    fireEvent.click(button("Confirm game details"));
+    const game = stored();
+    fireEvent.click(button("Configuration"));
+    fireEvent.click(screen.getByText("Review or edit connections"));
+    const cityGroup = within(
+      screen.getByRole("group", { name: "Select connection city" }),
+    );
+    fireEvent.change(screen.getByLabelText("Find city"), {
+      target: { value: "Beijing" },
+    });
+    fireEvent.click(cityGroup.getByRole("button", { name: /Beijing/ }));
+    const nearby = within(
+      screen.getByRole("group", { name: "Connections for Beijing" }),
+    );
+    const seoul = nearby.getByRole("button", { name: "Seoul" });
+    expect(seoul.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(seoul);
+    fireEvent.change(screen.getByLabelText("Find city"), {
+      target: { value: "Seoul" },
+    });
+    fireEvent.click(cityGroup.getByRole("button", { name: /Seoul/ }));
+    expect(
+      within(screen.getByRole("group", { name: "Connections for Seoul" }))
+        .getByRole("button", { name: "Beijing" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    fireEvent.click(button("Save configuration"));
+    const edited = preferences();
+    expect(edited.connections).toHaveLength(92);
+    const id = (name: string) => edited.cities.find((c) => c.name === name)!.id;
+    expect(neighbors(edited.connections, id("Beijing"))).not.toContain(
+      id("Seoul"),
+    );
+    expect(stored()).toEqual(game);
+    fireEvent.click(button("Reset"));
+    fireEvent.click(button("Confirm game details"));
+    expect(stored().game.config.connections).toEqual(edited.connections);
   });
 });

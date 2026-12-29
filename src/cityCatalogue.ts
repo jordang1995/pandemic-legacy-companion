@@ -4,7 +4,7 @@
 // Catalogue data licensed CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
 // Modifications: joined line-broken labels, normalized whitespace, alphabetized,
 // mapped gray shading to Black, and selected Montreal from Toronto / Montreal.
-// Only names and group identifiers are used; artwork and edges are not included.
+// Names and group identifiers are used here; connection reference is separate.
 import type { Color } from "./engine";
 
 export const CATALOGUE_SOURCE =
