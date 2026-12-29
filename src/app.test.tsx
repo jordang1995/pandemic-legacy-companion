@@ -30,6 +30,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("tracker UI integration", () => {
+  it("prefills 48 unique editable cities, twelve per color, and supports accent-insensitive search", () => {
+    render(<App />);
+    const names = E.COLORS.flatMap((color) => {
+      const input = screen.getByRole("textbox", {
+        name: color + " cities",
+      }) as HTMLTextAreaElement;
+      const cities = input.value.split("\n");
+      expect(cities).toHaveLength(12);
+      return cities;
+    });
+    expect(new Set(names).size).toBe(48);
+    expect(names).toContain("Montreal");
+    fireEvent.change(screen.getByLabelText("Starting cards per player"), {
+      target: { value: 0 },
+    });
+    fireEvent.change(screen.getByLabelText("Initial infection cards"), {
+      target: { value: 1 },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Record starting cards" }),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search Infection cities" }),
+      { target: { value: "Sao Paulo" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Yellow São Paulo" }));
+    expect(stored().game.infectionDiscard).toHaveLength(1);
+    expect(stored().game.config.cities).toHaveLength(48);
+  });
   it("configures catalogue, records initial observations, tracks draws, restores & undoes", () => {
     const view = render(<App />);
     expect(

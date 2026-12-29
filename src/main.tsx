@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import * as E from "./engine";
+import { CATALOGUE_SOURCE, DEFAULT_CITIES } from "./cityCatalogue";
 import "./style.css";
 
 type Action = (label: string, fn: (g: E.Game) => void) => void;
@@ -11,6 +12,11 @@ const split = (s: string) =>
     .split(/[,\n]/)
     .map((s) => s.trim())
     .filter(Boolean);
+const searchable = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
 const cardColor = (c: E.Card) => c.color?.toLowerCase() ?? "event";
 function Dot({ card }: { card: E.Card }) {
   return (
@@ -36,7 +42,7 @@ function CardPicker({
   const filtered = cards
     .filter(
       (c) =>
-        c.name.toLowerCase().includes(search.toLowerCase()) &&
+        searchable(c.name).includes(searchable(search)) &&
         (color === "All" || (color === "Event" ? !c.color : c.color === color)),
     )
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -87,7 +93,7 @@ const defaults = (config?: E.Config) => ({
       config?.cities
         .filter((x) => x.color === c)
         .map((x) => x.name)
-        .join("\n") ?? "",
+        .join("\n") ?? DEFAULT_CITIES[c].join("\n"),
   ),
   events: config?.events.map((x) => x.name).join("\n") ?? "",
   funding: config?.events.length ?? 0,
@@ -142,8 +148,8 @@ function SetupForm({
         <span className="eyebrow">NEW GAME</span>
         <h1>Set up your decks</h1>
         <p>
-          Enter the cards from your physical decks. Nothing is drawn digitally,
-          and no hidden deck order is assumed.
+          Confirm the prefilled city names match your physical decks, then enter
+          selected events. Nothing is drawn digitally.
         </p>
       </section>
       <form onSubmit={submit} className="setup-layout">
@@ -155,8 +161,12 @@ function SetupForm({
             </span>
           </div>
           <p className="muted">
-            One name per line, or comma-separated. The catalogue will be reused
-            on reset.
+            Prefilled from an{" "}
+            <a href={CATALOGUE_SOURCE} target="_blank" rel="noreferrer">
+              openly licensed graph
+            </a>
+            . Edit names if your edition differs. The catalogue is reused on
+            reset.
           </p>
           <div className="catalogue">
             {E.COLORS.map((c, i) => (
@@ -452,7 +462,7 @@ function ProbabilityTable({
   const filtered = cards
     .filter(
       ({ c, phase, next }) =>
-        c.name.toLowerCase().includes(query.toLowerCase()) &&
+        searchable(c.name).includes(searchable(query)) &&
         (color === "All" ||
           (color === "Event" ? !c.color : c.color === color)) &&
         (!available || phase > 0 || next > 0),

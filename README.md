@@ -25,7 +25,7 @@ The last command serves the production build on a different origin by default, s
 
 ## First game
 
-1. Enter the 48 city names into their respective color fields from your physical cards (one name per line, or comma-separated). This catalogue supplies both decks; no game-specific list or event-card text is embedded.
+1. Confirm the 48 prefilled city names and colors against your physical cards. Edit the names as needed (one per line, or comma-separated). The catalogue supplies both decks; no event-card text is embedded.
 2. Select player count, names, funding, and names of the selected event cards. Confirm the default hand size, initial infection count, and rate track against your physical instructions. Defaults are editable. The app always uses the five-pile setup described below.
 3. Record each actual starting hand and initial infection card. Select **Start tracking** only when they are complete.
 4. Use **Player deck** to record observed draws, transfers, spends, discards, and event recovery/removal. Select the physical recipient before recording a card. Each observed epidemic is recorded individually, even when two occur in a draw.
@@ -80,8 +80,12 @@ A single game and its undo snapshots are saved in localStorage. Only use one tab
 
 ## Known limitations
 
-- There is no bundled physical card catalogue, named event mapping, rules enforcement, board tracker, campaign content, digital draw, or strategic advice.
+- There is no named event mapping, rules enforcement, board tracker, campaign content, digital draw, or strategic advice. The editable city catalogue comes from a third-party graph, not a verified inventory of your edition.
 - One local game, one recording tab. No sharing, sync, accounts, network access, backup export or multiple save slots.
 - Corrections are replay-based; a non-latest correction rewinds history rather than silently editing later observations.
 - The app models the five-pile structure, not other player deck layouts, optional or future rules. The configurable setup values must match the actual physical instructions.
 - There has not yet been a real tabletop playtest; feedback on recording speed and mobile layout is the next milestone. Automated DOM tests do not substitute for checking the layout on a physical phone.
+
+## City catalogue attribution
+
+The geographical labels and color groups in `src/cityCatalogue.ts` are adapted from [Pandemic game graph.svg](https://commons.wikimedia.org/wiki/File:Pandemic_game_graph.svg) by Cmglee, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The adapted catalogue data is provided under the same license. Changes: normalized line wrapping and whitespace, sorted names alphabetically, mapped gray nodes to Black, and chose Montreal from the graph's Toronto / Montreal label. No graph artwork, geometry, neighbor counts, connections, or proprietary card images are included. Verify terminology against your physical edition.
