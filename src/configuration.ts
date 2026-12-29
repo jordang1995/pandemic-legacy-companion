@@ -13,6 +13,7 @@ export type Configuration = {
   initialInfections: number;
   rates: number[];
   handLimit: number;
+  infectionMode?: E.Config["infectionMode"];
 };
 const unique = (names: readonly string[]) =>
   names.filter(
@@ -49,6 +50,7 @@ export function configurationFromGame(game?: E.Config): Configuration {
     initialInfections: 9,
     rates: game?.rates ?? [2, 2, 2, 3, 3, 4],
     handLimit: E.DEFAULT_HAND_LIMIT,
+    infectionMode: "physical",
   };
 }
 

@@ -624,3 +624,117 @@ describe("guided observation flow", () => {
     expect(E.restore(JSON.stringify(old)).game.guide).toBeUndefined();
   });
 });
+
+describe("optional digital infection deck", () => {
+  const digitalConfig = (initial = 0): E.Config => ({
+    ...fixture(2, 4, initial),
+    handSize: 0,
+    infectionMode: "digital",
+  });
+  it("shuffles once, hides the order from probabilities, and restores the same upcoming draw after undo and reload", () => {
+    const start = E.fresh(digitalConfig(9));
+    const order = start.game.digitalInfection!.order;
+    expect(order).toHaveLength(48);
+    expect(new Set(order).size).toBe(48);
+    expect(start.game.layers[0].cards).toEqual(
+      start.game.config.cities.map((c) => c.id),
+    );
+    for (const id of order)
+      expect(E.infectionProbability(start.game, id, 1)).toBeCloseTo(1 / 48);
+    const invalid = structuredClone(start.game);
+    expect(() => E.drawInfection(invalid, order[1])).toThrow(/actual digital/);
+    expect(invalid).toEqual(start.game);
+    const drawn = E.commit(start, "first", E.drawDigitalInfection);
+    expect(drawn.game.infectionDiscard).toEqual([order[0]]);
+    expect(drawn.game.digitalInfection!.order).toEqual(order.slice(1));
+    expect(drawn.game.digitalInfection!.lastDraw).toEqual({
+      id: order[0],
+      kind: "initial",
+    });
+    const reloaded = E.restore(JSON.stringify(drawn));
+    expect(reloaded).toEqual(drawn);
+    const undo = E.rewind(reloaded, 0);
+    expect(E.commit(undo, "first", E.drawDigitalInfection)).toEqual(drawn);
+    const full = E.commit(drawn, "remaining setup", (g) => {
+      while (!E.initialInfectionsReady(g)) E.drawDigitalInfection(g);
+    });
+    expect(full.game.infectionDiscard).toEqual(order.slice(0, 9));
+    expect(full.game.digitalInfection!.order).toEqual(order.slice(9));
+    expect(E.infectionProbability(full.game, order[0], 1)).toBe(0);
+    expect(E.infectionProbability(full.game, order[9], 1)).toBeCloseTo(1 / 39);
+    const bad = structuredClone(full);
+    bad.game.digitalInfection!.order[0] = order[0];
+    expect(() => E.restore(JSON.stringify(bad))).toThrow(/digital infection/i);
+    expect(E.fresh(fixture()).game.digitalInfection).toBeUndefined();
+  });
+  it("resolves two consecutive epidemics after both draws and shuffles only the actual discard, replaying the same shuffle on undo", () => {
+    const g = E.init(digitalConfig(3));
+    for (let i = 0; i < 3; i++) E.drawDigitalInfection(g);
+    E.finishSetup(g);
+    while (g.piles[0].remaining > 1) regular(g);
+    E.alignGuide(g, 0, "draw", 0, 0, 7);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    expect(() => E.drawDigitalEpidemicBottom(g)).toThrow(/both player cards/);
+    E.drawPlayer(g, 0, E.EPIDEMIC);
+    expect(g.pending).toBe(2);
+    const order = [...g.digitalInfection!.order];
+    const bottom = E.drawDigitalEpidemicBottom(g);
+    expect(bottom).toBe(order.at(-1));
+    expect(g.rateIndex).toBe(1);
+    expect(g.intensifying).toBe(true);
+    E.removeInfectionDiscard(g, bottom);
+    const discard = [...g.infectionDiscard];
+    const before: E.Save = { version: 1, game: g, history: [] };
+    const after = E.commit(before, "shuffle", E.intensify);
+    expect(
+      after.game.digitalInfection!.order.slice(0, discard.length).sort(),
+    ).toEqual(discard.sort());
+    expect(after.game.digitalInfection!.order.slice(discard.length)).toEqual(
+      order.slice(0, -1),
+    );
+    expect(after.game.layers[0].known).toBe(false);
+    expect(after.game.pending).toBe(1);
+    expect(after.game.digitalInfection!.order).not.toContain(bottom);
+    expect(
+      E.commit(
+        E.rewind(E.restore(JSON.stringify(after)), 0),
+        "shuffle",
+        E.intensify,
+      ),
+    ).toEqual(after);
+    const next = E.commit(after, "second epidemic", (next) => {
+      expect(E.drawDigitalEpidemicBottom(next)).toBe(order.at(-2));
+      E.intensify(next);
+    });
+    expect(next.game.pending).toBe(0);
+    expect(next.game.rateIndex).toBe(2);
+    expect(next.game.guide?.phase).toBe("hand");
+    E.check(next.game);
+  });
+  it("reveals only actually drawn top cards, permits reordering, and skips without consuming cards", () => {
+    const g = E.init(digitalConfig());
+    E.finishSetup(g);
+    const order = [...g.digitalInfection!.order];
+    const revealed = E.revealDigitalTop(g, 6);
+    expect(revealed).toEqual(order.slice(0, 6));
+    expect(g.layers[0]).toEqual({ cards: revealed, known: true });
+    expect(E.infectionProbability(g, revealed[0], 1)).toBe(1);
+    expect(() =>
+      E.revealTop(structuredClone(g), [revealed[1]], [revealed[1]]),
+    ).toThrow();
+    const reversed = [...revealed].reverse();
+    E.revealTop(g, revealed, reversed);
+    expect(g.digitalInfection!.order).toEqual([...reversed, ...order.slice(6)]);
+    expect(E.infectionProbability(g, reversed[0], 1)).toBe(1);
+    E.alignGuide(g, 0, "infection", 2, 0, 7);
+    E.setSkip(g);
+    const before = [...g.digitalInfection!.order];
+    expect(() => E.drawDigitalInfection(g)).toThrow(/skipped phase/);
+    E.acknowledgeSkip(g);
+    expect(g.digitalInfection!.order).toEqual(before);
+    E.nextGuidedPlayer(g);
+    E.alignGuide(g, 1, "infection", 2, 0, 7);
+    expect(E.drawDigitalInfection(g)).toBe(reversed[0]);
+    E.check(g);
+  });
+});

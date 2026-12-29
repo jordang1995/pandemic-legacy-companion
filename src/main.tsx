@@ -117,6 +117,7 @@ const defaults = (config?: E.Config) => ({
   names: config?.players ?? ["Player 1", "Player 2"],
   hand: config?.handSize ?? 4,
   initial: config?.initialInfections ?? 9,
+  infectionMode: config?.infectionMode ?? "physical",
 });
 function ExtraEventNames({
   value,
@@ -226,6 +227,7 @@ function GameDetailsForm({
         players: form.names,
         handSize: form.hand,
         initialInfections: form.initial,
+        infectionMode: form.infectionMode,
         eventCatalogue: eventOptions,
       };
       E.init(config);
@@ -303,6 +305,38 @@ function GameDetailsForm({
                 }
               />
             </label>
+          </section>
+          <section className="panel">
+            <h2>Infection deck</h2>
+            <div
+              className="segmented"
+              role="group"
+              aria-label="Infection deck mode"
+            >
+              <button
+                type="button"
+                aria-pressed={form.infectionMode === "physical"}
+                onClick={() =>
+                  setForm((f) => ({ ...f, infectionMode: "physical" }))
+                }
+              >
+                Physical deck
+              </button>
+              <button
+                type="button"
+                aria-pressed={form.infectionMode === "digital"}
+                onClick={() =>
+                  setForm((f) => ({ ...f, infectionMode: "digital" }))
+                }
+              >
+                Digital deck
+              </button>
+            </div>
+            <p className="muted">
+              {form.infectionMode === "digital"
+                ? "The app shuffles and draws infection cards. Use your physical board and player cards as usual; leave the physical infection deck in the box."
+                : "Use your physical infection deck and record each card you draw."}
+            </p>
           </section>
         </div>
         <section className="panel">
@@ -443,6 +477,7 @@ function ConfigurationForm({
     rates: configuration.rates,
     initial: configuration.initialInfections,
     handLimit: configuration.handLimit,
+    infectionMode: configuration.infectionMode ?? "physical",
     characters: configuration.characters,
     characterCatalogue: configuration.characterCatalogue,
   }));
@@ -464,6 +499,7 @@ function ConfigurationForm({
     rates: form.rates,
     initialInfections: form.initial,
     handLimit: form.handLimit,
+    infectionMode: form.infectionMode,
   };
   // Comparison uses city names/colors (rather than regenerated card IDs).
   const comparable = (c: Configuration) =>
@@ -479,6 +515,7 @@ function ConfigurationForm({
       rates: c.rates,
       initialInfections: c.initialInfections,
       handLimit: c.handLimit,
+      infectionMode: c.infectionMode ?? "physical",
     });
   const dirty = comparable(config) !== comparable(configuration);
   const submit = (e: React.FormEvent) => {
@@ -636,6 +673,32 @@ function ConfigurationForm({
         </div>
         <section className="panel">
           <h2>Game defaults</h2>
+          <h3>Default infection deck</h3>
+          <div
+            className="segmented"
+            role="group"
+            aria-label="Default infection deck mode"
+          >
+            <button
+              type="button"
+              aria-pressed={form.infectionMode === "physical"}
+              onClick={() =>
+                setForm((f) => ({ ...f, infectionMode: "physical" }))
+              }
+            >
+              Physical deck
+            </button>
+            <button
+              type="button"
+              aria-pressed={form.infectionMode === "digital"}
+              onClick={() =>
+                setForm((f) => ({ ...f, infectionMode: "digital" }))
+              }
+            >
+              Digital deck
+            </button>
+          </div>
+          <p className="muted">You can override this for any new game.</p>
           <label>
             Default initial infection cards
             <input
@@ -865,13 +928,50 @@ function StartingHands({ g, act }: { g: E.Game; act: Action }) {
     </>
   );
 }
+function drawDigitalCard(g: E.Game, act: Action, bottom = false) {
+  const order = g.digitalInfection?.order;
+  const id = bottom ? order?.at(-1) : order?.[0];
+  if (!id) return;
+  const name = g.config.cities.find((city) => city.id === id)?.name ?? id;
+  const label = bottom
+    ? "Epidemic bottom"
+    : g.ready
+      ? "Infection draw"
+      : "Initial infection";
+  act(
+    label + ": " + name,
+    bottom ? E.drawDigitalEpidemicBottom : E.drawDigitalInfection,
+  );
+}
+function DigitalDrawResult({ g }: { g: E.Game }) {
+  const draw = g.digitalInfection?.lastDraw;
+  const city = g.config.cities.find((c) => c.id === draw?.id);
+  if (!draw || !city) return null;
+  return (
+    <div className="digital-draw-result" role="status" aria-live="polite">
+      <span className="muted">
+        {draw.kind === "epidemic"
+          ? "Last epidemic bottom card"
+          : draw.kind === "initial"
+            ? "Last initial infection"
+            : "Last infection draw"}
+      </span>
+      <strong>
+        <Dot card={city} />
+        {city.name}
+      </strong>
+    </div>
+  );
+}
 function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
   const byId = (id: string) => g.config.cities.find((c) => c.id === id)!;
   return (
     <>
       <PhysicalReminders
         items={[
-          "Draw and record the initial infection cards in their observed order.",
+          E.isDigitalInfection(g)
+            ? "Use the digital deck to draw your initial infections."
+            : "Draw and record the initial infection cards in their observed order.",
           ...(g.config.initialInfections === 9
             ? [
                 "For the standard nine-card start, the first, second and third groups of three receive 3, 2 and 1 cubes per city respectively. Follow your current physical instructions if they differ.",
@@ -879,7 +979,9 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
             : [
                 "Apply the initial infections according to your current physical instructions.",
               ]),
-          "Make sure the physical infection discard and board match the recorded cards.",
+          E.isDigitalInfection(g)
+            ? "Apply the revealed infections to your physical board. No physical infection discard is needed."
+            : "Make sure the physical infection discard and board match the recorded cards.",
         ]}
       />
       <div className="section-head">
@@ -888,26 +990,71 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
           {g.initialDrawn} / {g.config.initialInfections}
         </span>
       </div>
-      <div className="chips">
-        {g.infectionDiscard.map((id) => (
-          <span key={id}>
-            <Dot card={byId(id)} />
-            {byId(id).name}
-          </span>
-        ))}
-      </div>
+      {E.isDigitalInfection(g) ? (
+        <>
+          <ol className="ordered initial-digital-infections">
+            {g.infectionDiscard.map((id, i) => (
+              <li key={id}>
+                <span>
+                  <Dot card={byId(id)} />
+                  {byId(id).name}
+                </span>
+                {g.config.initialInfections === 9 && (
+                  <strong>
+                    {3 - Math.floor(i / 3)} cube
+                    {Math.floor(i / 3) === 2 ? "" : "s"}
+                  </strong>
+                )}
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <div className="chips">
+          {g.infectionDiscard.map((id) => (
+            <span key={id}>
+              <Dot card={byId(id)} />
+              {byId(id).name}
+            </span>
+          ))}
+        </div>
+      )}
       {!E.initialInfectionsReady(g) ? (
-        <CardPicker
-          label="Infection cities"
-          cards={g.config.cities.filter((c) =>
-            E.edgeCards(g, "top").includes(c.id),
-          )}
-          onPick={(id) =>
-            act("Initial infection: " + byId(id).name, (g) =>
-              E.drawInfection(g, id),
-            )
-          }
-        />
+        E.isDigitalInfection(g) ? (
+          <div className="actions">
+            <button
+              className="primary"
+              onClick={() => drawDigitalCard(g, act)}
+              disabled={!E.infectionCount(g)}
+            >
+              Draw initial infection
+            </button>
+            <button
+              className="secondary"
+              onClick={() =>
+                act("Draw remaining initial infections", (next) => {
+                  while (!E.initialInfectionsReady(next))
+                    E.drawDigitalInfection(next);
+                })
+              }
+              disabled={g.config.initialInfections - g.initialDrawn <= 1}
+            >
+              Draw all remaining
+            </button>
+          </div>
+        ) : (
+          <CardPicker
+            label="Infection cities"
+            cards={g.config.cities.filter((c) =>
+              E.edgeCards(g, "top").includes(c.id),
+            )}
+            onPick={(id) =>
+              act("Initial infection: " + byId(id).name, (g) =>
+                E.drawInfection(g, id),
+              )
+            }
+          />
+        )
       ) : (
         <p className="success">
           All initial cards recorded. Confirm once you have applied the physical
@@ -1535,12 +1682,21 @@ function SetupStepCard({
         </>
       ) : step === "infection-deck" ? (
         <PhysicalReminders
-          items={[
-            "Separate the " +
-              g.config.cities.length +
-              " physical infection cards from the player cards.",
-            "Shuffle the infection deck and leave the discard area empty.",
-          ]}
+          items={
+            E.isDigitalInfection(g)
+              ? [
+                  "The digital infection deck contains " +
+                    g.config.cities.length +
+                    " city cards and is already shuffled.",
+                  "Keep the physical infection cards in the box. Continue to draw the initial infections.",
+                ]
+              : [
+                  "Separate the " +
+                    g.config.cities.length +
+                    " physical infection cards from the player cards.",
+                  "Shuffle the infection deck and leave the discard area empty.",
+                ]
+          }
         />
       ) : step === "initial-infections" ? (
         <InitialInfections g={g} act={act} />
@@ -1685,7 +1841,10 @@ function SetupReview({ g, onFinish }: { g: E.Game; onFinish: () => void }) {
           </strong>
         </div>
         <div>
-          <span>Initial infections</span>
+          <span>
+            Initial infections ·{" "}
+            {E.isDigitalInfection(g) ? "digital deck" : "physical deck"}
+          </span>
           <strong>
             {g.initialDrawn} / {g.config.initialInfections}
           </strong>
@@ -1917,6 +2076,13 @@ function InfectionDrawPanel({
   act: Action;
   guided?: boolean;
 }) {
+  const digital = E.isDigitalInfection(g);
+  const waitingForPlayerDraws =
+    digital &&
+    g.guide &&
+    !g.guide.paused &&
+    g.guide.phase === "draw" &&
+    g.guide.drawn < 2;
   const map = new Map(g.config.cities.map((c) => [c.id, c]));
   const cards = (ids: string[]) => ids.map((id) => map.get(id)!);
   const byName = (id: string) => map.get(id)?.name ?? id;
@@ -1927,7 +2093,13 @@ function InfectionDrawPanel({
   return (
     <section className="panel action-panel">
       <div className="section-head">
-        <h2>{g.pending ? "Resolve epidemic" : "Record infection draw"}</h2>
+        <h2>
+          {g.pending
+            ? "Resolve epidemic"
+            : digital
+              ? "Draw infection card"
+              : "Record infection draw"}
+        </h2>
         <span className="pill">
           {g.pending
             ? g.pending + " pending"
@@ -1938,9 +2110,18 @@ function InfectionDrawPanel({
                 : E.rate(g) + " / phase"}
         </span>
       </div>
+      {digital && <DigitalDrawResult g={g} />}
       {g.intensifying ? (
         <>
-          {guided ? (
+          {digital ? (
+            <PhysicalReminders
+              items={[
+                "Resolve the revealed epidemic infection and any outbreaks on the board.",
+                "Apply any permitted event effects before the shuffle.",
+                "The app will shuffle the digital discard onto the top of the deck.",
+              ]}
+            />
+          ) : guided ? (
             <PhysicalReminders
               items={[
                 lastCity
@@ -1963,52 +2144,84 @@ function InfectionDrawPanel({
             className="primary"
             onClick={() => act("Intensify infection discard", E.intensify)}
           >
-            Record intensify
+            {digital ? "Shuffle discard onto deck" : "Record intensify"}
           </button>
         </>
       ) : g.pending > 0 ? (
         <>
-          {guided ? (
-            <PhysicalReminders
-              items={[
-                "Make sure the physical infection-rate marker has advanced one position for this epidemic.",
-                "Draw the bottom infection card and select it below.",
-                "Resolve its infection and any outbreaks, then shuffle the discard onto the top of the deck.",
-              ]}
-            />
+          {waitingForPlayerDraws ? (
+            <p className="notice">
+              Record both player cards before resolving any epidemic.
+            </p>
+          ) : digital ? (
+            <>
+              <PhysicalReminders
+                items={[
+                  "Advance the physical infection-rate marker for this epidemic.",
+                  "Draw the digital bottom card, resolve its infection and any outbreaks on the board.",
+                  "Apply any permitted event effects before shuffling the discard.",
+                ]}
+              />
+              <button
+                className="primary"
+                disabled={!E.infectionCount(g)}
+                onClick={() => drawDigitalCard(g, act, true)}
+              >
+                Draw epidemic bottom card
+              </button>
+              {!E.infectionCount(g) && (
+                <p className="notice">
+                  The infection deck is empty. Check your physical game
+                  instructions.
+                </p>
+              )}
+            </>
           ) : (
             <>
-              <p className="muted">
-                Select the observed bottom card. The default records the
-                increased rate and the completed shuffle of the discard onto the
-                top.
-              </p>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={pause}
-                  onChange={(e) => setPause(e.target.checked)}
-                />{" "}
-                Pause before intensify for an observed event effect
-              </label>
+              {guided ? (
+                <PhysicalReminders
+                  items={[
+                    "Make sure the physical infection-rate marker has advanced one position for this epidemic.",
+                    "Draw the bottom infection card and select it below.",
+                    "Resolve its infection and any outbreaks, then shuffle the discard onto the top of the deck.",
+                  ]}
+                />
+              ) : (
+                <>
+                  <p className="muted">
+                    Select the observed bottom card. The default records the
+                    increased rate and the completed shuffle of the discard onto
+                    the top.
+                  </p>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={pause}
+                      onChange={(e) => setPause(e.target.checked)}
+                    />{" "}
+                    Pause before intensify for an observed event effect
+                  </label>
+                </>
+              )}
+              <CardPicker
+                key="bottom"
+                label="Bottom card"
+                cards={cards(E.edgeCards(g, "bottom"))}
+                onPick={(id) => {
+                  act(
+                    (guided || pause
+                      ? "Epidemic bottom: "
+                      : "Resolve epidemic: ") + byName(id),
+                    (g) =>
+                      guided || pause
+                        ? E.recordEpidemicBottom(g, id)
+                        : E.resolveEpidemic(g, id),
+                  );
+                  setPause(false);
+                }}
+              />
             </>
           )}
-          <CardPicker
-            key="bottom"
-            label="Bottom card"
-            cards={cards(E.edgeCards(g, "bottom"))}
-            onPick={(id) => {
-              act(
-                (guided || pause ? "Epidemic bottom: " : "Resolve epidemic: ") +
-                  byName(id),
-                (g) =>
-                  guided || pause
-                    ? E.recordEpidemicBottom(g, id)
-                    : E.resolveEpidemic(g, id),
-              );
-              setPause(false);
-            }}
-          />
         </>
       ) : E.skipDueNow(g) ? (
         <>
@@ -2030,7 +2243,7 @@ function InfectionDrawPanel({
               current phase.
             </p>
           )}
-          {guided && (
+          {(guided || digital) && (
             <PhysicalReminders
               items={[
                 ...(lastCity
@@ -2040,27 +2253,48 @@ function InfectionDrawPanel({
                         " and any resulting outbreaks are resolved.",
                     ]
                   : []),
-                "Draw and record one infection card.",
+                digital
+                  ? "Draw a card from the digital infection deck."
+                  : "Draw and record one infection card.",
                 "Resolve the city's infection and any outbreaks before drawing the next card.",
               ]}
             />
           )}
-          <CardPicker
-            key="top"
-            label="Top card"
-            cards={cards(E.edgeCards(g, "top"))}
-            onPick={(id) =>
-              act("Infection draw: " + byName(id), (g) =>
-                E.drawInfection(g, id),
-              )
-            }
-          />
+          {digital ? (
+            <>
+              <button
+                className="primary"
+                onClick={() => drawDigitalCard(g, act)}
+                disabled={!E.infectionCount(g)}
+              >
+                Draw next infection
+              </button>
+              {!E.infectionCount(g) && (
+                <p className="notice">
+                  The infection deck is empty. Check your physical game
+                  instructions.
+                </p>
+              )}
+            </>
+          ) : (
+            <CardPicker
+              key="top"
+              label="Top card"
+              cards={cards(E.edgeCards(g, "top"))}
+              onPick={(id) =>
+                act("Infection draw: " + byName(id), (g) =>
+                  E.drawInfection(g, id),
+                )
+              }
+            />
+          )}
         </>
       )}
     </section>
   );
 }
 function InfectionEffects({ g, act }: { g: E.Game; act: Action }) {
+  const digital = E.isDigitalInfection(g);
   const map = new Map(g.config.cities.map((c) => [c.id, c]));
   const cards = (ids: string[]) => ids.map((id) => map.get(id)!);
   const byName = (id: string) => map.get(id)?.name ?? id;
@@ -2069,6 +2303,7 @@ function InfectionEffects({ g, act }: { g: E.Game; act: Action }) {
     [observed, setObserved] = useState<string[]>([]),
     [reordered, setReordered] = useState<string[]>([]),
     [editing, setEditing] = useState(false);
+  const [revealCount, setRevealCount] = useState(Math.min(6, deckIds.length));
   const resetReveal = () => {
     setObserved([]);
     setReordered([]);
@@ -2095,6 +2330,7 @@ function InfectionEffects({ g, act }: { g: E.Game; act: Action }) {
           className="secondary"
           onClick={() => {
             setEffect(effect === "reveal" ? "none" : "reveal");
+            if (digital) setRevealCount(Math.min(6, deckIds.length));
             resetReveal();
           }}
         >
@@ -2127,31 +2363,68 @@ function InfectionEffects({ g, act }: { g: E.Game; act: Action }) {
           <h3>
             {editing
               ? "New top-to-bottom order"
-              : "Record revealed top-to-bottom order"}
+              : digital
+                ? "Reveal top cards"
+                : "Record revealed top-to-bottom order"}
           </h3>
           {!editing ? (
-            <>
-              <ol className="ordered">
-                {observed.map((id) => (
-                  <li key={id}>{byName(id)}</li>
-                ))}
-              </ol>
-              <CardPicker
-                label="Revealed card"
-                cards={cards(deckIds.filter((id) => !observed.includes(id)))}
-                onPick={(id) => setObserved((prev) => [...prev, id])}
-              />
-              <button
-                className="primary"
-                disabled={!observed.length}
-                onClick={() => {
-                  setReordered([...observed]);
-                  setEditing(true);
-                }}
-              >
-                Continue to reorder
-              </button>
-            </>
+            digital ? (
+              <>
+                <label>
+                  Number of cards to reveal
+                  <input
+                    type="number"
+                    min={1}
+                    max={deckIds.length}
+                    value={revealCount}
+                    onChange={(e) => setRevealCount(Number(e.target.value))}
+                  />
+                </label>
+                <button
+                  className="primary"
+                  disabled={
+                    !Number.isInteger(revealCount) ||
+                    revealCount < 1 ||
+                    revealCount > deckIds.length
+                  }
+                  onClick={() => {
+                    const ids = g.digitalInfection!.order.slice(0, revealCount);
+                    act(
+                      "Reveal top " + revealCount + " infection cards",
+                      (next) => E.revealDigitalTop(next, revealCount),
+                    );
+                    setObserved(ids);
+                    setReordered(ids);
+                    setEditing(true);
+                  }}
+                >
+                  Reveal top cards
+                </button>
+              </>
+            ) : (
+              <>
+                <ol className="ordered">
+                  {observed.map((id) => (
+                    <li key={id}>{byName(id)}</li>
+                  ))}
+                </ol>
+                <CardPicker
+                  label="Revealed card"
+                  cards={cards(deckIds.filter((id) => !observed.includes(id)))}
+                  onPick={(id) => setObserved((prev) => [...prev, id])}
+                />
+                <button
+                  className="primary"
+                  disabled={!observed.length}
+                  onClick={() => {
+                    setReordered([...observed]);
+                    setEditing(true);
+                  }}
+                >
+                  Continue to reorder
+                </button>
+              </>
+            )
           ) : (
             <>
               <ol className="ordered">
@@ -2201,8 +2474,14 @@ function InfectionEffects({ g, act }: { g: E.Game; act: Action }) {
                   resetReveal();
                 }}
               >
-                Apply observed order
+                {digital ? "Apply new order" : "Apply observed order"}
               </button>
+              {digital && (
+                <p className="muted">
+                  The revealed order is already saved. Reorder only as permitted
+                  by your event.
+                </p>
+              )}
             </>
           )}
           <button className="secondary" onClick={resetReveal}>
@@ -2982,6 +3261,11 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
             ) : (
               <section className="panel action-panel">
                 <h2>Turn complete</h2>
+                {E.isDigitalInfection(g) &&
+                  g.digitalInfection?.lastDraw?.kind === "regular" &&
+                  g.digitalInfection?.lastDraw.id === t?.lastInfection && (
+                    <DigitalDrawResult g={g} />
+                  )}
                 <PhysicalReminders
                   items={[
                     t?.lastInfection
@@ -3182,7 +3466,12 @@ export function App() {
               ▱
             </span>
             <div>
-              Deck Companion<small>LOCAL · OBSERVATIONS ONLY</small>
+              Deck Companion
+              <small>
+                {g && E.isDigitalInfection(g)
+                  ? "LOCAL · DIGITAL INFECTION DECK"
+                  : "LOCAL · OBSERVATIONS ONLY"}
+              </small>
             </div>
           </div>
           <div className="header-actions">
@@ -3426,8 +3715,11 @@ export function App() {
         </main>
       )}
       <footer>
-        Unofficial, independent deck tracker · No hidden information · No
-        strategic recommendations
+        Unofficial, independent deck tracker ·{" "}
+        {g && E.isDigitalInfection(g)
+          ? "Shuffled order concealed"
+          : "No hidden information"}{" "}
+        · No strategic recommendations
       </footer>
     </>
   );

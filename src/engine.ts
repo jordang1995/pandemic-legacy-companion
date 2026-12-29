@@ -17,9 +17,17 @@ export type Config = {
   specialRules?: string;
   extraSetupTasks?: string[];
   handLimit?: number;
+  infectionMode?: "physical" | "digital";
 };
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
+// The actual digital deck is stored separately from the public probability layers.
+// Never use its concealed order to calculate or display probabilities.
+export type DigitalInfectionDeck = {
+  order: string[];
+  randomState: number;
+  lastDraw?: { id: string; kind: "initial" | "regular" | "epidemic" };
+};
 export type TurnPhase = "actions" | "draw" | "hand" | "infection" | "complete";
 export type TurnGuide = {
   number: number;
@@ -65,6 +73,7 @@ export type Game = {
   pending: number;
   intensifying: boolean;
   layers: Layer[];
+  digitalInfection?: DigitalInfectionDeck;
   infectionDiscard: string[];
   infectionRemoved: string[];
   initialDrawn: number;
@@ -172,6 +181,12 @@ export function init(config: Config): Game {
     c.extraSetupTasks === undefined || validNames(c.extraSetupTasks),
     "Extra setup tasks must be unique and nonempty.",
   );
+  assert(
+    c.infectionMode === undefined ||
+      c.infectionMode === "physical" ||
+      c.infectionMode === "digital",
+    "Invalid infection deck mode.",
+  );
   return {
     config: c,
     ready: false,
@@ -185,6 +200,13 @@ export function init(config: Config): Game {
     pending: 0,
     intensifying: false,
     layers: [{ cards: c.cities.map((x) => x.id), known: false }],
+    ...(c.infectionMode === "digital"
+      ? {
+          digitalInfection: createDigitalInfection(
+            c.cities.map((city) => city.id),
+          ),
+        }
+      : {}),
     infectionDiscard: [],
     infectionRemoved: [],
     initialDrawn: 0,
@@ -274,13 +296,34 @@ export function setSetupTurnOrder(g: Game, order: number[]) {
 }
 export function shuffled<T>(items: readonly T[], random = Math.random): T[] {
   const result = [...items];
-  // Fisher–Yates: every permutation is equally likely. Used for explicit
-  // setup choices only, never for guessing hidden deck order.
+  // Fisher–Yates: used for explicit randomized choices and the optional
+  // digital deck, never for guessing a physical deck's hidden order.
   for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
+}
+// A persisted PRNG state makes a digital shuffle replayable after undo;
+// continuing or reloading the game never silently reshuffles the deck.
+function digitalRandom(deck: DigitalInfectionDeck): number {
+  let x = deck.randomState;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  deck.randomState = x >>> 0;
+  return deck.randomState / 0x100000000;
+}
+function createDigitalInfection(ids: string[]): DigitalInfectionDeck {
+  const deck: DigitalInfectionDeck = {
+    order: [],
+    randomState: Math.floor(Math.random() * 0xffffffff) + 1,
+  };
+  deck.order = shuffled(ids, () => digitalRandom(deck));
+  return deck;
+}
+export function isDigitalInfection(g: Game): boolean {
+  return g.config.infectionMode === "digital";
 }
 export function randomPlayerOrder(g: Game, random = Math.random): number[] {
   return shuffled(configuredOrder(g), random);
@@ -700,6 +743,16 @@ function takeEdge(g: Game, edge: "top" | "bottom", id: string) {
     edgeCards(g, edge).includes(id),
     "Card is impossible at this deck position. Check the observation or undo.",
   );
+  if (isDigitalInfection(g)) {
+    const deck = g.digitalInfection;
+    assert(deck, "Digital infection deck is missing.");
+    assert(
+      id === (edge === "top" ? deck.order[0] : deck.order.at(-1)),
+      "Use the actual digital infection draw, not a manually selected card.",
+    );
+    if (edge === "top") deck.order.shift();
+    else deck.order.pop();
+  }
   const i = edge === "top" ? 0 : g.layers.length - 1;
   g.layers[i].cards = g.layers[i].cards.filter((x) => x !== id);
   g.layers = nonempty(g.layers);
@@ -717,6 +770,8 @@ export function drawInfection(g: Game, id: string) {
     );
   takeEdge(g, "top", id);
   g.infectionDiscard.push(id);
+  if (g.digitalInfection)
+    g.digitalInfection.lastDraw = { id, kind: g.ready ? "regular" : "initial" };
   if (!g.ready) g.initialDrawn++;
   else trackInfection(g, false, id);
 }
@@ -725,8 +780,17 @@ export function recordEpidemicBottom(g: Game, bottom: string) {
     g.ready && g.pending > 0 && !g.intensifying,
     "No epidemic bottom draw is pending.",
   );
+  if (isDigitalInfection(g)) {
+    const guide = g.guide;
+    assert(
+      !guide || guide.paused || guide.phase !== "draw" || guide.drawn === 2,
+      "Record both player cards before resolving any epidemic.",
+    );
+  }
   takeEdge(g, "bottom", bottom);
   g.infectionDiscard.push(bottom);
+  if (g.digitalInfection)
+    g.digitalInfection.lastDraw = { id: bottom, kind: "epidemic" };
   g.rateIndex++;
   g.intensifying = true;
   const t = g.guide;
@@ -735,8 +799,14 @@ export function recordEpidemicBottom(g: Game, bottom: string) {
 }
 export function intensify(g: Game) {
   assert(g.intensifying && g.pending > 0, "No intensify step is pending.");
-  if (g.infectionDiscard.length)
+  if (g.infectionDiscard.length) {
     g.layers.unshift({ cards: [...g.infectionDiscard], known: false });
+    const deck = g.digitalInfection;
+    if (deck)
+      deck.order.unshift(
+        ...shuffled(g.infectionDiscard, () => digitalRandom(deck)),
+      );
+  }
   g.infectionDiscard = [];
   g.pending--;
   g.intensifying = false;
@@ -766,6 +836,41 @@ export function revealTop(g: Game, observed: string[], reordered: string[]) {
   );
   for (const id of observed) takeEdge(g, "top", id);
   g.layers.unshift({ cards: [...reordered], known: true });
+  if (g.digitalInfection) g.digitalInfection.order.unshift(...reordered);
+}
+export function drawDigitalInfection(g: Game): string {
+  const id = g.digitalInfection?.order[0];
+  assert(
+    isDigitalInfection(g) && id,
+    "The digital infection deck is empty or disabled.",
+  );
+  drawInfection(g, id);
+  return id;
+}
+export function drawDigitalEpidemicBottom(g: Game): string {
+  const id = g.digitalInfection?.order.at(-1);
+  assert(
+    isDigitalInfection(g) && id,
+    "The digital infection deck is empty or disabled.",
+  );
+  recordEpidemicBottom(g, id);
+  return id;
+}
+// Revealing is itself an observation, so record the known order immediately,
+// even if the user navigates away or chooses not to reorder the revealed cards.
+export function revealDigitalTop(g: Game, count: number): string[] {
+  const deck = g.digitalInfection;
+  assert(
+    isDigitalInfection(g) &&
+      deck &&
+      Number.isInteger(count) &&
+      count > 0 &&
+      count <= deck.order.length,
+    "Choose a valid number of digital infection cards to reveal.",
+  );
+  const observed = deck.order.slice(0, count);
+  revealTop(g, observed, observed);
+  return observed;
 }
 export function setSkip(g: Game) {
   assert(g.ready && !g.skip, "A skip is already recorded.");
@@ -866,6 +971,41 @@ export function check(g: Game) {
       infections.every((x) => cities.includes(x)),
     "Infection card conservation failed.",
   );
+  if (isDigitalInfection(g)) {
+    const deck = g.digitalInfection;
+    assert(
+      deck &&
+        Array.isArray(deck.order) &&
+        Number.isInteger(deck.randomState) &&
+        deck.randomState > 0 &&
+        deck.randomState <= 0xffffffff &&
+        deck.order.length === infectionCount(g) &&
+        new Set(deck.order).size === deck.order.length,
+      "Invalid saved digital infection deck.",
+    );
+    let position = 0;
+    for (const layer of g.layers) {
+      const segment = deck.order.slice(position, position + layer.cards.length);
+      assert(
+        segment.every((id, i) =>
+          layer.known ? id === layer.cards[i] : layer.cards.includes(id),
+        ),
+        "Digital infection deck does not match the observed layers.",
+      );
+      position += layer.cards.length;
+    }
+    assert(
+      !deck.lastDraw ||
+        (cities.includes(deck.lastDraw.id) &&
+          ["initial", "regular", "epidemic"].includes(deck.lastDraw.kind)),
+      "Invalid last digital infection draw.",
+    );
+  } else {
+    assert(
+      g.digitalInfection === undefined,
+      "Physical deck mode must not store a hidden card order.",
+    );
+  }
   assert(
     g.hands.length === g.config.players.length &&
       g.layers.every((l) => l.cards.length > 0 && typeof l.known === "boolean"),

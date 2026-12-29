@@ -1130,3 +1130,24 @@ footer {
 .rate-options label {
   margin: 4px 0;
 }
+
+.digital-draw-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #e5f3ed;
+  border: 1px solid #c2dcd2;
+}
+.digital-draw-result strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.35rem;
+}
+.initial-digital-infections li > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

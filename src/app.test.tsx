@@ -887,6 +887,138 @@ describe("tracker UI integration", () => {
       screen.getByRole("searchbox", { name: "Search Top card" }),
     ).toBeTruthy();
   });
+  it("offers a persistent digital deck default and draws initial infections without a card picker", () => {
+    const view = render(<App />);
+    const click = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+    const mode = () =>
+      within(screen.getByRole("group", { name: "Infection deck mode" }));
+    expect(
+      mode()
+        .getByRole("button", { name: "Physical deck" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    click("Configuration");
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: "Default infection deck mode" }),
+      ).getByRole("button", { name: "Digital deck" }),
+    );
+    click("Save configuration");
+    click("Game details");
+    expect(
+      mode()
+        .getByRole("button", { name: "Digital deck" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    click("Confirm game details");
+    click("Infection setup");
+    click("Confirm infection deck ready");
+    const order = stored().game.digitalInfection!.order;
+    expect(
+      screen.queryByRole("searchbox", { name: "Search Infection cities" }),
+    ).toBeNull();
+    click("Draw initial infection");
+    expect(stored().game.infectionDiscard).toEqual(order.slice(0, 1));
+    click("Draw all remaining");
+    expect(stored().game.infectionDiscard).toEqual(order.slice(0, 9));
+    expect(stored().game.digitalInfection!.order).toEqual(order.slice(9));
+    expect(screen.getAllByText("3 cubes")).toHaveLength(3);
+    expect(screen.getAllByText("2 cubes")).toHaveLength(3);
+    expect(screen.getAllByText("1 cube")).toHaveLength(3);
+    view.unmount();
+    render(<App />);
+    click("Infection setup");
+    click("↶ Undo");
+    expect(stored().game.infectionDiscard).toEqual(order.slice(0, 1));
+    click("Draw all remaining");
+    expect(stored().game.infectionDiscard).toEqual(order.slice(0, 9));
+    click("Confirm initial infections");
+    click("Reset");
+    expect(
+      mode()
+        .getByRole("button", { name: "Digital deck" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(mode().getByRole("button", { name: "Physical deck" }));
+    click("Confirm game details");
+    expect(stored().game.digitalInfection).toBeUndefined();
+  });
+  it("uses automatic bottom and regular draws in the guide and manual tab, with event effects and saved order", () => {
+    const game = E.init({ ...cfg(), infectionMode: "digital" });
+    E.drawDigitalInfection(game);
+    E.finishSetup(game);
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    const view = render(<App />);
+    const click = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+    click("Finish actions & draw");
+    click("Record observed epidemic");
+    click("Infection deck");
+    expect(
+      screen.queryByRole("button", { name: "Draw epidemic bottom card" }),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        "Record both player cards before resolving any epidemic.",
+      ),
+    ).toBeTruthy();
+    click("Guided turn");
+    click("Blue City 01");
+    const bottom = stored().game.digitalInfection!.order.at(-1)!;
+    click("Draw epidemic bottom card");
+    expect(stored().game.digitalInfection!.lastDraw).toEqual({
+      id: bottom,
+      kind: "epidemic",
+    });
+    expect(stored().game.intensifying).toBe(true);
+    expect(
+      screen.queryByRole("searchbox", { name: "Search Bottom card" }),
+    ).toBeNull();
+    click("Remove from discard");
+    const city = game.config.cities.find((c) => c.id === bottom)!;
+    const results = screen.getAllByRole("button", {
+      name: city.color + " " + city.name,
+    });
+    // If the drawn city is also held as a player card, target the discard picker.
+    fireEvent.click(results.at(-1)!);
+    expect(stored().game.infectionRemoved).toContain(bottom);
+    click("Shuffle discard onto deck");
+    expect(stored().game.pending).toBe(0);
+    click("Reveal / reorder top");
+    const observed = stored().game.digitalInfection!.order.slice(0, 6);
+    click("Reveal top cards");
+    expect(stored().game.layers[0]).toEqual({ cards: observed, known: true });
+    const firstName = game.config.cities.find(
+      (c) => c.id === observed[0],
+    )!.name;
+    click("Move " + firstName + " down");
+    click("Apply new order");
+    expect(stored().game.digitalInfection!.order.slice(0, 2)).toEqual([
+      observed[1],
+      observed[0],
+    ]);
+    click("Continue to infections");
+    click("Draw next infection");
+    expect(stored().game.guide?.infected).toBe(1);
+    expect(stored().game.digitalInfection!.lastDraw?.id).toBe(observed[1]);
+    click("Infection deck");
+    click("Draw next infection");
+    expect(stored().game.guide?.phase).toBe("complete");
+    expect(stored().game.digitalInfection!.lastDraw?.id).toBe(observed[0]);
+    click("Guided turn");
+    expect(screen.getByText("Last infection draw")).toBeTruthy();
+    view.unmount();
+    render(<App />);
+    expect(screen.getByText("Last infection draw")).toBeTruthy();
+    click("↶ Undo");
+    expect(stored().game.digitalInfection!.order[0]).toBe(observed[0]);
+    click("Draw next infection");
+    expect(stored().game.digitalInfection!.lastDraw?.id).toBe(observed[0]);
+  });
   it("retains corrupt local save until explicitly cleared", () => {
     localStorage.setItem(E.STORAGE_KEY, "not valid json");
     render(<App />);

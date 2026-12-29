@@ -1,6 +1,6 @@
 # Deck Companion — v0.1.0
 
-An independent, spoiler-free, local observation tracker for a physical game with a 48-city infection deck and five epidemic-separated player piles. It is not a digital version of a board game, not affiliated with a publisher, and does not include proprietary card content, art, maps, or campaign material.
+An independent, spoiler-free, local observation tracker for a physical game with a 48-city infection deck and five epidemic-separated player piles. The optional digital infection deck replaces only the physical infection cards. It is not a digital version of a board game, not affiliated with a publisher, and does not include proprietary card content, art, maps, or campaign material.
 
 ## Run locally (Windows)
 
@@ -25,12 +25,24 @@ The last command serves the production build on a different origin by default, s
 
 ## First game
 
-1. Optionally visit **Configuration** once to check the prefilled city catalogue, available character and event names, default infection count, hand limit and infection rate track against your physical game. Settings are stored separately from games, and reused until you change them. The catalogue supplies both decks; no event-card text is embedded.
-2. Start in **Game details** each game. Select the player count, names, starting hand size, funding, funded events and initial infection count for that game. The eight initial event names were transcribed from the product owner’s photograph; confirm selections against your physical deck. The app always uses the five-pile setup described below.
+1. Optionally visit **Configuration** once to check the prefilled city catalogue, available character and event names, default infection deck mode, infection count, hand limit and infection rate track against your physical game. Settings are stored separately from games, and reused until you change them. The catalogue supplies both decks; no event-card text is embedded.
+2. Start in **Game details** each game. Select the player count, names, starting hand size, funding, funded events, infection deck mode and initial infection count for that game. The eight initial event names were transcribed from the product owner’s photograph; confirm selections against your physical deck. The app always uses the five-pile setup described below.
 3. Confirm game details, then follow **Guided setup** step by step or navigate the manual setup sections. Confirm all setup steps before **Start tracking**.
 4. Use **Player deck** to record observed draws, transfers, spends, discards, and event recovery/removal. Select the physical recipient before recording a card. Each observed epidemic is recorded individually, even when two occur in a draw.
-5. Use **Infection deck** to resolve each pending epidemic. Choose its observed bottom infection card **after applying any relevant physical card effects**; this operation increases the rate and records the shuffled discard as a new top layer. If a permitted event effect occurs after the bottom draw but before the shuffle, select the pause option and record intensify separately. It does not draw or shuffle physical cards itself.
-6. Record regular infection draws individually. Search and color filters work throughout. Use the generic manual event controls only when your physical instructions permit the effect.
+5. In physical mode, use **Infection deck** to resolve each pending epidemic. Choose its observed bottom infection card **after applying any relevant physical card effects**; this operation increases the rate and records the shuffled discard as a new top layer. If a permitted event effect occurs after the bottom draw but before the shuffle, select the pause option and record intensify separately. Physical mode does not generate or assume the unseen infection order.
+6. Record regular infection draws individually, or use the digital draw buttons if you selected digital mode. Search and color filters work throughout. Use the generic manual event controls only when your physical instructions permit the effect.
+
+## Optional digital infection deck
+
+Select **Digital deck** in **Game details → Infection deck** when setting up a new game. You may also set it as the default in **Configuration → Game defaults**. Physical mode remains the default for existing saves, and a saved configuration change does not switch an active game.
+
+- Keep the physical board, player cards, and other components. Leave the infection cards in the box.
+- The app shuffles the configured city catalogue once at the start. Draw the initial infections individually or all remaining initial cards at once; apply them to the board in the revealed order.
+- During a turn, record both physical player card draws before resolving any observed epidemics. Use **Draw epidemic bottom card**, resolve the infection on the board, record any permitted event effects, then **Shuffle discard onto deck**. Repeat for each pending epidemic.
+- Use **Draw next infection** for each regular infection, resolving it on the physical board before the next draw. Both Guided turn and Infection deck support digital draws.
+- In **Manual event effects**, choose **Reveal / reorder top** and the number of cards permitted by the physical event. On reveal the actual top cards become known. Reorder them and apply the new order. Discard removal and skipping an infection phase work on the digital deck as well.
+- Hidden order is saved separately from the public probability layers; probabilities never use unrevealed positions. Undo and reload restore the exact deck order, including shuffle state, so retrying a draw does not reroll it. The order is not displayed in the app, but local browser storage is not a security boundary.
+- The app does not place cubes, move markers, resolve outbreaks, automate event eligibility, or draw player cards. Follow the current physical instructions. The mode is chosen for each game rather than switched during active play.
 
 ## Guided setup
 
@@ -38,7 +50,7 @@ After confirming game details, **Guided setup** presents one step at a time: pre
 
 The **Configuration** tab is available before and during setup and during active tracking. Saving changed configuration affects future games, not the active or in-progress game. Change per-game settings under **Game details** instead; changing these details after setup progress has been recorded requires confirmation before restarting setup. Temporary catalogue overrides made in setup apply only to that game. The manual **Board & players**, **Infection setup**, **Player deck setup**, and **Review & start** tabs are always available during setup. They share the same confirmations and observations; return to Guided setup to resume the first unconfirmed step. You can reopen any confirmed step from its manual page. **Start tracking** becomes available only when all setup steps are confirmed. Select every player in sequence or use **Randomize order**; the confirmed order determines the first player and the recurring turn sequence independently of player name-entry order. All setup acknowledgements and saved choices are undoable. Existing unfinished saves retain recorded cards and acknowledgements; a previously selected first player is retained as a partial order. Existing active games retain their original turn sequence.
 
-**Setup choices:** choose funded events manually or randomize the specified number, from the photographed names and any additional names you enter. Event choices may be revised in the player deck setup section until starting hands are recorded. In the player preparation step, select the starting character role labels directly or randomize unique assignments. Use the available-character editor to exclude unavailable roles or add names from your physical copy; an empty roster leaves character tracking optional. Only initial role labels are included, without card text, artwork, abilities, or later campaign content. In the special rules step, save notes, an optional list of extra physical setup tasks (each must be acknowledged), and the hand limit. Rules and extra tasks are user-entered reminders, not an automatic rules engine. Randomizers choose visible setup options only; no player or infection deck is drawn or ordered digitally.
+**Setup choices:** choose funded events manually or randomize the specified number, from the photographed names and any additional names you enter. Event choices may be revised in the player deck setup section until starting hands are recorded. In the player preparation step, select the starting character role labels directly or randomize unique assignments. Use the available-character editor to exclude unavailable roles or add names from your physical copy; an empty roster leaves character tracking optional. Only initial role labels are included, without card text, artwork, abilities, or later campaign content. In the special rules step, save notes, an optional list of extra physical setup tasks (each must be acknowledged), and the hand limit. Rules and extra tasks are user-entered reminders, not an automatic rules engine. Setup randomizers choose visible options only. The player deck is always physical; infection cards are drawn digitally only in the optional digital mode.
 
 ## Guided turn flow
 
@@ -53,7 +65,7 @@ Actions that do not alter tracked cards need no extra recording beyond the playe
 - Move the event from its player's hand to discard, another player, or the removed area as appropriate.
 - Recover a card from player discard into the selected hand; later move it to the removed area if required.
 - Remove a specified observed infection discard card.
-- Record a legitimately revealed top sequence, then set its observed new order. The app validates that the original sequence is possible against known layers and keeps the unobserved cards in their original layers.
+- Record a legitimately revealed top sequence (or reveal from the digital deck), then set its observed new order. The app validates the original sequence against known layers and, in digital mode, the actual digital order. The unobserved cards remain in their original layers.
 - Mark the next regular infection phase skipped; acknowledge that phase when it occurs. Epidemic bottom draws remain available while a skip is marked.
 
 Apply effects in actual chronological order. The tracker is not a rules engine and does not grant permission to take actions or reveal cards. It never looks ahead into campaign content. Specific named event rules were **not** independently checked against a game manual; use the physical cards as authority. An event requiring a new type of deck manipulation should be reported before relying on the probabilities.
@@ -76,25 +88,25 @@ Given e epidemics among k available upcoming slots, k-e ordinary cards are a uni
 
 Forecasts refer to the next one or two _remaining_ cards, not a turn prediction. After recording one of a pair, choose the one-card forecast. The top summary always displays the rolling next-two-card chance.
 
-Assumptions: all initial and subsequent prescribed shuffles are fair, no unseen player cards are observed or arranged, all observations are recorded accurately, and no unmodeled deck manipulation has occurred. Unknown order is never invented. Exact combinatorial calculations use floating-point arithmetic, not simulations; displayed percentages are rounded.
+Assumptions: all initial and subsequent prescribed shuffles are fair, no unseen player cards are observed or arranged, all observations are recorded accurately, and no unmodeled deck manipulation has occurred. Unknown physical order is never invented; digital mode creates its own concealed shuffled order. Exact combinatorial calculations use floating-point arithmetic, not simulations; displayed percentages are rounded.
 
 ## Corrections, saving, reset
 
-Undo restores the complete previous state, including both decks, hands, known ordering and probability constraints. Activity / corrections allows rewinding to immediately before an earlier action. Re-enter subsequent observations in their physical order. Reset asks for confirmation, removes the current game and its undo history, and opens Game details for a fresh setup. Saved configuration is retained; funded events, character assignments, special rules, per-game overrides, turn order and acknowledgements are cleared. Previous player names are prefilled when resetting in the same session; you can change them before confirming.
+Undo restores the complete previous state, including both decks, hands, known ordering, digital infection order and random shuffle state, and probability constraints. Activity / corrections allows rewinding to immediately before an earlier action. Re-enter subsequent observations in their physical order. Reset asks for confirmation, removes the current game and its undo history, and opens Game details for a fresh setup. Saved configuration is retained; funded events, character assignments, special rules, per-game overrides, turn order and acknowledgements are cleared. Previous player names are prefilled when resetting in the same session; you can change them before confirming.
 
 A single game and its undo snapshots are saved in localStorage. Only use one tab for recording to avoid independent tabs overwriting the save. Clearing site data, switching origins, changing browser profiles, or private browsing may lose access to the save. Storage failures are reported, and unreadable saves are not overwritten without confirmation.
 
 ## Implementation and tests
 
 - React, TypeScript, Vite and Vitest; responsive CSS without external assets.
-- `src/engine.ts`: deterministic observations, card conservation validation, exact probabilities, undo and serialization.
+- `src/engine.ts`: observations, optional persisted digital infection deck, card conservation validation, exact probabilities, undo and serialization.
 - `src/main.tsx`: local UI.
-- `src/engine.test.ts`: mathematical and state tests, including exhaustive enumeration of a small independent known-pile example.
+- `src/engine.test.ts`: mathematical and state tests, including exhaustive enumeration of a small independent known-pile example, digital deck order conservation, epidemic shuffling, reveal/reorder and replay.
 - `src/app.test.tsx`: DOM-mode integration tests for setup, draws, epidemic resolution, undo, reset, restoration and corrupt save behavior.
 
 ## Known limitations
 
-- There is no named event mapping, rules enforcement, board tracker, campaign content, digital draw, or strategic advice. The editable city catalogue comes from a third-party graph, not a verified inventory of your edition.
+- There is no named event mapping, rules enforcement, board tracker, campaign content, digital player-card draw, or strategic advice. The digital infection deck uses the configured city catalogue and the supported generic effects. The editable city catalogue comes from a third-party graph, not a verified inventory of your edition.
 - One local game, one recording tab. No sharing, sync, accounts, network access, backup export or multiple save slots.
 - Corrections are replay-based; a non-latest correction rewinds history rather than silently editing later observations.
 - The app models the five-pile structure, not other player deck layouts, optional or future rules. The configurable setup values must match the actual physical instructions.
