@@ -928,33 +928,55 @@ function StartingHands({ g, act }: { g: E.Game; act: Action }) {
     </>
   );
 }
-function drawDigitalCard(g: E.Game, act: Action, bottom = false) {
-  const order = g.digitalInfection?.order;
-  const id = bottom ? order?.at(-1) : order?.[0];
+function drawDigitalEpidemic(g: E.Game, act: Action) {
+  const id = g.digitalInfection?.order.at(-1);
   if (!id) return;
   const name = g.config.cities.find((city) => city.id === id)?.name ?? id;
-  const label = bottom
-    ? "Epidemic bottom"
-    : g.ready
-      ? "Infection draw"
-      : "Initial infection";
-  act(
-    label + ": " + name,
-    bottom ? E.drawDigitalEpidemicBottom : E.drawDigitalInfection,
-  );
+  act("Epidemic bottom: " + name, E.drawDigitalEpidemicBottom);
+}
+function drawDigitalPhase(g: E.Game, act: Action) {
+  const count = Math.min(E.digitalRegularDrawTarget(g), E.infectionCount(g));
+  if (!count) return;
+  const names = g
+    .digitalInfection!.order.slice(0, count)
+    .map((id) => g.config.cities.find((city) => city.id === id)?.name ?? id);
+  act("Infection draw: " + names.join(", "), E.drawDigitalInfectionPhase);
 }
 function DigitalDrawResult({ g }: { g: E.Game }) {
   const draw = g.digitalInfection?.lastDraw;
   const city = g.config.cities.find((c) => c.id === draw?.id);
   if (!draw || !city) return null;
+  if (draw.kind === "regular") {
+    const ids = g.digitalInfection?.lastRegularDraw ?? [draw.id];
+    return (
+      <div className="digital-draw-result" role="status" aria-live="polite">
+        <div className="section-head">
+          <span className="muted">Infection cards drawn</span>
+          <span className="pill">
+            {ids.length} {ids.length === 1 ? "card" : "cards"}
+          </span>
+        </div>
+        <ol className="digital-draw-list" aria-label="Drawn infection cards">
+          {ids.map((id, i) => {
+            const card = g.config.cities.find((c) => c.id === id)!;
+            return (
+              <li key={id}>
+                <span className="digital-draw-position">{i + 1}</span>
+                <Dot card={card} />
+                <strong>{card.name}</strong>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    );
+  }
   return (
     <div className="digital-draw-result" role="status" aria-live="polite">
       <span className="muted">
         {draw.kind === "epidemic"
           ? "Last epidemic bottom card"
-          : draw.kind === "initial"
-            ? "Last initial infection"
-            : "Last infection draw"}
+          : "Last initial infection"}
       </span>
       <strong>
         <Dot card={city} />
@@ -1021,27 +1043,20 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
       )}
       {!E.initialInfectionsReady(g) ? (
         E.isDigitalInfection(g) ? (
-          <div className="actions">
-            <button
-              className="primary"
-              onClick={() => drawDigitalCard(g, act)}
-              disabled={!E.infectionCount(g)}
-            >
-              Draw initial infection
-            </button>
-            <button
-              className="secondary"
-              onClick={() =>
-                act("Draw remaining initial infections", (next) => {
-                  while (!E.initialInfectionsReady(next))
-                    E.drawDigitalInfection(next);
-                })
-              }
-              disabled={g.config.initialInfections - g.initialDrawn <= 1}
-            >
-              Draw all remaining
-            </button>
-          </div>
+          <button
+            className="primary"
+            onClick={() =>
+              act("Draw initial infections", (next) => {
+                while (!E.initialInfectionsReady(next))
+                  E.drawDigitalInfection(next);
+              })
+            }
+            disabled={!E.infectionCount(g)}
+          >
+            {g.initialDrawn
+              ? "Draw remaining initial infections"
+              : "Draw initial infections"}
+          </button>
         ) : (
           <CardPicker
             label="Infection cities"
@@ -2077,6 +2092,20 @@ function InfectionDrawPanel({
   guided?: boolean;
 }) {
   const digital = E.isDigitalInfection(g);
+  const digitalTarget = E.digitalRegularDrawTarget(g);
+  const digitalCount = Math.min(digitalTarget, E.infectionCount(g));
+  const digitalComplete =
+    digital && !g.pending && g.guide?.phase === "complete" && !g.guide.paused;
+  const alignedGuide = g.guide && !g.guide.paused ? g.guide : undefined;
+  const showDigitalResult =
+    digital &&
+    (g.pending > 0
+      ? g.digitalInfection?.lastDraw?.kind === "epidemic"
+      : !alignedGuide ||
+        ((alignedGuide.phase === "infection" ||
+          alignedGuide.phase === "complete") &&
+          g.digitalInfection?.lastDraw?.kind === "regular" &&
+          g.digitalInfection.lastDraw.id === alignedGuide.lastInfection));
   const waitingForPlayerDraws =
     digital &&
     g.guide &&
@@ -2096,21 +2125,25 @@ function InfectionDrawPanel({
         <h2>
           {g.pending
             ? "Resolve epidemic"
-            : digital
-              ? "Draw infection card"
-              : "Record infection draw"}
+            : digitalComplete
+              ? "Infection phase complete"
+              : digital
+                ? "Draw infection cards"
+                : "Record infection draw"}
         </h2>
         <span className="pill">
           {g.pending
             ? g.pending + " pending"
-            : E.skipDueNow(g)
-              ? "Phase skipped"
-              : guided && g.guide?.phase === "infection"
-                ? g.guide.infected + " / " + g.guide.infectionTarget
-                : E.rate(g) + " / phase"}
+            : digitalComplete
+              ? "Draw complete"
+              : E.skipDueNow(g)
+                ? "Phase skipped"
+                : guided && g.guide?.phase === "infection"
+                  ? g.guide.infected + " / " + g.guide.infectionTarget
+                  : E.rate(g) + " / phase"}
         </span>
       </div>
-      {digital && <DigitalDrawResult g={g} />}
+      {showDigitalResult && <DigitalDrawResult g={g} />}
       {g.intensifying ? (
         <>
           {digital ? (
@@ -2165,7 +2198,7 @@ function InfectionDrawPanel({
               <button
                 className="primary"
                 disabled={!E.infectionCount(g)}
-                onClick={() => drawDigitalCard(g, act, true)}
+                onClick={() => drawDigitalEpidemic(g, act)}
               >
                 Draw epidemic bottom card
               </button>
@@ -2223,6 +2256,11 @@ function InfectionDrawPanel({
             </>
           )}
         </>
+      ) : digitalComplete ? (
+        <p className="notice">
+          Resolve any remaining infections on the board and continue to the next
+          turn.
+        </p>
       ) : E.skipDueNow(g) ? (
         <>
           <p className="notice">
@@ -2243,35 +2281,44 @@ function InfectionDrawPanel({
               current phase.
             </p>
           )}
-          {(guided || digital) && (
+          {digital ? (
             <PhysicalReminders
               items={[
-                ...(lastCity
-                  ? [
-                      "Before the next draw, make sure the infection in " +
-                        lastCity +
-                        " and any resulting outbreaks are resolved.",
-                    ]
-                  : []),
-                digital
-                  ? "Draw a card from the digital infection deck."
-                  : "Draw and record one infection card.",
-                "Resolve the city's infection and any outbreaks before drawing the next card.",
+                "Draw the required infection cards together, then resolve the revealed cities in the displayed order.",
+                "Resolve any resulting outbreaks before starting the next turn.",
               ]}
             />
+          ) : (
+            guided && (
+              <PhysicalReminders
+                items={[
+                  ...(lastCity
+                    ? [
+                        "Before the next draw, make sure the infection in " +
+                          lastCity +
+                          " and any resulting outbreaks are resolved.",
+                      ]
+                    : []),
+                  "Draw and record one infection card.",
+                  "Resolve the city's infection and any outbreaks before drawing the next card.",
+                ]}
+              />
+            )
           )}
           {digital ? (
             <>
               <button
                 className="primary"
-                onClick={() => drawDigitalCard(g, act)}
-                disabled={!E.infectionCount(g)}
+                onClick={() => drawDigitalPhase(g, act)}
+                disabled={!digitalCount}
               >
-                Draw next infection
+                Draw {digitalCount || digitalTarget} infection{" "}
+                {digitalCount === 1 ? "card" : "cards"}
               </button>
-              {!E.infectionCount(g) && (
+              {digitalCount < digitalTarget && (
                 <p className="notice">
-                  The infection deck is empty. Check your physical game
+                  Only {digitalCount} of the {digitalTarget} required cards
+                  remain in the infection deck. Check your physical game
                   instructions.
                 </p>
               )}
@@ -3268,12 +3315,16 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
                   )}
                 <PhysicalReminders
                   items={[
-                    t?.lastInfection
-                      ? "Make sure the infection in " +
-                        (g.config.cities.find((c) => c.id === t.lastInfection)
-                          ?.name ?? t.lastInfection) +
-                        " and any resulting outbreaks are resolved."
-                      : "Make sure all physical effects are resolved.",
+                    E.isDigitalInfection(g) &&
+                    g.digitalInfection?.lastDraw?.kind === "regular" &&
+                    g.digitalInfection.lastDraw.id === t?.lastInfection
+                      ? "Resolve all displayed infections in order, including any resulting outbreaks."
+                      : t?.lastInfection
+                        ? "Make sure the infection in " +
+                          (g.config.cities.find((c) => c.id === t.lastInfection)
+                            ?.name ?? t.lastInfection) +
+                          " and any resulting outbreaks are resolved."
+                        : "Make sure all physical effects are resolved.",
                     "Pass the turn to the next player.",
                   ]}
                 />

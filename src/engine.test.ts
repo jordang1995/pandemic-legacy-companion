@@ -738,3 +738,88 @@ describe("optional digital infection deck", () => {
     E.check(g);
   });
 });
+
+describe("batch digital infections", () => {
+  it.each([2, 3, 4])(
+    "draws all %i infection cards in one action, saves them and restores the exact batch on undo",
+    (rate) => {
+      const config = {
+        ...fixture(),
+        infectionMode: "digital" as const,
+        handSize: 0,
+        rates: [rate, 2, 2, 3, 3, 4],
+      };
+      const game = E.init(config);
+      E.finishSetup(game);
+      E.alignGuide(game, 0, "infection", 2, 0, 7);
+      const before: E.Save = { version: 1, game, history: [] };
+      const order = [...game.digitalInfection!.order];
+      const after = E.commit(before, "batch", E.drawDigitalInfectionPhase);
+      expect(after.game.digitalInfection!.lastRegularDraw).toEqual(
+        order.slice(0, rate),
+      );
+      expect(after.game.infectionDiscard).toEqual(order.slice(0, rate));
+      expect(after.game.digitalInfection!.order).toEqual(order.slice(rate));
+      expect(after.game.guide?.infected).toBe(rate);
+      expect(after.game.guide?.phase).toBe("complete");
+      expect(after.history).toHaveLength(1);
+      expect(E.digitalRegularDrawTarget(after.game)).toBe(0);
+      expect(() =>
+        E.drawDigitalInfectionPhase(structuredClone(after.game)),
+      ).toThrow(/No regular infection draw/);
+      const reloaded = E.restore(JSON.stringify(after));
+      expect(reloaded).toEqual(after);
+      const undo = E.rewind(reloaded, 0);
+      expect(undo).toEqual(before);
+      expect(E.commit(undo, "batch", E.drawDigitalInfectionPhase)).toEqual(
+        after,
+      );
+    },
+  );
+  it("draws only remaining cards in a previously started phase, and respects skip and deck exhaustion", () => {
+    const game = E.init({
+      ...fixture(),
+      infectionMode: "digital",
+      handSize: 0,
+    });
+    E.finishSetup(game);
+    E.alignGuide(game, 0, "infection", 2, 0, 7);
+    E.drawDigitalInfection(game);
+    // Older save versions did not store the entire last draw list.
+    delete game.digitalInfection!.lastRegularDraw;
+    const remaining = E.restore(
+      JSON.stringify({ version: 1, game, history: [] }),
+    ).game;
+    expect(E.digitalRegularDrawTarget(remaining)).toBe(1);
+    const next = remaining.digitalInfection!.order[0];
+    expect(E.drawDigitalInfectionPhase(remaining)).toEqual([next]);
+    expect(remaining.guide?.phase).toBe("complete");
+    E.nextGuidedPlayer(remaining);
+    E.alignGuide(remaining, 1, "infection", 2, 0, 7);
+    E.setSkip(remaining);
+    const order = [...remaining.digitalInfection!.order];
+    expect(E.digitalRegularDrawTarget(remaining)).toBe(0);
+    expect(() => E.drawDigitalInfectionPhase(remaining)).toThrow(
+      /No regular infection draw/,
+    );
+    expect(remaining.digitalInfection!.order).toEqual(order);
+    E.acknowledgeSkip(remaining);
+    // A short deck exposes only the available cards, never creates cards or
+    // falsely marks the incomplete infection phase finished.
+    const short = E.init({
+      ...fixture(),
+      infectionMode: "digital",
+      handSize: 0,
+      initialInfections: 47,
+    });
+    while (!E.initialInfectionsReady(short)) E.drawDigitalInfection(short);
+    E.finishSetup(short);
+    E.alignGuide(short, 0, "infection", 2, 0, 7);
+    expect(E.drawDigitalInfectionPhase(short)).toHaveLength(1);
+    expect(short.guide?.infected).toBe(1);
+    expect(short.guide?.phase).toBe("infection");
+    expect(E.infectionCount(short)).toBe(0);
+    expect(() => E.drawDigitalInfectionPhase(short)).toThrow(/empty/);
+    E.check(short);
+  });
+});

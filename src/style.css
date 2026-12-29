@@ -1151,3 +1151,32 @@ footer {
   align-items: center;
   gap: 8px;
 }
+
+.digital-draw-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.digital-draw-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  min-width: 0;
+  border: 1px solid #c2dcd2;
+  border-radius: 8px;
+  background: #fff;
+}
+.digital-draw-position {
+  color: #58766b;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+}
+.digital-draw-list strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}

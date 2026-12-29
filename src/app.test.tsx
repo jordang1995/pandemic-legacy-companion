@@ -918,9 +918,7 @@ describe("tracker UI integration", () => {
     expect(
       screen.queryByRole("searchbox", { name: "Search Infection cities" }),
     ).toBeNull();
-    click("Draw initial infection");
-    expect(stored().game.infectionDiscard).toEqual(order.slice(0, 1));
-    click("Draw all remaining");
+    click("Draw initial infections");
     expect(stored().game.infectionDiscard).toEqual(order.slice(0, 9));
     expect(stored().game.digitalInfection!.order).toEqual(order.slice(9));
     expect(screen.getAllByText("3 cubes")).toHaveLength(3);
@@ -930,8 +928,8 @@ describe("tracker UI integration", () => {
     render(<App />);
     click("Infection setup");
     click("↶ Undo");
-    expect(stored().game.infectionDiscard).toEqual(order.slice(0, 1));
-    click("Draw all remaining");
+    expect(stored().game.infectionDiscard).toEqual([]);
+    click("Draw initial infections");
     expect(stored().game.infectionDiscard).toEqual(order.slice(0, 9));
     click("Confirm initial infections");
     click("Reset");
@@ -1002,22 +1000,56 @@ describe("tracker UI integration", () => {
       observed[0],
     ]);
     click("Continue to infections");
-    click("Draw next infection");
-    expect(stored().game.guide?.infected).toBe(1);
-    expect(stored().game.digitalInfection!.lastDraw?.id).toBe(observed[1]);
-    click("Infection deck");
-    click("Draw next infection");
+    expect(
+      screen.queryByRole("list", { name: "Drawn infection cards" }),
+    ).toBeNull();
+    const before = stored();
+    click("Draw 2 infection cards");
+    expect(stored().game.guide?.infected).toBe(2);
     expect(stored().game.guide?.phase).toBe("complete");
-    expect(stored().game.digitalInfection!.lastDraw?.id).toBe(observed[0]);
+    expect(stored().game.digitalInfection!.lastRegularDraw).toEqual([
+      observed[1],
+      observed[0],
+    ]);
+    expect(stored().history).toHaveLength(before.history.length + 1);
+    const assertBatch = () => {
+      const list = within(
+        screen.getByRole("list", { name: "Drawn infection cards" }),
+      ).getAllByRole("listitem");
+      expect(list).toHaveLength(2);
+      expect(list[0].textContent).toContain(
+        game.config.cities.find((c) => c.id === observed[1])!.name,
+      );
+      expect(list[1].textContent).toContain(
+        game.config.cities.find((c) => c.id === observed[0])!.name,
+      );
+    };
+    assertBatch();
+    click("Infection deck");
+    assertBatch();
+    expect(
+      screen.queryByRole("button", { name: "Draw 2 infection cards" }),
+    ).toBeNull();
     click("Guided turn");
-    expect(screen.getByText("Last infection draw")).toBeTruthy();
+    assertBatch();
     view.unmount();
     render(<App />);
-    expect(screen.getByText("Last infection draw")).toBeTruthy();
+    assertBatch();
     click("↶ Undo");
-    expect(stored().game.digitalInfection!.order[0]).toBe(observed[0]);
-    click("Draw next infection");
-    expect(stored().game.digitalInfection!.lastDraw?.id).toBe(observed[0]);
+    expect(stored()).toEqual(before);
+    click("Infection deck");
+    click("Draw 2 infection cards");
+    assertBatch();
+    expect(stored().game.digitalInfection!.lastRegularDraw).toEqual([
+      observed[1],
+      observed[0],
+    ]);
+    click("Guided turn");
+    assertBatch();
+    click("Start Two's turn");
+    expect(
+      screen.queryByRole("list", { name: "Drawn infection cards" }),
+    ).toBeNull();
   });
   it("retains corrupt local save until explicitly cleared", () => {
     localStorage.setItem(E.STORAGE_KEY, "not valid json");

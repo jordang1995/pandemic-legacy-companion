@@ -37,11 +37,11 @@ The last command serves the production build on a different origin by default, s
 Select **Digital deck** in **Game details → Infection deck** when setting up a new game. You may also set it as the default in **Configuration → Game defaults**. Physical mode remains the default for existing saves, and a saved configuration change does not switch an active game.
 
 - Keep the physical board, player cards, and other components. Leave the infection cards in the box.
-- The app shuffles the configured city catalogue once at the start. Draw the initial infections individually or all remaining initial cards at once; apply them to the board in the revealed order.
+- The app shuffles the configured city catalogue once at the start. Draw all initial infection cards together and apply them to the board in the displayed order.
 - During a turn, record both physical player card draws before resolving any observed epidemics. Use **Draw epidemic bottom card**, resolve the infection on the board, record any permitted event effects, then **Shuffle discard onto deck**. Repeat for each pending epidemic.
-- Use **Draw next infection** for each regular infection, resolving it on the physical board before the next draw. Both Guided turn and Infection deck support digital draws.
+- Use **Draw N infection cards** to reveal all cards required for the regular infection phase at once. The displayed cities are numbered in draw order; resolve all their infections and outbreaks before beginning the next turn. Both Guided turn and Infection deck support digital batch draws and retain the complete result. If resuming a partially recorded phase, only the remaining cards are drawn.
 - In **Manual event effects**, choose **Reveal / reorder top** and the number of cards permitted by the physical event. On reveal the actual top cards become known. Reorder them and apply the new order. Discard removal and skipping an infection phase work on the digital deck as well.
-- Hidden order is saved separately from the public probability layers; probabilities never use unrevealed positions. Undo and reload restore the exact deck order, including shuffle state, so retrying a draw does not reroll it. The order is not displayed in the app, but local browser storage is not a security boundary.
+- Hidden order is saved separately from the public probability layers; probabilities never use unrevealed positions. Undo and reload restore the exact deck order, including shuffle state; a single Undo reverses the entire regular infection batch, so retrying the draw does not reroll it. The order is not displayed in the app, but local browser storage is not a security boundary.
 - The app does not place cubes, move markers, resolve outbreaks, automate event eligibility, or draw player cards. Follow the current physical instructions. The mode is chosen for each game rather than switched during active play.
 
 ## Guided setup

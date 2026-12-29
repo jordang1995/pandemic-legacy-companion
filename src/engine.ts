@@ -27,6 +27,9 @@ export type DigitalInfectionDeck = {
   order: string[];
   randomState: number;
   lastDraw?: { id: string; kind: "initial" | "regular" | "epidemic" };
+  // Entire most recent regular draw, in resolution order. Old saves can
+  // contain only lastDraw; they remain valid and show that one observed card.
+  lastRegularDraw?: string[];
 };
 export type TurnPhase = "actions" | "draw" | "hand" | "infection" | "complete";
 export type TurnGuide = {
@@ -770,8 +773,10 @@ export function drawInfection(g: Game, id: string) {
     );
   takeEdge(g, "top", id);
   g.infectionDiscard.push(id);
-  if (g.digitalInfection)
+  if (g.digitalInfection) {
     g.digitalInfection.lastDraw = { id, kind: g.ready ? "regular" : "initial" };
+    if (g.ready) g.digitalInfection.lastRegularDraw = [id];
+  }
   if (!g.ready) g.initialDrawn++;
   else trackInfection(g, false, id);
 }
@@ -789,8 +794,10 @@ export function recordEpidemicBottom(g: Game, bottom: string) {
   }
   takeEdge(g, "bottom", bottom);
   g.infectionDiscard.push(bottom);
-  if (g.digitalInfection)
+  if (g.digitalInfection) {
     g.digitalInfection.lastDraw = { id: bottom, kind: "epidemic" };
+    delete g.digitalInfection.lastRegularDraw;
+  }
   g.rateIndex++;
   g.intensifying = true;
   const t = g.guide;
@@ -846,6 +853,33 @@ export function drawDigitalInfection(g: Game): string {
   );
   drawInfection(g, id);
   return id;
+}
+// A phase draw uses the observed rate or the remainder of the guided phase.
+export function digitalRegularDrawTarget(g: Game): number {
+  if (!g.ready || !isDigitalInfection(g) || g.pending || skipDueNow(g))
+    return 0;
+  const guide = g.guide;
+  if (guide && !guide.paused) {
+    if (guide.phase === "complete") return 0;
+    if (guide.phase === "infection")
+      return Math.max(0, guide.infectionTarget - guide.infected);
+  }
+  return rate(g);
+}
+export function drawDigitalInfectionPhase(g: Game): string[] {
+  const target = digitalRegularDrawTarget(g);
+  const count = Math.min(target, infectionCount(g));
+  assert(target > 0, "No regular infection draw is due.");
+  assert(
+    count > 0 && g.digitalInfection,
+    "The digital infection deck is empty.",
+  );
+  const ids: string[] = [];
+  // One caller/commit handles the entire batch, but each card still consumes
+  // the actual top position and updates the existing probability model.
+  for (let i = 0; i < count; i++) ids.push(drawDigitalInfection(g));
+  g.digitalInfection.lastRegularDraw = ids;
+  return ids;
 }
 export function drawDigitalEpidemicBottom(g: Game): string {
   const id = g.digitalInfection?.order.at(-1);
@@ -999,6 +1033,16 @@ export function check(g: Game) {
         (cities.includes(deck.lastDraw.id) &&
           ["initial", "regular", "epidemic"].includes(deck.lastDraw.kind)),
       "Invalid last digital infection draw.",
+    );
+    assert(
+      deck.lastRegularDraw === undefined ||
+        (Array.isArray(deck.lastRegularDraw) &&
+          deck.lastRegularDraw.length > 0 &&
+          new Set(deck.lastRegularDraw).size === deck.lastRegularDraw.length &&
+          deck.lastRegularDraw.every((id) => cities.includes(id)) &&
+          deck.lastDraw?.kind === "regular" &&
+          deck.lastRegularDraw.at(-1) === deck.lastDraw.id),
+      "Invalid saved digital infection batch.",
     );
   } else {
     assert(
