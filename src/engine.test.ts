@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import * as E from "./engine";
 
 export function fixture(players = 2, funding = 4, initial = 0): E.Config {
@@ -821,5 +821,147 @@ describe("batch digital infections", () => {
     expect(E.infectionCount(short)).toBe(0);
     expect(() => E.drawDigitalInfectionPhase(short)).toThrow(/empty/);
     E.check(short);
+  });
+});
+
+describe("cryptographic shuffle engine", () => {
+  it("rejects the incomplete upper range before taking the modulo", () => {
+    const limit = Math.floor(0x100000000 / 48) * 48;
+    const words = [0xffffffff, limit, limit - 1];
+    const next = vi.fn(() => words.shift()!);
+    expect(E.secureRandomIndex(48, next)).toBe(47);
+    expect(next).toHaveBeenCalledTimes(3);
+    expect(E.secureRandomIndex(2, () => 0xffffffff)).toBe(1);
+    expect(E.secureRandomIndex(1, () => 0xffffffff)).toBe(0);
+    expect(() => E.secureRandomIndex(0)).toThrow(/bound/);
+  });
+  it("uses browser crypto for the initial deck, all epidemic plans and ordinary setup randomizers, but never for reload or replay", () => {
+    const entropy = vi.spyOn(globalThis.crypto, "getRandomValues");
+    try {
+      const start = E.fresh({
+        ...fixture(2, 4, 3),
+        handSize: 0,
+        infectionMode: "digital",
+      });
+      expect(entropy.mock.calls.length).toBeGreaterThanOrEqual(6 * 47);
+      const deck = start.game.digitalInfection!;
+      expect(deck.shufflePlans).toHaveLength(5);
+      for (const permutation of deck.shufflePlans) {
+        expect(permutation).toHaveLength(48);
+        expect(new Set(permutation).size).toBe(48);
+      }
+      expect(deck).not.toHaveProperty("randomState");
+      entropy.mockClear();
+      E.randomPlayerOrder(start.game);
+      E.randomCharacterAssignments(start.game);
+      E.shuffled(["a", "b", "c"]);
+      expect(entropy.mock.calls.length).toBeGreaterThanOrEqual(7);
+      const before = E.commit(start, "prepare", (g) => {
+        while (!E.initialInfectionsReady(g)) E.drawDigitalInfection(g);
+        E.finishSetup(g);
+        E.alignGuide(g, 0, "draw", 0, 0, 7);
+        E.drawPlayer(g, 0, E.EPIDEMIC);
+        regular(g);
+        E.drawDigitalEpidemicBottom(g);
+      });
+      const plan = deck.shufflePlans[0];
+      const alphabet =
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+      const expected = [...plan]
+        .map((symbol) => before.game.config.cities[alphabet.indexOf(symbol)].id)
+        .filter((id) => before.game.infectionDiscard.includes(id));
+      entropy.mockClear();
+      const after = E.commit(before, "intensify", E.intensify);
+      expect(after.game.digitalInfection!.order).toEqual([
+        ...expected,
+        ...before.game.digitalInfection!.order,
+      ]);
+      expect(E.restore(JSON.stringify(after))).toEqual(after);
+      expect(
+        E.commit(
+          E.rewind(after, before.history.length),
+          "intensify",
+          E.intensify,
+        ),
+      ).toEqual(after);
+      expect(entropy).not.toHaveBeenCalled();
+      const bad = structuredClone(after);
+      bad.game.digitalInfection!.shufflePlans[0] = "0".repeat(48);
+      expect(() => E.restore(JSON.stringify(bad))).toThrow(
+        /digital infection/i,
+      );
+    } finally {
+      entropy.mockRestore();
+    }
+  });
+  it("migrates old 32-bit saves without altering current or historical deck order, and preserves recorded shuffle replays", () => {
+    const start = E.fresh({
+      ...fixture(2, 4, 3),
+      handSize: 0,
+      infectionMode: "digital",
+    });
+    const before = E.commit(start, "prepare", (g) => {
+      while (!E.initialInfectionsReady(g)) E.drawDigitalInfection(g);
+      E.finishSetup(g);
+      E.alignGuide(g, 0, "draw", 0, 0, 7);
+      E.drawPlayer(g, 0, E.EPIDEMIC);
+      regular(g);
+      E.drawDigitalEpidemicBottom(g);
+    });
+    const after = E.commit(before, "intensify", E.intensify);
+    const later = E.commit(after, "next phase", (g) => {
+      E.beginInfection(g);
+      E.drawDigitalInfectionPhase(g);
+    });
+    const legacy = structuredClone(later);
+    // Recreate the earlier serialized schema. The historical hidden order
+    // is already part of that schema and remains the source of truth.
+    for (const game of [
+      ...legacy.history.map((entry) => entry.game),
+      legacy.game,
+    ]) {
+      const old = game.digitalInfection as unknown as {
+        shufflePlans?: string[];
+        randomState?: number;
+      };
+      delete old.shufflePlans;
+      old.randomState = 42;
+    }
+    const migrated = E.restore(JSON.stringify(legacy));
+    const snapshots = (save: E.Save) => [
+      ...save.history.map((entry) => entry.game),
+      save.game,
+    ];
+    for (const [i, game] of snapshots(migrated).entries()) {
+      const previous = snapshots(legacy)[i];
+      const { shufflePlans, ...upgradedDeck } = game.digitalInfection!;
+      expect(shufflePlans).toEqual(
+        migrated.game.digitalInfection!.shufflePlans,
+      );
+      const { randomState, ...previousDeck } =
+        previous.digitalInfection as E.DigitalInfectionDeck & {
+          randomState?: number;
+        };
+      expect(upgradedDeck).toEqual(previousDeck);
+      expect(game).toEqual({
+        ...previous,
+        digitalInfection: { ...previousDeck, shufflePlans },
+      });
+    }
+    const replay = E.commit(
+      E.rewind(migrated, before.history.length),
+      "intensify",
+      E.intensify,
+    );
+    expect(replay.game.digitalInfection!.order).toEqual(
+      after.game.digitalInfection!.order,
+    );
+    expect(replay.game).toEqual(migrated.history[after.history.length].game);
+    expect(E.restore(JSON.stringify(migrated))).toEqual(migrated);
+    // Reverting to a pre-draw snapshot must not reroll the next planned epidemic.
+    const rewind = E.rewind(migrated, 0);
+    expect(rewind.game.digitalInfection!.shufflePlans).toEqual(
+      migrated.game.digitalInfection!.shufflePlans,
+    );
   });
 });

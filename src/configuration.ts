@@ -79,6 +79,6 @@ export function validateConfiguration(config: Configuration): Configuration {
     config.characters.every((name) => config.characterCatalogue.includes(name)),
     "Available characters must be in the character catalogue.",
   );
-  E.init(newGameConfig(config));
+  E.validateConfig(newGameConfig(config));
   return config;
 }

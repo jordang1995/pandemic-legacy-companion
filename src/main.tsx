@@ -230,7 +230,7 @@ function GameDetailsForm({
         infectionMode: form.infectionMode,
         eventCatalogue: eventOptions,
       };
-      E.init(config);
+      E.validateConfig(config);
       onStart(config);
     } catch (e) {
       setError((e as Error).message);

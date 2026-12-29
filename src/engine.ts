@@ -25,7 +25,10 @@ export type Layer = { cards: string[]; known: boolean };
 // Never use its concealed order to calculate or display probabilities.
 export type DigitalInfectionDeck = {
   order: string[];
-  randomState: number;
+  // Five independent full-catalogue permutations, encoded as compact
+  // city-index strings. The epidemic number selects the plan; only the
+  // cards actually in the discard are used. No mutable PRNG state.
+  shufflePlans: string[];
   lastDraw?: { id: string; kind: "initial" | "regular" | "epidemic" };
   // Entire most recent regular draw, in resolution order. Old saves can
   // contain only lastDraw; they remain valid and show that one observed card.
@@ -119,8 +122,7 @@ export function makePiles(n: number): Pile[] {
     epidemic: true,
   }));
 }
-export function init(config: Config): Game {
-  const c = structuredClone(config);
+export function validateConfig(c: Config): void {
   const ids = playerCards(c).map((x) => x.id);
   const names = playerCards(c).map((x) => x.name.trim().toLowerCase());
   assert(
@@ -190,6 +192,11 @@ export function init(config: Config): Game {
       c.infectionMode === "digital",
     "Invalid infection deck mode.",
   );
+}
+export function init(config: Config): Game {
+  const c = structuredClone(config);
+  validateConfig(c);
+  const ids = playerCards(c).map((card) => card.id);
   return {
     config: c,
     ready: false,
@@ -297,38 +304,103 @@ export function setSetupTurnOrder(g: Game, order: number[]) {
   setup.order = [...order];
   setup.confirmed = setup.confirmed.filter((s) => s !== "turn-order");
 }
-export function shuffled<T>(items: readonly T[], random = Math.random): T[] {
+const UINT32_RANGE = 0x100000000;
+function secureRandomWord(): number {
+  assert(
+    typeof globalThis.crypto?.getRandomValues === "function",
+    "Secure randomness is unavailable in this environment.",
+  );
+  return globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
+}
+// Rejection sampling rather than a floating-point scale or direct modulo:
+// every accepted output has exactly the same number of preimages.
+export function secureRandomIndex(
+  bound: number,
+  nextWord = secureRandomWord,
+): number {
+  assert(
+    Number.isInteger(bound) && bound > 0 && bound <= UINT32_RANGE,
+    "Invalid random index bound.",
+  );
+  const limit = Math.floor(UINT32_RANGE / bound) * bound;
+  let word: number;
+  do {
+    word = nextWord();
+    assert(
+      Number.isInteger(word) && word >= 0 && word < UINT32_RANGE,
+      "Invalid random word.",
+    );
+  } while (word >= limit);
+  return word % bound;
+}
+export function shuffled<T>(items: readonly T[], random?: () => number): T[] {
   const result = [...items];
-  // Fisher–Yates: used for explicit randomized choices and the optional
-  // digital deck, never for guessing a physical deck's hidden order.
+  // Fisher–Yates with secure unbiased integer choices. The optional
+  // fractional RNG is a deterministic test seam, not a production default.
   for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
+    const j = random
+      ? Math.floor(random() * (i + 1))
+      : secureRandomIndex(i + 1);
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
 }
-// A persisted PRNG state makes a digital shuffle replayable after undo;
-// continuing or reloading the game never silently reshuffles the deck.
-function digitalRandom(deck: DigitalInfectionDeck): number {
-  let x = deck.randomState;
-  x ^= x << 13;
-  x ^= x >>> 17;
-  x ^= x << 5;
-  deck.randomState = x >>> 0;
-  return deck.randomState / 0x100000000;
+// A full uniform permutation restricted to any subset is a uniform
+// permutation of that subset. Pre-generate one per possible epidemic:
+// the hidden deck and these plans are saved unchanged in undo snapshots.
+const PLAN_ALPHABET =
+  "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const EPIDEMIC_SHUFFLES = 5;
+function shufflePlans(cityCount: number): string[] {
+  const symbols = PLAN_ALPHABET.slice(0, cityCount).split("");
+  assert(
+    symbols.length === cityCount,
+    "Invalid digital infection catalogue size.",
+  );
+  return Array.from({ length: EPIDEMIC_SHUFFLES }, () =>
+    shuffled(symbols).join(""),
+  );
+}
+function validShufflePlans(
+  plans: unknown,
+  cityCount: number,
+): plans is string[] {
+  const symbols = PLAN_ALPHABET.slice(0, cityCount);
+  return (
+    Array.isArray(plans) &&
+    plans.length === EPIDEMIC_SHUFFLES &&
+    plans.every(
+      (plan) =>
+        typeof plan === "string" &&
+        plan.length === cityCount &&
+        new Set(plan).size === cityCount &&
+        [...plan].every((symbol) => symbols.includes(symbol)),
+    )
+  );
 }
 function createDigitalInfection(ids: string[]): DigitalInfectionDeck {
-  const deck: DigitalInfectionDeck = {
-    order: [],
-    randomState: Math.floor(Math.random() * 0xffffffff) + 1,
-  };
-  deck.order = shuffled(ids, () => digitalRandom(deck));
-  return deck;
+  return { order: shuffled(ids), shufflePlans: shufflePlans(ids.length) };
+}
+function plannedDiscardOrder(g: Game, deck: DigitalInfectionDeck): string[] {
+  const plan = deck.shufflePlans[g.rateIndex - 1];
+  assert(
+    typeof plan === "string",
+    "No digital shuffle plan for this epidemic.",
+  );
+  const discard = new Set(g.infectionDiscard);
+  const result = [...plan]
+    .map((symbol) => g.config.cities[PLAN_ALPHABET.indexOf(symbol)].id)
+    .filter((id) => discard.has(id));
+  assert(
+    result.length === discard.size && new Set(result).size === discard.size,
+    "Digital shuffle plan does not match the discard.",
+  );
+  return result;
 }
 export function isDigitalInfection(g: Game): boolean {
   return g.config.infectionMode === "digital";
 }
-export function randomPlayerOrder(g: Game, random = Math.random): number[] {
+export function randomPlayerOrder(g: Game, random?: () => number): number[] {
   return shuffled(configuredOrder(g), random);
 }
 function validNames(names: string[]): boolean {
@@ -390,7 +462,7 @@ export function setSetupEvents(g: Game, names: string[], catalogue: string[]) {
     return { id, name };
   });
   const config = { ...g.config, events, eventCatalogue: [...catalogue] };
-  init(config);
+  validateConfig(config);
   g.config = config;
   g.playerDeck = playerCards(config).map((card) => card.id);
   invalidateSetup(g, "player-deck");
@@ -427,7 +499,7 @@ export function setCharacterAssignments(
 }
 export function randomCharacterAssignments(
   g: Game,
-  random = Math.random,
+  random?: () => number,
 ): string[] {
   const names = getAvailableCharacters(g);
   assert(
@@ -809,10 +881,7 @@ export function intensify(g: Game) {
   if (g.infectionDiscard.length) {
     g.layers.unshift({ cards: [...g.infectionDiscard], known: false });
     const deck = g.digitalInfection;
-    if (deck)
-      deck.order.unshift(
-        ...shuffled(g.infectionDiscard, () => digitalRandom(deck)),
-      );
+    if (deck) deck.order.unshift(...plannedDiscardOrder(g, deck));
   }
   g.infectionDiscard = [];
   g.pending--;
@@ -1010,9 +1079,7 @@ export function check(g: Game) {
     assert(
       deck &&
         Array.isArray(deck.order) &&
-        Number.isInteger(deck.randomState) &&
-        deck.randomState > 0 &&
-        deck.randomState <= 0xffffffff &&
+        validShufflePlans(deck.shufflePlans, cities.length) &&
         deck.order.length === infectionCount(g) &&
         new Set(deck.order).size === deck.order.length,
       "Invalid saved digital infection deck.",
@@ -1178,13 +1245,100 @@ export function rewind(save: Save, index: number): Save {
 export function fresh(config: Config): Save {
   return { version: 1, game: init(config), history: [] };
 }
+// Upgrade old Xorshift32 saves once. Do not touch any recorded deck order,
+// observed card, discard, known layer or historical snapshot. Use the same
+// new shuffle plans throughout the save so rewinding never generates a new
+// source of randomness. For historical intensifies with recorded before/after
+// snapshots, retain their exact original discard order inside the new plan.
+function migrateDigitalShuffles(save: Save) {
+  const states = [...save.history.map((entry) => entry.game), save.game];
+  const digitalStates = states.filter(isDigitalInfection);
+  const legacy = digitalStates.filter(
+    (game) => game.digitalInfection?.shufflePlans === undefined,
+  );
+  if (!legacy.length) return;
+  assert(
+    legacy.length === digitalStates.length,
+    "Mixed digital infection save versions.",
+  );
+  const cityIds = digitalStates[0].config.cities.map((city) => city.id);
+  const citySymbols = new Map(
+    cityIds.map((id, index) => [id, PLAN_ALPHABET[index]]),
+  );
+  for (const game of legacy) {
+    const old = game.digitalInfection as
+      | (DigitalInfectionDeck & { randomState?: number })
+      | undefined;
+    assert(
+      old &&
+        Number.isInteger(old.randomState) &&
+        old.randomState! > 0 &&
+        old.randomState! < UINT32_RANGE,
+      "Invalid legacy digital infection deck.",
+    );
+    assert(
+      game.config.cities.length === cityIds.length &&
+        game.config.cities.every((city, i) => city.id === cityIds[i]),
+      "Digital infection catalogue changed within the saved game.",
+    );
+  }
+  const plans = shufflePlans(cityIds.length);
+  // The app records digital bottom draws and intensify as separate actions.
+  // Match the original top segment when the next snapshot is exactly the
+  // result of that intensify; never infer any missing historical observation.
+  for (let i = 1; i < digitalStates.length; i++) {
+    const before = digitalStates[i - 1],
+      after = digitalStates[i];
+    if (
+      !before.intensifying ||
+      after.intensifying ||
+      before.rateIndex !== after.rateIndex ||
+      before.pending !== after.pending + 1 ||
+      before.rateIndex < 1 ||
+      before.rateIndex > EPIDEMIC_SHUFFLES
+    )
+      continue;
+    const priorDeck = before.digitalInfection!,
+      nextDeck = after.digitalInfection!;
+    const discard = new Set(before.infectionDiscard);
+    const original = nextDeck.order.slice(0, discard.size);
+    if (
+      !discard.size ||
+      original.length !== discard.size ||
+      new Set(original).size !== discard.size ||
+      !original.every((id) => discard.has(id)) ||
+      nextDeck.order.length !== priorDeck.order.length + discard.size ||
+      !priorDeck.order.every((id, j) => id === nextDeck.order[j + discard.size])
+    )
+      continue;
+    const symbols = original.map((id) => citySymbols.get(id));
+    assert(
+      symbols.every((symbol) => symbol !== undefined),
+      "Invalid historical digital shuffle.",
+    );
+    const subset = new Set(symbols);
+    let j = 0;
+    const index = before.rateIndex - 1;
+    plans[index] = [...plans[index]]
+      .map((symbol) => (subset.has(symbol) ? symbols[j++]! : symbol))
+      .join("");
+  }
+  for (const game of legacy) {
+    const deck = game.digitalInfection as DigitalInfectionDeck & {
+      randomState?: number;
+    };
+    deck.shufflePlans = [...plans];
+    delete deck.randomState;
+  }
+}
 export function restore(raw: string): Save {
   const saved = JSON.parse(raw) as Save;
   assert(
     saved.version === 1 && Array.isArray(saved.history) && !!saved.game,
     "Unsupported save format.",
   );
-  init(saved.game.config);
+  validateConfig(saved.game.config);
+  migrateDigitalShuffles(saved);
   // One-time correction of the old default, including every undo snapshot.
   // Explicitly configured limits on newer guides are preserved.
   const migrateGuide = (game: Game) => {
