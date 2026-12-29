@@ -64,108 +64,288 @@ export function CubeSettingsEditor({
           </p>
           <details className="advanced-options">
             <summary>Cube supply and placement amounts</summary>
-            <div className="cube-settings-grid">
-              {E.COLORS.map((color) => (
-                <label key={color}>
-                  {color} cube supply
-                  <input
-                    type="number"
-                    min={0}
-                    max={999}
-                    value={settings.supply[color]}
-                    onChange={(e) =>
-                      set({
-                        ...settings,
-                        supply: {
-                          ...settings.supply,
-                          [color]: Number(e.target.value),
-                        },
-                      })
-                    }
-                  />
-                </label>
-              ))}
-              <label>
-                Limit per city per color
-                <input
-                  type="number"
-                  min={1}
-                  max={999}
-                  value={settings.cityLimit}
-                  onChange={(e) =>
-                    set({ ...settings, cityLimit: Number(e.target.value) })
-                  }
-                />
-              </label>
-              <label>
-                Cubes per regular infection
-                <input
-                  type="number"
-                  min={0}
-                  max={999}
-                  value={settings.regular}
-                  onChange={(e) =>
-                    set({ ...settings, regular: Number(e.target.value) })
-                  }
-                />
-              </label>
-              <label>
-                Cubes per epidemic bottom card
-                <input
-                  type="number"
-                  min={0}
-                  max={999}
-                  value={settings.epidemic}
-                  onChange={(e) =>
-                    set({ ...settings, epidemic: Number(e.target.value) })
-                  }
-                />
-              </label>
-            </div>
-            <h3>Initial placement amounts (draw order)</h3>
-            {settings.initial.length ? (
-              <div className="cube-settings-grid">
-                {settings.initial.map((count, i) => (
-                  <label key={i}>
-                    Card {i + 1}
+            <div className="cube-config-section">
+              <h3>Available cube supply</h3>
+              <div className="cube-config-supply">
+                {E.COLORS.map((color) => (
+                  <label key={color} className="cube-config-cell">
+                    <span className="label-row">
+                      <span className={"dot " + color.toLowerCase()} />
+                      {color}
+                    </span>
                     <input
-                      aria-label={"Initial cubes for card " + (i + 1)}
+                      aria-label={color + " cube supply"}
                       type="number"
                       min={0}
                       max={999}
-                      value={count}
+                      value={settings.supply[color]}
                       onChange={(e) =>
                         set({
                           ...settings,
-                          initial: settings.initial.map((n, j) =>
-                            i === j ? Number(e.target.value) : n,
-                          ),
+                          supply: {
+                            ...settings.supply,
+                            [color]: Number(e.target.value),
+                          },
                         })
                       }
                     />
                   </label>
                 ))}
               </div>
-            ) : (
-              <p className="muted">No initial infections configured.</p>
-            )}
+            </div>
+            <div className="cube-config-section">
+              <h3>Placement rules</h3>
+              <div className="cube-config-rules">
+                {(
+                  [
+                    [
+                      "cityLimit",
+                      "Limit per city per color",
+                      "Per city / color",
+                      1,
+                    ],
+                    [
+                      "regular",
+                      "Cubes per regular infection",
+                      "Regular infection",
+                      0,
+                    ],
+                    [
+                      "epidemic",
+                      "Cubes per epidemic bottom card",
+                      "Epidemic infection",
+                      0,
+                    ],
+                  ] as const
+                ).map(([key, label, shortLabel, min]) => (
+                  <label key={key} className="cube-config-cell">
+                    <span>{shortLabel}</span>
+                    <input
+                      aria-label={label}
+                      type="number"
+                      min={min}
+                      max={999}
+                      value={settings[key]}
+                      onChange={(e) =>
+                        set({ ...settings, [key]: Number(e.target.value) })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="cube-config-section">
+              <h3>Initial placements</h3>
+              <p className="muted">Cubes per card, in draw order.</p>
+              {settings.initial.length ? (
+                <div className="cube-config-sequence">
+                  {settings.initial.map((count, i) => (
+                    <label key={i}>
+                      <span>Card {i + 1}</span>
+                      <input
+                        aria-label={"Initial cubes for card " + (i + 1)}
+                        type="number"
+                        min={0}
+                        max={999}
+                        value={count}
+                        onChange={(e) =>
+                          set({
+                            ...settings,
+                            initial: settings.initial.map((n, j) =>
+                              i === j ? Number(e.target.value) : n,
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">No initial infections configured.</p>
+              )}
+            </div>
           </details>
-          <p className="muted">
-            Initial placement sequence: {settings.initial.join(" · ") || "none"}
-            . Check that these amounts match your physical instructions.
-          </p>
         </>
       )}
     </>
   );
 }
 
+const normalizeCity = (value: string) =>
+  value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+
+function ConfirmCubeReview({ act }: { act: Action }) {
+  return (
+    <button
+      type="button"
+      className="primary"
+      onClick={() => {
+        if (
+          confirm(
+            "All physical infections are resolved and every tracked cube count matches the board?",
+          )
+        )
+          act(
+            "Confirm physical cube reconciliation",
+            B.confirmCubeReconciliation,
+          );
+      }}
+    >
+      Confirm cube reconciliation
+    </button>
+  );
+}
+
+function CityCubeControls({
+  g,
+  city,
+  act,
+  onClose,
+}: {
+  g: E.Game;
+  city: E.City;
+  act: Action;
+  onClose?: () => void;
+}) {
+  const settings = g.config.cubeSettings!;
+  return (
+    <div className="cube-city-editor">
+      <div className="section-head">
+        <h3>{city.name}</h3>
+        {onClose && (
+          <button type="button" className="secondary small" onClick={onClose}>
+            Close
+          </button>
+        )}
+      </div>
+      {E.COLORS.map((color) => {
+        const count = B.cubeCount(g, city.id, color);
+        return (
+          <div key={color} className="cube-edit-row">
+            <span>
+              <span className={"dot " + color.toLowerCase()} />
+              {color}
+            </span>
+            <button
+              type="button"
+              aria-label={`Remove ${color.toLowerCase()} cube from ${city.name}`}
+              disabled={count === 0}
+              onClick={() =>
+                act(
+                  `Remove ${color.toLowerCase()} cube: ${city.name}`,
+                  (next) => B.changeCubeCount(next, city.id, color, -1),
+                )
+              }
+            >
+              −
+            </button>
+            <strong>{count}</strong>
+            <button
+              type="button"
+              aria-label={`Add ${color.toLowerCase()} cube to ${city.name}`}
+              disabled={
+                count >= settings.cityLimit || !B.remainingCubes(g, color)
+              }
+              onClick={() =>
+                act(`Add ${color.toLowerCase()} cube: ${city.name}`, (next) =>
+                  B.changeCubeCount(next, city.id, color, 1),
+                )
+              }
+            >
+              +
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function InlineCubeReview({ g, act }: { g: E.Game; act: Action }) {
+  const current = g.cubes!.placements.slice(g.cubes!.lastBatchStart);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(
+    current.find((p) => p.result !== "placed")?.city ?? "",
+  );
+  const initialChoices = new Set(current.map((p) => p.city));
+  const choices = g.config.cities
+    .filter((city) =>
+      query.trim()
+        ? normalizeCity(city.name).includes(normalizeCity(query.trim()))
+        : initialChoices.has(city.id),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const city = g.config.cities.find((c) => c.id === selected);
+  return (
+    <div className="inline-cube-review">
+      <div className="section-head">
+        <strong>Board check required</strong>
+      </div>
+      <p>
+        Resolve the remaining infections on your physical board, then match the
+        affected city counts here. Later placements were not calculated.
+      </p>
+      <button
+        type="button"
+        className={open ? "secondary" : "primary"}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "Hide cube editor" : "Reconcile cubes here"}
+      </button>
+      {open && (
+        <div
+          className="inline-cube-editor"
+          role="region"
+          aria-label="Reconcile physical cube counts"
+        >
+          <label>
+            Find affected city
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search any city"
+            />
+          </label>
+          <div className="inline-city-options">
+            {choices.map((c) => (
+              <button
+                type="button"
+                key={c.id}
+                aria-pressed={c.id === selected}
+                onClick={() => setSelected(c.id)}
+              >
+                <span className={"dot " + c.color.toLowerCase()} />
+                {c.name}
+              </button>
+            ))}
+            {!choices.length && <p className="muted">No matching cities.</p>}
+          </div>
+          {city && <CityCubeControls g={g} city={city} act={act} />}
+          <p className="muted">
+            Repeat for every affected city. Confirm only when the board matches
+            the tracker.
+          </p>
+          <ConfirmCubeReview act={act} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CubePlacementList({
   g,
   initial = false,
+  act,
 }: {
   g: E.Game;
   initial?: boolean;
+  act?: Action;
 }) {
   const board = g.cubes;
   if (!board) return null;
@@ -177,7 +357,7 @@ export function CubePlacementList({
     <div
       className="cube-placement-list"
       aria-label="Physical cube placements"
-      role="status"
+      role="region"
     >
       <div className="section-head">
         <strong>
@@ -219,16 +399,22 @@ export function CubePlacementList({
         })}
       </ol>
       <p className="muted">
-        Apply these placements once, in draw order. Use Cubes to correct the
-        tracker for physical effects or exceptions.
+        Apply the listed automatic placements once, in draw order.{" "}
+        {board.needsReview && act
+          ? "Resolve the remaining infections below."
+          : "Use Cubes to correct the tracker for physical effects or exceptions."}
       </p>
-      {board.needsReview && (
-        <p className="notice">
-          Resolve the remaining infections on the physical board, update all
-          affected city counts in Cubes, then confirm reconciliation. Placements
-          after the first exception have not been applied automatically.
-        </p>
-      )}
+      {board.needsReview &&
+        (act ? (
+          <InlineCubeReview g={g} act={act} />
+        ) : (
+          <p className="notice">
+            Resolve the remaining infections on the physical board, update all
+            affected city counts in Cubes, then confirm reconciliation.
+            Placements after the first exception have not been applied
+            automatically.
+          </p>
+        ))}
     </div>
   );
 }
@@ -250,15 +436,10 @@ export function CubePanel({ g, act }: { g: E.Game; act: Action }) {
       </section>
     );
   const city = g.config.cities.find((c) => c.id === selected);
-  const normalized = (value: string) =>
-    value
-      .normalize("NFD")
-      .replace(/\p{Diacritic}/gu, "")
-      .toLowerCase();
   const cities = g.config.cities
     .filter(
       (c) =>
-        normalized(c.name).includes(normalized(query)) &&
+        normalizeCity(c.name).includes(normalizeCity(query)) &&
         (!onlyOccupied ||
           E.COLORS.some((color) => B.cubeCount(g, c.id, color) > 0)),
     )
@@ -287,22 +468,7 @@ export function CubePanel({ g, act }: { g: E.Game; act: Action }) {
               Apply the unresolved infections on the board, record all affected
               cube counts below, then confirm that the board and tracker match.
             </p>
-            <button
-              className="primary"
-              onClick={() => {
-                if (
-                  confirm(
-                    "All physical infections are resolved and every tracked cube count matches the board?",
-                  )
-                )
-                  act(
-                    "Confirm physical cube reconciliation",
-                    B.confirmCubeReconciliation,
-                  );
-              }}
-            >
-              Confirm cube reconciliation
-            </button>
+            <ConfirmCubeReview act={act} />
           </div>
         )}
         <CubePlacementList g={g} initial={!g.ready} />
@@ -332,58 +498,12 @@ export function CubePanel({ g, act }: { g: E.Game; act: Action }) {
           Only cities with cubes
         </label>
         {city && (
-          <div className="cube-city-editor">
-            <div className="section-head">
-              <h3>{city.name}</h3>
-              <button
-                className="secondary small"
-                onClick={() => setSelected("")}
-              >
-                Close
-              </button>
-            </div>
-            <p className="muted">Record actual physical cube changes.</p>
-            {E.COLORS.map((color) => {
-              const count = B.cubeCount(g, city.id, color);
-              return (
-                <div key={color} className="cube-edit-row">
-                  <span>
-                    <span className={"dot " + color.toLowerCase()} />
-                    {color}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${color.toLowerCase()} cube from ${city.name}`}
-                    disabled={count === 0}
-                    onClick={() =>
-                      act(
-                        `Remove ${color.toLowerCase()} cube: ${city.name}`,
-                        (next) => B.changeCubeCount(next, city.id, color, -1),
-                      )
-                    }
-                  >
-                    −
-                  </button>
-                  <strong>{count}</strong>
-                  <button
-                    type="button"
-                    aria-label={`Add ${color.toLowerCase()} cube to ${city.name}`}
-                    disabled={
-                      count >= settings.cityLimit || !B.remainingCubes(g, color)
-                    }
-                    onClick={() =>
-                      act(
-                        `Add ${color.toLowerCase()} cube: ${city.name}`,
-                        (next) => B.changeCubeCount(next, city.id, color, 1),
-                      )
-                    }
-                  >
-                    +
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          <CityCubeControls
+            g={g}
+            city={city}
+            act={act}
+            onClose={() => setSelected("")}
+          />
         )}
         <div className="cube-city-list">
           {cities.map((c) => (

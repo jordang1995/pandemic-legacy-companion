@@ -123,4 +123,55 @@ describe("cube tracking integration", () => {
       false,
     );
   });
+  it("reconciles affected cities from the guided turn and resumes without navigating", () => {
+    const game = E.init(cfg(0));
+    E.finishSetup(game);
+    E.alignGuide(game, 0, "infection", 2, 0, 7);
+    const city = game.config.cities.find(
+      (c) => c.id === game.digitalInfection!.order[0],
+    )!;
+    const affected = game.config.cities.find(
+      (c) => c.id !== city.id && c.color === city.color,
+    )!;
+    B.setCubeCount(game, city.id, city.color, 3);
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    render(<App />);
+    fireEvent.click(button("Draw 2 infection cards"));
+    expect(
+      screen.getByRole("heading", { name: "Resolve remaining infections" }),
+    ).toBeTruthy();
+    expect((button("Start Two's turn") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(button("Reconcile cubes here"));
+    const editor = within(
+      screen.getByRole("region", { name: "Reconcile physical cube counts" }),
+    );
+    fireEvent.change(editor.getByLabelText("Find affected city"), {
+      target: { value: affected.name },
+    });
+    fireEvent.click(editor.getByRole("button", { name: affected.name }));
+    fireEvent.click(
+      editor.getByRole("button", {
+        name: `Add ${affected.color.toLowerCase()} cube to ${affected.name}`,
+      }),
+    );
+    expect(B.cubeCount(stored().game, affected.id, affected.color)).toBe(1);
+    expect((button("Start Two's turn") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(
+      editor.getByRole("button", { name: "Confirm cube reconciliation" }),
+    );
+    expect(stored().game.cubes?.needsReview).toBe(false);
+    expect(screen.getByRole("heading", { name: "Turn complete" })).toBeTruthy();
+    expect((button("Start Two's turn") as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    fireEvent.click(button("Start Two's turn"));
+    expect(stored().game.guide?.player).toBe(1);
+  });
 });

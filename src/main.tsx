@@ -612,9 +612,178 @@ function ConfigurationForm({
         Saved once and reused for new games. Changes affect future games only;
         the current game's setup, choices and observations stay unchanged.
       </p>
-      <form onSubmit={submit} className="setup-layout">
-        <div className="setup-side">
-          <section className="panel">
+      <form onSubmit={submit} className="configuration-layout">
+        <div className="configuration-top">
+          <section className="panel configuration-behavior">
+            <h2>Game defaults</h2>
+            <div className="configuration-decks">
+              <div>
+                <h3>Infection deck</h3>
+                <div
+                  className="segmented"
+                  role="group"
+                  aria-label="Default infection deck mode"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={form.infectionMode === "physical"}
+                    onClick={() =>
+                      setForm((f) => ({ ...f, infectionMode: "physical" }))
+                    }
+                  >
+                    Physical deck
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={form.infectionMode === "digital"}
+                    onClick={() =>
+                      setForm((f) => ({ ...f, infectionMode: "digital" }))
+                    }
+                  >
+                    Digital deck
+                  </button>
+                </div>
+              </div>
+              <div>
+                <h3>Player deck</h3>
+                <div
+                  className="segmented"
+                  role="group"
+                  aria-label="Default player deck mode"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={form.playerMode === "physical"}
+                    onClick={() =>
+                      setForm((f) => ({ ...f, playerMode: "physical" }))
+                    }
+                  >
+                    Physical deck
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={form.playerMode === "digital"}
+                    onClick={() =>
+                      setForm((f) => ({ ...f, playerMode: "digital" }))
+                    }
+                  >
+                    Digital deck
+                  </button>
+                </div>
+              </div>
+            </div>
+            <h3>Automatic setup choices</h3>
+            {(
+              [
+                ["events", "Randomize funded events"],
+                ["characters", "Randomize character assignments"],
+                ["order", "Randomize turn order"],
+              ] as const
+            ).map(([key, label]) => (
+              <label className="configuration-toggle check" key={key}>
+                <input
+                  type="checkbox"
+                  checked={form.setupRandomization[key]}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setForm((f) => ({
+                      ...f,
+                      setupRandomization: {
+                        ...f.setupRandomization,
+                        [key]: checked,
+                      },
+                    }));
+                  }}
+                />{" "}
+                {label}
+              </label>
+            ))}
+            <p className="muted">
+              Random choices are made once and can be changed during setup.
+              Funding and player names are still your choices.
+            </p>
+          </section>
+          <section className="panel configuration-rules">
+            <h2>Game rules</h2>
+            <div className="configuration-rule-numbers">
+              <label>
+                Default initial infection cards
+                <input
+                  type="number"
+                  min={0}
+                  max={48}
+                  value={form.initial}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      initial: Number(e.target.value),
+                      cubeSettings: B.resizeCubeSettings(
+                        f.cubeSettings,
+                        Number(e.target.value),
+                      ),
+                    }))
+                  }
+                />
+              </label>
+              <label>
+                Default hand limit
+                <input
+                  type="number"
+                  min={1}
+                  max={48}
+                  value={form.handLimit}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      handLimit: Number(e.target.value),
+                    }))
+                  }
+                />
+              </label>
+            </div>
+            <div className="rate-settings">
+              <h3>Infection rate track</h3>
+              <div className="rate-options">
+                {form.rates.map((rate, index) => (
+                  <label key={index}>
+                    Step {index + 1}
+                    <input
+                      type="number"
+                      min={1}
+                      max={48}
+                      aria-label={"Infection rate step " + (index + 1)}
+                      value={rate}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          rates: f.rates.map((value, i) =>
+                            i === index ? Number(e.target.value) : value,
+                          ),
+                        }))
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          </section>
+        </div>
+        <section className="panel configuration-cubes">
+          <h2>Cube tracking</h2>
+          <CubeSettingsEditor
+            defaultMode
+            settings={form.cubeSettings}
+            initialCount={form.initial}
+            onChange={(cubeSettings) =>
+              setForm((f) => ({ ...f, cubeSettings }))
+            }
+          />
+        </section>
+        <div
+          className="configuration-catalogues"
+          aria-label="Card and city catalogues"
+        >
+          <section className="panel configuration-city-catalogue">
             <div className="section-head">
               <h2>City catalogue</h2>
               <span className={"pill " + (total === 48 ? "good" : "")}>
@@ -749,162 +918,19 @@ function ConfigurationForm({
             </details>
           </section>
         </div>
-        <section className="panel">
-          <h2>Game defaults</h2>
-          <h3>Default infection deck</h3>
-          <div
-            className="segmented"
-            role="group"
-            aria-label="Default infection deck mode"
-          >
-            <button
-              type="button"
-              aria-pressed={form.infectionMode === "physical"}
-              onClick={() =>
-                setForm((f) => ({ ...f, infectionMode: "physical" }))
-              }
-            >
-              Physical deck
-            </button>
-            <button
-              type="button"
-              aria-pressed={form.infectionMode === "digital"}
-              onClick={() =>
-                setForm((f) => ({ ...f, infectionMode: "digital" }))
-              }
-            >
-              Digital deck
-            </button>
-          </div>
-          <h3>Default player deck</h3>
-          <div
-            className="segmented"
-            role="group"
-            aria-label="Default player deck mode"
-          >
-            <button
-              type="button"
-              aria-pressed={form.playerMode === "physical"}
-              onClick={() => setForm((f) => ({ ...f, playerMode: "physical" }))}
-            >
-              Physical deck
-            </button>
-            <button
-              type="button"
-              aria-pressed={form.playerMode === "digital"}
-              onClick={() => setForm((f) => ({ ...f, playerMode: "digital" }))}
-            >
-              Digital deck
-            </button>
-          </div>
-          <p className="muted">You can override this for any new game.</p>
-          <h3>Automatic setup choices</h3>
-          {(
-            [
-              ["events", "Randomize funded events"],
-              ["characters", "Randomize character assignments"],
-              ["order", "Randomize turn order"],
-            ] as const
-          ).map(([key, label]) => (
-            <label className="check" key={key}>
-              <input
-                type="checkbox"
-                checked={form.setupRandomization[key]}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setForm((f) => ({
-                    ...f,
-                    setupRandomization: {
-                      ...f.setupRandomization,
-                      [key]: checked,
-                    },
-                  }));
-                }}
-              />{" "}
-              {label}
-            </label>
-          ))}
-          <p className="muted">
-            Random choices are made once and can be changed during setup.
-            Funding and player names are still your choices.
-          </p>
-          <label>
-            Default initial infection cards
-            <input
-              type="number"
-              min={0}
-              max={48}
-              value={form.initial}
-              onChange={(e) =>
-                setForm((f) => ({
-                  ...f,
-                  initial: Number(e.target.value),
-                  cubeSettings: B.resizeCubeSettings(
-                    f.cubeSettings,
-                    Number(e.target.value),
-                  ),
-                }))
-              }
-            />
-          </label>
-          <h3>Default cube tracking</h3>
-          <CubeSettingsEditor
-            defaultMode
-            settings={form.cubeSettings}
-            initialCount={form.initial}
-            onChange={(cubeSettings) =>
-              setForm((f) => ({ ...f, cubeSettings }))
-            }
-          />
-          <label>
-            Default hand limit
-            <input
-              type="number"
-              min={1}
-              max={48}
-              value={form.handLimit}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, handLimit: Number(e.target.value) }))
-              }
-            />
-          </label>
-          <div className="rate-settings">
-            <h3>Infection rate track</h3>
-            <div className="rate-options">
-              {form.rates.map((rate, index) => (
-                <label key={index}>
-                  Step {index + 1}
-                  <input
-                    type="number"
-                    min={1}
-                    max={48}
-                    aria-label={"Infection rate step " + (index + 1)}
-                    value={rate}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        rates: f.rates.map((value, i) =>
-                          i === index ? Number(e.target.value) : value,
-                        ),
-                      }))
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
-        </section>
-        <div className="setup-submit">
+        <div className="configuration-save">
           {error && (
             <p className="error" role="alert">
               {error}
             </p>
           )}
-          {saved && !dirty && (
-            <p role="status" className="muted">
-              Configuration saved.
-            </p>
-          )}
+          <p role="status" className="muted">
+            {dirty
+              ? "Unsaved changes"
+              : saved
+                ? "Configuration saved."
+                : "All settings saved."}
+          </p>
           <button className="primary" disabled={!dirty}>
             Save configuration
           </button>
@@ -1228,7 +1254,7 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
         </span>
       </div>
       {g.cubes ? (
-        <CubePlacementList g={g} initial />
+        <CubePlacementList g={g} initial act={act} />
       ) : E.isDigitalInfection(g) ? (
         <>
           <ol className="ordered initial-digital-infections">
@@ -2396,7 +2422,7 @@ function InfectionDrawPanel({
         (g.cubes.needsReview ||
           !guided ||
           g.intensifying ||
-          alignedGuide?.lastInfection) && <CubePlacementList g={g} />}
+          alignedGuide?.lastInfection) && <CubePlacementList g={g} act={act} />}
       {g.cubes?.needsReview ? (
         <p className="notice">
           Reconcile the physical board in Cubes before continuing infections.
@@ -3660,9 +3686,13 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
               <InfectionDrawPanel g={g} act={act} guided />
             ) : (
               <section className="panel action-panel">
-                <h2>Turn complete</h2>
+                <h2>
+                  {g.cubes?.needsReview
+                    ? "Resolve remaining infections"
+                    : "Turn complete"}
+                </h2>
                 {g.cubes && (g.cubes.needsReview || t?.lastInfection) && (
-                  <CubePlacementList g={g} />
+                  <CubePlacementList g={g} act={act} />
                 )}
                 {!g.cubes &&
                   E.isDigitalInfection(g) &&
@@ -3670,21 +3700,24 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
                   g.digitalInfection?.lastDraw.id === t?.lastInfection && (
                     <DigitalDrawResult g={g} />
                   )}
-                <PhysicalReminders
-                  items={[
-                    E.isDigitalInfection(g) &&
-                    g.digitalInfection?.lastDraw?.kind === "regular" &&
-                    g.digitalInfection.lastDraw.id === t?.lastInfection
-                      ? "Resolve all displayed infections in order, including any resulting outbreaks."
-                      : t?.lastInfection
-                        ? "Make sure the infection in " +
-                          (g.config.cities.find((c) => c.id === t.lastInfection)
-                            ?.name ?? t.lastInfection) +
-                          " and any resulting outbreaks are resolved."
-                        : "Make sure all physical effects are resolved.",
-                    "Pass the turn to the next player.",
-                  ]}
-                />
+                {!g.cubes?.needsReview && (
+                  <PhysicalReminders
+                    items={[
+                      E.isDigitalInfection(g) &&
+                      g.digitalInfection?.lastDraw?.kind === "regular" &&
+                      g.digitalInfection.lastDraw.id === t?.lastInfection
+                        ? "Resolve all displayed infections in order, including any resulting outbreaks."
+                        : t?.lastInfection
+                          ? "Make sure the infection in " +
+                            (g.config.cities.find(
+                              (c) => c.id === t.lastInfection,
+                            )?.name ?? t.lastInfection) +
+                            " and any resulting outbreaks are resolved."
+                          : "Make sure all physical effects are resolved.",
+                      "Pass the turn to the next player.",
+                    ]}
+                  />
+                )}
                 <button
                   className="primary"
                   disabled={!!g.cubes?.needsReview}
