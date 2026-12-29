@@ -106,6 +106,10 @@ export const METRICS = {
     label: "Number of players",
     read: (g: Game) => g.config.players.length,
   },
+  outbreaks: {
+    label: "Outbreak marker count",
+    read: B.outbreakCount,
+  },
   cubesOnBoard: {
     label: "Total cubes on board",
     read: (g: Game) =>

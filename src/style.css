@@ -1633,3 +1633,70 @@ footer {
     max-height: 250px;
   }
 }
+
+.outbreak-batch-summary {
+  display: grid;
+  gap: 3px;
+  background: #fae7e3;
+  color: var(--danger);
+  border: 1px solid #e9bbb4;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.86rem;
+}
+.outbreak-batch-summary strong {
+  font-size: 1rem;
+}
+.cube-placement-list .outbreak-steps {
+  flex-basis: 100%;
+  display: grid;
+  gap: 3px;
+  list-style: none;
+  padding: 8px 0 0;
+  margin: 2px 0 0;
+  border-top: 1px solid var(--border);
+}
+.cube-placement-list .outbreak-steps li {
+  background: #f7f9f8;
+  border: none;
+  font-size: 0.85rem;
+  padding: 6px 8px;
+}
+.cube-placement-list .outbreak-steps .outbreak-step-alert {
+  background: #f9e4e1;
+  color: var(--danger);
+}
+.outbreak-steps .step-index {
+  min-width: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.outbreak-marker {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f7f9f8;
+  padding: 10px 12px;
+}
+.outbreak-total {
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+.outbreak-marker-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.outbreak-marker-controls span {
+  flex: 1;
+  font-size: 0.78rem;
+}
+@media (min-width: 761px) {
+  .stats.stats-with-outbreaks {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .stats.stats-with-outbreaks > div {
+    padding: 12px;
+  }
+}

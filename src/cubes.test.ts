@@ -216,3 +216,157 @@ describe("physical cube tracking", () => {
     ).toBeUndefined();
   });
 });
+
+function linkedConfig(edges: [string, string][], digital = false): E.Config {
+  const config = cfg(0, digital);
+  // The rest of this synthetic test graph is independent from the outbreak.
+  const used = new Set(edges.flat());
+  const rest = config.cities.map((c) => c.id).filter((id) => !used.has(id));
+  config.connections = [...edges];
+  for (let i = 0; i < rest.length; i += 2) {
+    config.connections.push([rest[i], rest[i + 1] ?? rest[i - 1]]);
+  }
+  return config;
+}
+describe("automatic physical outbreak instructions", () => {
+  it("propagates the original color across city groups, resolves cycles only once per infection, and starts a fresh chain for the next card", () => {
+    const game = E.init(
+      linkedConfig([
+        ["c0", "c1"],
+        ["c0", "c12"],
+        ["c1", "c12"],
+        ["c1", "c13"],
+      ]),
+    );
+    E.finishSetup(game);
+    B.setCubeCount(game, "c0", "Blue", 3);
+    B.setCubeCount(game, "c1", "Blue", 3);
+    B.setCubeCount(game, "c12", "Blue", 2);
+    B.setCubeCount(game, "c12", "Yellow", 2);
+    const before: E.Save = { version: 1, game, history: [] };
+    const first = E.commit(before, "Chain", (g) => E.drawInfection(g, "c0"));
+    const placement = first.game.cubes!.placements[0];
+    expect(placement.result).toBe("outbreak");
+    expect(
+      placement.steps
+        ?.filter((s) => s.kind === "outbreak")
+        .map((s) => s.city)
+        .sort(),
+    ).toEqual(["c0", "c1", "c12"]);
+    expect(B.cubeCount(first.game, "c12", "Blue")).toBe(3);
+    expect(B.cubeCount(first.game, "c12", "Yellow")).toBe(2);
+    expect(B.cubeCount(first.game, "c13", "Blue")).toBe(1);
+    expect(B.remainingCubes(first.game, "Blue")).toBe(14);
+    expect(first.game.cubes?.outbreaks).toBe(3);
+    expect(first.game.cubes?.needsReview).toBe(false);
+    const second = E.commit(first, "Second chain", (g) =>
+      E.drawInfection(g, "c1"),
+    );
+    expect(second.game.cubes?.outbreaks).toBe(6);
+    expect(B.cubeCount(second.game, "c13", "Blue")).toBe(2);
+    expect(
+      A.matchesCondition(
+        { kind: "metric", metric: "outbreaks", comparison: "equals", value: 6 },
+        second.game,
+      ),
+    ).toBe(true);
+    expect(E.restore(JSON.stringify(second))).toEqual(second);
+    expect(E.rewind(second, 1)).toEqual(first);
+    expect(E.rewind(first, 0)).toEqual(before);
+  });
+  it("fills the epidemic source to the configured limit, spreads once, and does not spread again during intensify", () => {
+    const game = E.init(linkedConfig([["c0", "c12"]]));
+    E.finishSetup(game);
+    B.setCubeCount(game, "c0", "Blue", 1);
+    E.drawPlayer(game, 0, E.EPIDEMIC);
+    E.recordEpidemicBottom(game, "c0");
+    expect(game.cubes?.placements.at(-1)).toMatchObject({
+      city: "c0",
+      kind: "epidemic",
+      requested: 3,
+      placed: 2,
+      result: "outbreak",
+      steps: [
+        { kind: "place", city: "c0", amount: 2 },
+        { kind: "outbreak", city: "c0" },
+        { kind: "place", city: "c12", amount: 1 },
+      ],
+    });
+    expect(B.cubeCount(game, "c0", "Blue")).toBe(3);
+    expect(B.cubeCount(game, "c12", "Blue")).toBe(1);
+    expect(B.cubeCount(game, "c12", "Yellow")).toBe(0);
+    expect(game.cubes?.outbreaks).toBe(1);
+    const board = structuredClone(game.cubes);
+    E.intensify(game);
+    expect(game.cubes).toEqual(board);
+    E.check(game);
+  });
+  it("rolls back a projected chain on shortage without partially applying it, and requires reconciliation", () => {
+    const config = linkedConfig([
+      ["c0", "c12"],
+      ["c0", "c13"],
+    ]);
+    config.cubeSettings!.supply.Blue = 4;
+    const game = E.init(config);
+    E.finishSetup(game);
+    B.setCubeCount(game, "c0", "Blue", 3);
+    const board = structuredClone(game.cubes!.cities);
+    E.drawInfection(game, "c0");
+    expect(game.cubes!.placements.at(-1)).toMatchObject({
+      result: "supply",
+      shortageCity: "c13",
+      placed: 0,
+    });
+    expect(game.cubes!.cities).toEqual(board);
+    expect(game.cubes!.outbreaks).toBe(0);
+    expect(game.cubes!.needsReview).toBe(true);
+    expect(B.outbreakCount(game)).toBeUndefined();
+    expect(() => E.drawInfection(game, "c13")).toThrow(/Reconcile/);
+    B.setOutbreakCount(game, 1);
+    B.confirmCubeReconciliation(game);
+    expect(B.outbreakCount(game)).toBe(1);
+  });
+  it("uses manual overflow reconciliation if automatic resolution is disabled or the graph is incomplete", () => {
+    for (const config of [
+      {
+        ...linkedConfig([["c0", "c12"]]),
+        connections: [["c0", "c12"]] as [string, string][],
+      },
+      {
+        ...linkedConfig([["c0", "c12"]]),
+        cubeSettings: { ...B.defaultCubeSettings(0), autoOutbreaks: false },
+      },
+    ]) {
+      const game = E.init(config);
+      E.finishSetup(game);
+      B.setCubeCount(game, "c0", "Blue", 3);
+      E.drawInfection(game, "c0");
+      expect(game.cubes?.placements.at(-1)?.result).toBe("limit");
+      expect(game.cubes?.needsReview).toBe(true);
+      expect(B.cubeCount(game, "c12", "Blue")).toBe(0);
+    }
+  });
+  it("does not invent a legacy marker value and can adopt a matching saved graph by name", () => {
+    const config = linkedConfig([["c0", "c12"]]);
+    const game = E.init({ ...config, connections: undefined });
+    E.finishSetup(game);
+    delete game.cubes!.outbreaks;
+    const remapped = config.cities.map((c) => ({ ...c, id: "saved-" + c.id }));
+    const edges = config.connections!.map(
+      ([a, b]) => ["saved-" + a, "saved-" + b] as [string, string],
+    );
+    expect(B.connectionsForGame(game, remapped, edges)).toEqual(
+      config.connections!.map(([a, b]) => (a < b ? [a, b] : [b, a])),
+    );
+    B.adoptConnections(game, B.connectionsForGame(game, remapped, edges)!);
+    B.setCubeCount(game, "c0", "Blue", 3);
+    E.drawInfection(game, "c0");
+    expect(game.cubes?.placements.at(-1)?.result).toBe("outbreak");
+    expect(game.cubes?.outbreaks).toBeUndefined();
+    B.setOutbreakCount(game, 4);
+    expect(B.outbreakCount(game)).toBe(4);
+    expect(
+      E.restore(JSON.stringify({ version: 1, game, history: [] })).game,
+    ).toEqual(game);
+  });
+});

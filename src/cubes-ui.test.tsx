@@ -11,7 +11,7 @@ import {
 import * as E from "./engine";
 import * as B from "./cubes";
 import { App } from "./main";
-import { CONFIGURATION_KEY } from "./configuration";
+import { CONFIGURATION_KEY, configurationFromGame } from "./configuration";
 
 const button = (name: string) => screen.getByRole("button", { name });
 const stored = () => E.restore(localStorage.getItem(E.STORAGE_KEY)!);
@@ -195,5 +195,86 @@ describe("cube tracking integration", () => {
     );
     fireEvent.click(button("Start Two's turn"));
     expect(stored().game.guide?.player).toBe(1);
+  });
+  it("resolves an overflowing digital infection inline without blocking the next turn", () => {
+    const game = E.init(cfg(0));
+    E.finishSetup(game);
+    E.alignGuide(game, 0, "infection", 2, 0, 7);
+    const source = game.config.cities.find(
+      (c) => c.id === game.digitalInfection!.order[0],
+    )!;
+    const second = game.config.cities.find(
+      (c) => c.id === game.digitalInfection!.order[1],
+    )!;
+    const target = game.config.cities.find(
+      (c) => c.color !== source.color && c.id !== second.id,
+    )!;
+    // Pair all remaining cities so the configured graph has no missing vertices.
+    const rest = game.config.cities
+      .map((c) => c.id)
+      .filter((id) => id !== source.id && id !== target.id);
+    game.config.connections = [[source.id, target.id]];
+    for (let i = 0; i < rest.length; i += 2)
+      game.config.connections.push([rest[i], rest[i + 1]]);
+    B.setCubeCount(game, source.id, source.color, 3);
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    render(<App />);
+    fireEvent.click(button("Draw 2 infection cards"));
+    expect(screen.getByText("1 outbreak")).toBeTruthy();
+    const instructions = within(
+      screen.getByRole("list", { name: "Resolution for " + source.name }),
+    );
+    expect(instructions.getByText("Outbreak · " + source.name)).toBeTruthy();
+    expect(
+      instructions.getByText(
+        new RegExp("place 1 " + source.color.toLowerCase() + " cube"),
+      ),
+    ).toBeTruthy();
+    expect(B.cubeCount(stored().game, target.id, source.color)).toBe(1);
+    expect(B.cubeCount(stored().game, target.id, target.color)).toBe(0);
+    expect(stored().game.cubes?.outbreaks).toBe(1);
+    expect((button("Start Two's turn") as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Reconcile cubes here" }),
+    ).toBeNull();
+    fireEvent.click(button("↶ Undo"));
+    expect(stored().game.cubes?.outbreaks).toBe(0);
+    expect(B.cubeCount(stored().game, target.id, source.color)).toBe(0);
+  });
+  it("gives a legacy active game an explicit, undoable way to enable new connection-based resolution and enter its physical marker", () => {
+    const game = E.init(cfg(0));
+    E.finishSetup(game);
+    delete game.cubes!.outbreaks;
+    const reference = configurationFromGame(game.config);
+    reference.connections = [];
+    for (let i = 0; i < game.config.cities.length; i += 2)
+      reference.connections.push([
+        game.config.cities[i].id,
+        game.config.cities[i + 1].id,
+      ]);
+    localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(reference));
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    render(<App />);
+    fireEvent.click(button("Cubes"));
+    expect(screen.getByText("Not recorded")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Current outbreak marker"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(button("Set marker"));
+    fireEvent.click(button("Use saved connections for this game"));
+    expect(stored().game.config.connections).toHaveLength(24);
+    expect(B.automaticOutbreaks(stored().game)).toBe(true);
+    expect(stored().game.cubes?.outbreaks).toBe(2);
+    fireEvent.click(button("↶ Undo"));
+    expect(stored().game.config.connections).toBeUndefined();
+    expect(stored().game.cubes?.outbreaks).toBe(2);
   });
 });

@@ -62,6 +62,16 @@ export function CubeSettingsEditor({
             Record infections and get physical board placement instructions.
             Correct counts for any special rules or untracked effects.
           </p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.autoOutbreaks !== false}
+              onChange={(e) =>
+                set({ ...settings, autoOutbreaks: e.target.checked })
+              }
+            />
+            Automatically resolve outbreaks using city connections
+          </label>
           <details className="advanced-options">
             <summary>Cube supply and placement amounts</summary>
             <div className="cube-config-section">
@@ -185,7 +195,7 @@ function ConfirmCubeReview({ act }: { act: Action }) {
       onClick={() => {
         if (
           confirm(
-            "All physical infections are resolved and every tracked cube count matches the board?",
+            "All physical infections are resolved and cube counts and the outbreak marker match the board?",
           )
         )
           act(
@@ -196,6 +206,71 @@ function ConfirmCubeReview({ act }: { act: Action }) {
     >
       Confirm cube reconciliation
     </button>
+  );
+}
+
+function OutbreakMarker({ g, act }: { g: E.Game; act: Action }) {
+  const value = g.cubes?.outbreaks;
+  const [draft, setDraft] = useState("");
+  const parsed = Number(draft);
+  const set = (n: number) =>
+    act("Set outbreak marker: " + n, (next) => B.setOutbreakCount(next, n));
+  return (
+    <div className="outbreak-marker">
+      <div className="section-head">
+        <h3>Outbreak marker</h3>
+        <strong className="outbreak-total">{value ?? "Not recorded"}</strong>
+      </div>
+      {value === undefined ? (
+        <>
+          <p className="muted">
+            Set its actual position from your physical board. Previous outbreaks
+            were not tracked.
+          </p>
+          <div className="custom-name-row">
+            <input
+              aria-label="Current outbreak marker"
+              type="number"
+              min={0}
+              value={draft}
+              placeholder="Current count"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button
+              type="button"
+              className="secondary"
+              disabled={
+                !draft.trim() || !Number.isSafeInteger(parsed) || parsed < 0
+              }
+              onClick={() => set(parsed)}
+            >
+              Set marker
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="outbreak-marker-controls">
+          <span className="muted">Adjust only to match physical marker.</span>
+          <button
+            type="button"
+            className="secondary small"
+            aria-label="Decrease outbreak marker"
+            disabled={value === 0}
+            onClick={() => set(value - 1)}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="secondary small"
+            aria-label="Increase outbreak marker"
+            onClick={() => set(value + 1)}
+          >
+            +
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -269,9 +344,16 @@ function InlineCubeReview({ g, act }: { g: E.Game; act: Action }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(
-    current.find((p) => p.result !== "placed")?.city ?? "",
+    current.find((p) => p.result !== "placed" && p.result !== "outbreak")
+      ?.city ?? "",
   );
-  const initialChoices = new Set(current.map((p) => p.city));
+  const initialChoices = new Set(
+    current.flatMap((p) => [
+      p.city,
+      ...(p.shortageCity ? [p.shortageCity] : []),
+      ...(p.steps?.map((step) => step.city) ?? []),
+    ]),
+  );
   const choices = g.config.cities
     .filter((city) =>
       query.trim()
@@ -327,9 +409,10 @@ function InlineCubeReview({ g, act }: { g: E.Game; act: Action }) {
             {!choices.length && <p className="muted">No matching cities.</p>}
           </div>
           {city && <CityCubeControls g={g} city={city} act={act} />}
+          <OutbreakMarker g={g} act={act} />
           <p className="muted">
-            Repeat for every affected city. Confirm only when the board matches
-            the tracker.
+            Repeat for every affected city. Match the outbreak marker, then
+            confirm reconciliation.
           </p>
           <ConfirmCubeReview act={act} />
         </div>
@@ -353,6 +436,12 @@ export function CubePlacementList({
     ? board.placements.filter((p) => p.kind === "initial")
     : board.placements.slice(board.lastBatchStart);
   if (!entries.length) return null;
+  const outbreakTotal = entries.reduce(
+    (n, p) => n + (p.steps?.filter((s) => s.kind === "outbreak").length ?? 0),
+    0,
+  );
+  const cityName = (id: string) =>
+    g.config.cities.find((c) => c.id === id)?.name ?? id;
   return (
     <div
       className="cube-placement-list"
@@ -364,9 +453,25 @@ export function CubePlacementList({
           {initial ? "Initial cube placements" : "Latest cube placements"}
         </strong>
         <span className="pill">
-          {entries.length} {entries.length === 1 ? "city" : "cities"}
+          {entries.length} {entries.length === 1 ? "card" : "cards"}
         </span>
       </div>
+      {outbreakTotal > 0 && (
+        <div className="outbreak-batch-summary" role="status">
+          <strong>
+            {outbreakTotal} {outbreakTotal === 1 ? "outbreak" : "outbreaks"}
+          </strong>
+          <span>
+            Advance the physical outbreak marker by {outbreakTotal} in total.
+          </span>
+          {board.outbreaks !== undefined && (
+            <span className="muted">
+              Tracked marker: {board.outbreaks}
+              {board.needsReview ? " (before reconciliation)" : ""}
+            </span>
+          )}
+        </div>
+      )}
       <ol className="digital-draw-list">
         {entries.map((p, i) => {
           const city = g.config.cities.find((c) => c.id === p.city)!;
@@ -375,31 +480,64 @@ export function CubePlacementList({
               <span className="digital-draw-position">{i + 1}</span>
               <span className={"dot " + p.color.toLowerCase()} />
               <strong>{city.name}</strong>
-              <span
-                className={
-                  p.result === "placed"
-                    ? "cube-placement-amount"
-                    : "danger-text cube-placement-amount"
-                }
-              >
-                {!board.needsReview && p.result !== "placed"
-                  ? "Reconciled manually"
-                  : p.result === "placed"
-                    ? p.placed
-                      ? `Place ${p.placed} ${p.color.toLowerCase()} cube${p.placed === 1 ? "" : "s"}`
-                      : "No cubes to place"
-                    : p.result === "limit"
-                      ? `${p.requested} ${p.color.toLowerCase()} requested · city limit`
-                      : p.result === "supply"
-                        ? `${p.requested} ${p.color.toLowerCase()} requested · supply shortage`
-                        : `${p.requested} ${p.color.toLowerCase()} requested · resolve manually`}
-              </span>
+              {p.result === "outbreak" ? (
+                <>
+                  <span className="danger-text cube-placement-amount">
+                    Outbreak resolved
+                  </span>
+                  <ol
+                    className="outbreak-steps"
+                    aria-label={"Resolution for " + city.name}
+                  >
+                    {p.steps?.map((step, j) => (
+                      <li
+                        key={j}
+                        className={
+                          step.kind === "outbreak" ? "outbreak-step-alert" : ""
+                        }
+                      >
+                        <span className="step-index">{j + 1}</span>
+                        {step.kind === "outbreak" ? (
+                          <strong>Outbreak · {cityName(step.city)}</strong>
+                        ) : (
+                          <span>
+                            <strong>{cityName(step.city)}</strong> — place{" "}
+                            {step.amount} {p.color.toLowerCase()} cube
+                            {step.amount === 1 ? "" : "s"}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              ) : (
+                <span
+                  className={
+                    (p.result === "placed" ? "" : "danger-text ") +
+                    "cube-placement-amount"
+                  }
+                >
+                  {!board.needsReview && p.result !== "placed"
+                    ? "Reconciled manually"
+                    : p.result === "placed"
+                      ? p.placed
+                        ? `Place ${p.placed} ${p.color.toLowerCase()} cube${p.placed === 1 ? "" : "s"}`
+                        : "No cubes to place"
+                      : p.result === "limit"
+                        ? `${p.requested} ${p.color.toLowerCase()} requested · city limit`
+                        : p.result === "supply"
+                          ? `Insufficient ${p.color.toLowerCase()} supply${p.shortageCity ? " at " + cityName(p.shortageCity) : ""}`
+                          : `${p.requested} ${p.color.toLowerCase()} requested · resolve manually`}
+                </span>
+              )}
             </li>
           );
         })}
       </ol>
       <p className="muted">
-        Apply the listed automatic placements once, in draw order.{" "}
+        Apply the listed placements once, in draw order.{" "}
+        {outbreakTotal > 0 &&
+          "Do not spread additional cubes for a listed outbreak; its chain is already calculated. "}
         {board.needsReview && act
           ? "Resolve the remaining infections below."
           : "Use Cubes to correct the tracker for physical effects or exceptions."}
@@ -419,7 +557,15 @@ export function CubePlacementList({
   );
 }
 
-export function CubePanel({ g, act }: { g: E.Game; act: Action }) {
+export function CubePanel({
+  g,
+  act,
+  savedReference,
+}: {
+  g: E.Game;
+  act: Action;
+  savedReference?: Pick<E.Config, "cities" | "connections" | "cubeSettings">;
+}) {
   const [query, setQuery] = useState("");
   const [onlyOccupied, setOnlyOccupied] = useState(false);
   const [selected, setSelected] = useState("");
@@ -435,6 +581,17 @@ export function CubePanel({ g, act }: { g: E.Game; act: Action }) {
         </p>
       </section>
     );
+  const auto = B.automaticOutbreaks(g);
+  const available =
+    !auto &&
+    savedReference?.cubeSettings?.autoOutbreaks !== false &&
+    savedReference
+      ? B.connectionsForGame(
+          g,
+          savedReference.cities,
+          savedReference.connections,
+        )
+      : undefined;
   const city = g.config.cities.find((c) => c.id === selected);
   const cities = g.config.cities
     .filter(
@@ -461,12 +618,47 @@ export function CubePanel({ g, act }: { g: E.Game; act: Action }) {
             </div>
           ))}
         </div>
+        <OutbreakMarker g={g} act={act} />
+        <div className="section-head">
+          <strong>Outbreak resolution</strong>
+          <span className={"pill " + (auto ? "good" : "")}>
+            {auto ? "Automatic" : "Manual"}
+          </span>
+        </div>
+        {!auto && (
+          <p className="muted">
+            {settings.autoOutbreaks === false
+              ? "Automatic resolution is off for this game."
+              : "A complete city connection reference is required for automatic spread."}
+          </p>
+        )}
+        {available && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={board.needsReview}
+            onClick={() => {
+              if (
+                confirm(
+                  "Use the saved city connections for future infections in this game? Check that they match your board. Existing observations will not be recalculated.",
+                )
+              )
+                act(
+                  "Enable automatic outbreaks with saved connections",
+                  (next) => B.adoptConnections(next, available),
+                );
+            }}
+          >
+            Use saved connections for this game
+          </button>
+        )}
         {board.needsReview && (
           <div className="notice">
             <strong>Physical board reconciliation required</strong>
             <p>
               Apply the unresolved infections on the board, record all affected
-              cube counts below, then confirm that the board and tracker match.
+              cube counts below, match the outbreak marker above, then confirm
+              that the board and tracker match.
             </p>
             <ConfirmCubeReview act={act} />
           </div>

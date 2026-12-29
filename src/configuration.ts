@@ -117,6 +117,12 @@ export function restoreConfiguration(raw: string): Configuration {
   const withConnections = {
     ...prior,
     connections: prior.connections ?? graphDefaults(prior.cities) ?? [],
+    cubeSettings: prior.cubeSettings
+      ? {
+          ...prior.cubeSettings,
+          autoOutbreaks: prior.cubeSettings.autoOutbreaks ?? true,
+        }
+      : undefined,
   };
   if (prior.setupRandomization !== undefined) return withConnections;
   return validateConfiguration({
@@ -125,6 +131,7 @@ export function restoreConfiguration(raw: string): Configuration {
     playerMode: "digital",
     setupRandomization: defaultSetupRandomization(),
     cubeSettings:
-      prior.cubeSettings ?? B.defaultCubeSettings(prior.initialInfections),
+      withConnections.cubeSettings ??
+      B.defaultCubeSettings(prior.initialInfections),
   });
 }

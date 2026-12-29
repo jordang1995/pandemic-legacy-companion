@@ -2504,7 +2504,9 @@ function InfectionDrawPanel({
           {digital ? (
             <PhysicalReminders
               items={[
-                "Resolve the revealed epidemic infection and any outbreaks on the board.",
+                g.cubes
+                  ? "Apply the listed cube placements and outbreak marker changes once."
+                  : "Resolve the revealed epidemic infection and any outbreaks on the board.",
                 "Apply any permitted event effects before the shuffle.",
                 "The app will shuffle the digital discard onto the top of the deck.",
               ]}
@@ -2517,7 +2519,9 @@ function InfectionDrawPanel({
                     lastCity +
                     " is resolved."
                   : "Resolve the epidemic infection on the physical board.",
-                "Resolve any resulting outbreaks.",
+                g.cubes
+                  ? "Apply the listed placements and outbreak marker changes once."
+                  : "Resolve any resulting outbreaks.",
                 "Apply and record any event effects before the shuffle.",
                 "Shuffle the infection discard, place it on top of the deck, then record intensify.",
               ]}
@@ -2546,7 +2550,9 @@ function InfectionDrawPanel({
               <PhysicalReminders
                 items={[
                   "Advance the physical infection-rate marker for this epidemic.",
-                  "Draw the digital bottom card, resolve its infection and any outbreaks on the board.",
+                  g.cubes
+                    ? "Draw the digital bottom card and apply the resulting placement instructions."
+                    : "Draw the digital bottom card, resolve its infection and any outbreaks on the board.",
                   "Apply any permitted event effects before shuffling the discard.",
                 ]}
               />
@@ -2571,7 +2577,9 @@ function InfectionDrawPanel({
                   items={[
                     "Make sure the physical infection-rate marker has advanced one position for this epidemic.",
                     "Draw the bottom infection card and select it below.",
-                    "Resolve its infection and any outbreaks, then shuffle the discard onto the top of the deck.",
+                    g.cubes
+                      ? "Apply the placement instructions and marker changes before shuffling."
+                      : "Resolve its infection and any outbreaks, then shuffle the discard onto the top of the deck.",
                   ]}
                 />
               ) : (
@@ -2615,8 +2623,9 @@ function InfectionDrawPanel({
         </>
       ) : digitalComplete ? (
         <p className="notice">
-          Resolve any remaining infections on the board and continue to the next
-          turn.
+          {g.cubes
+            ? "Apply the displayed placements once and continue to the next turn."
+            : "Resolve any remaining infections on the board and continue to the next turn."}
         </p>
       ) : E.skipDueNow(g) ? (
         <>
@@ -2642,7 +2651,9 @@ function InfectionDrawPanel({
             <PhysicalReminders
               items={[
                 "Draw the required infection cards together, then resolve the revealed cities in the displayed order.",
-                "Resolve any resulting outbreaks before starting the next turn.",
+                g.cubes
+                  ? "Apply the displayed cube placements and marker changes once in draw order."
+                  : "Resolve any resulting outbreaks before starting the next turn.",
               ]}
             />
           ) : (
@@ -2651,13 +2662,17 @@ function InfectionDrawPanel({
                 items={[
                   ...(lastCity
                     ? [
-                        "Before the next draw, make sure the infection in " +
-                          lastCity +
-                          " and any resulting outbreaks are resolved.",
+                        g.cubes
+                          ? "Before the next draw, apply the displayed placements and marker changes once."
+                          : "Before the next draw, make sure the infection in " +
+                            lastCity +
+                            " and any resulting outbreaks are resolved.",
                       ]
                     : []),
                   "Draw and record one infection card.",
-                  "Resolve the city's infection and any outbreaks before drawing the next card.",
+                  g.cubes
+                    ? "Apply the placement instructions before drawing the next card."
+                    : "Resolve the city's infection and any outbreaks before drawing the next card.",
                 ]}
               />
             )
@@ -3775,17 +3790,19 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
                 {!g.cubes?.needsReview && (
                   <PhysicalReminders
                     items={[
-                      E.isDigitalInfection(g) &&
-                      g.digitalInfection?.lastDraw?.kind === "regular" &&
-                      g.digitalInfection.lastDraw.id === t?.lastInfection
-                        ? "Resolve all displayed infections in order, including any resulting outbreaks."
-                        : t?.lastInfection
-                          ? "Make sure the infection in " +
-                            (g.config.cities.find(
-                              (c) => c.id === t.lastInfection,
-                            )?.name ?? t.lastInfection) +
-                            " and any resulting outbreaks are resolved."
-                          : "Make sure all physical effects are resolved.",
+                      g.cubes
+                        ? "Apply the displayed cube placements and any outbreak marker changes once."
+                        : E.isDigitalInfection(g) &&
+                            g.digitalInfection?.lastDraw?.kind === "regular" &&
+                            g.digitalInfection.lastDraw.id === t?.lastInfection
+                          ? "Resolve all displayed infections in order, including any resulting outbreaks."
+                          : t?.lastInfection
+                            ? "Make sure the infection in " +
+                              (g.config.cities.find(
+                                (c) => c.id === t.lastInfection,
+                              )?.name ?? t.lastInfection) +
+                              " and any resulting outbreaks are resolved."
+                            : "Make sure all physical effects are resolved.",
                       "Pass the turn to the next player.",
                     ]}
                   />
@@ -3934,7 +3951,9 @@ export function App({
         const prior = validateConfiguration(JSON.parse(raw));
         if (
           prior.setupRandomization === undefined ||
-          prior.connections === undefined
+          prior.connections === undefined ||
+          (prior.cubeSettings !== undefined &&
+            prior.cubeSettings.autoOutbreaks === undefined)
         )
           localStorage.setItem(
             CONFIGURATION_KEY,
@@ -4287,7 +4306,7 @@ export function App({
             <h1>Cubes</h1>
           </section>
           <SetupNavigation tab="cubes" onTab={setSetupTab} />
-          <CubePanel g={g} act={act} />
+          <CubePanel g={g} act={act} savedReference={configuration} />
         </main>
       ) : !g || (!g.ready && setupTab === "details") ? (
         <GameDetailsForm
@@ -4333,7 +4352,7 @@ export function App({
             )}
           </section>
           {tab !== "configuration" && tab !== "alerts" && (
-            <div className="stats">
+            <div className={"stats" + (g.cubes ? " stats-with-outbreaks" : "")}>
               <div>
                 <span>Player deck</span>
                 <strong>{E.playerCount(g)}</strong>
@@ -4362,6 +4381,19 @@ export function App({
                 </strong>
                 <small>At least one epidemic</small>
               </div>
+              {g.cubes && (
+                <div>
+                  <span>Outbreak marker</span>
+                  <strong>{g.cubes.outbreaks ?? "—"}</strong>
+                  <small>
+                    {g.cubes.needsReview
+                      ? "Reconciliation pending"
+                      : g.cubes.outbreaks === undefined
+                        ? "Set in Cubes"
+                        : "Tracked outbreaks"}
+                  </small>
+                </div>
+              )}
             </div>
           )}
           {g.pending > 0 &&
@@ -4419,7 +4451,7 @@ export function App({
           ) : tab === "player" ? (
             <Player g={g} act={act} draws={draws} setDraws={setDraws} />
           ) : tab === "cubes" ? (
-            <CubePanel g={g} act={act} />
+            <CubePanel g={g} act={act} savedReference={configuration} />
           ) : tab === "alerts" ? (
             <AlertPanel
               store={alertStore}
