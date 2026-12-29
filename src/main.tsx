@@ -1,10 +1,17 @@
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import * as E from "./engine";
-import { CATALOGUE_SOURCE, DEFAULT_CITIES } from "./cityCatalogue";
+import { CATALOGUE_SOURCE } from "./cityCatalogue";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import "./style.css";
+import {
+  CONFIGURATION_KEY,
+  Configuration,
+  configurationFromGame,
+  newGameConfig,
+  validateConfiguration,
+} from "./configuration";
 
 type Action = (label: string, fn: (g: E.Game) => void) => void;
 const pct = (p: number) =>
@@ -97,13 +104,6 @@ const savedEventNames = (config?: E.Config) =>
       ) ?? name,
   ) ?? [];
 const defaults = (config?: E.Config) => ({
-  cities: E.COLORS.map(
-    (c) =>
-      config?.cities
-        .filter((x) => x.color === c)
-        .map((x) => x.name)
-        .join("\n") ?? DEFAULT_CITIES[c].join("\n"),
-  ),
   events: savedEventNames(config),
   funding: config?.events.length ?? 0,
   extraEvents: (config?.eventCatalogue ?? [])
@@ -117,7 +117,6 @@ const defaults = (config?: E.Config) => ({
   names: config?.players ?? ["Player 1", "Player 2"],
   hand: config?.handSize ?? 4,
   initial: config?.initialInfections ?? 9,
-  rates: config?.rates ?? [2, 2, 2, 3, 3, 4],
 });
 function ExtraEventNames({
   value,
@@ -178,22 +177,26 @@ function ExtraEventNames({
     </details>
   );
 }
-function SetupForm({
+function GameDetailsForm({
+  configuration,
+  recentPlayers,
   onStart,
   initial,
   onTab,
 }: {
   onStart: (c: E.Config) => void;
   initial?: E.Config;
+  configuration: Configuration;
+  recentPlayers: string[];
   onTab: (tab: SetupTab) => void;
 }) {
-  const [form, setForm] = useState(() => defaults(initial)),
+  const baseline = initial ?? newGameConfig(configuration, recentPlayers);
+  const [form, setForm] = useState(() => defaults(baseline)),
     [error, setError] = useState("");
-  const dirty = JSON.stringify(form) !== JSON.stringify(defaults(initial));
-  const total = form.cities.reduce((n, s) => n + split(s).length, 0);
+  const dirty = JSON.stringify(form) !== JSON.stringify(defaults(baseline));
   const allEventNames = [
     ...INITIAL_EVENTS,
-    ...savedEventNames(initial),
+    ...savedEventNames(baseline),
     ...split(form.extraEvents),
     ...form.events,
   ];
@@ -214,24 +217,16 @@ function SetupForm({
         "Select exactly as many event cards as your funding level.",
       );
       const config: E.Config = {
-        cities: form.cities.flatMap((text, i) =>
-          split(text).map((name, j) => ({
-            id: "city-" + i + "-" + j,
-            name,
-            color: E.COLORS[i],
-          })),
-        ),
-        events: events.map((name, i) => ({ id: "event-" + i, name })),
+        ...baseline,
+        events: events.map((name, i) => {
+          let id = "event-" + i;
+          while (baseline.cities.some((city) => city.id === id)) id = "_" + id;
+          return { id, name };
+        }),
         players: form.names,
         handSize: form.hand,
         initialInfections: form.initial,
-        rates: form.rates,
         eventCatalogue: eventOptions,
-        characters: initial?.characters ?? [...STARTING_CHARACTERS],
-        characterCatalogue: initial?.characterCatalogue,
-        specialRules: initial?.specialRules,
-        extraSetupTasks: initial?.extraSetupTasks,
-        handLimit: initial?.handLimit,
       };
       E.init(config);
       onStart(config);
@@ -246,19 +241,13 @@ function SetupForm({
           <span className="eyebrow">
             {initial ? "SETUP IN PROGRESS" : "NEW GAME"}
           </span>
-          <h1>{initial ? "Game setup" : "Set up your decks"}</h1>
+          <h1>Game setup</h1>
         </div>
       </section>
-      <SetupNavigation
-        tab="configuration"
-        onTab={onTab}
-        configured={!!initial}
-      />
+      <SetupNavigation tab="details" onTab={onTab} configured={!!initial} />
       <p className="muted configuration-description">
-        Confirm the city catalogue, players, events, and deck settings against
-        your physical game.
-        {initial &&
-          " Viewing configuration does not change your current setup."}
+        Choose the players and settings for this game. Your saved configuration
+        supplies the defaults.
       </p>
       <form onSubmit={submit} className="setup-layout">
         <div className="setup-side">
@@ -315,63 +304,9 @@ function SetupForm({
               />
             </label>
           </section>
-          <section className="panel">
-            <div className="section-head">
-              <h2>City catalogue</h2>
-              <span className={"pill " + (total === 48 ? "good" : "")}>
-                {total} / 48
-              </span>
-            </div>
-            <p className="muted">
-              Prefilled from an{" "}
-              <a href={CATALOGUE_SOURCE} target="_blank" rel="noreferrer">
-                openly licensed graph
-              </a>
-              . Edit names if your edition differs. The catalogue is reused on
-              reset.
-            </p>
-            <div className="catalogue-counts">
-              {E.COLORS.map((color, i) => (
-                <span key={color}>
-                  <span className={"dot " + color.toLowerCase()} />
-                  {color} <strong>{split(form.cities[i]).length}</strong>
-                </span>
-              ))}
-            </div>
-            <details className="advanced-options">
-              <summary>Edit city catalogue</summary>
-              <div className="catalogue">
-                {E.COLORS.map((c, i) => (
-                  <label key={c}>
-                    <span className="label-row">
-                      <span className={"dot " + c.toLowerCase()} />
-                      {c}
-                      <span className="muted">
-                        {split(form.cities[i]).length}
-                      </span>
-                    </span>
-                    <textarea
-                      aria-label={c + " cities"}
-                      rows={6}
-                      value={form.cities[i]}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          cities: f.cities.map((s, j) =>
-                            j === i ? e.target.value : s,
-                          ),
-                        }))
-                      }
-                      placeholder={"Enter " + c.toLowerCase() + " city names"}
-                    />
-                  </label>
-                ))}
-              </div>
-            </details>
-          </section>
         </div>
         <section className="panel">
-          <h2>Events & infection</h2>
+          <h2>Events & infection setup</h2>
           <label>
             Funding / selected events
             <input
@@ -384,10 +319,7 @@ function SetupForm({
               }
             />
           </label>
-          <ExtraEventNames
-            value={form.extraEvents}
-            onChange={(extraEvents) => setForm((f) => ({ ...f, extraEvents }))}
-          />
+
           <div className="section-head">
             <h3>Funded events</h3>
             <span
@@ -465,6 +397,269 @@ function SetupForm({
               }
             />
           </label>
+        </section>
+        <div className="setup-submit">
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          {initial && dirty && (
+            <p className="notice">
+              Saving changes restarts setup. Unsaved changes are discarded if
+              you leave this tab.
+            </p>
+          )}
+          <button className="primary" disabled={!!initial && !dirty}>
+            {initial ? "Save game details" : "Confirm game details"}
+          </button>
+        </div>
+      </form>
+    </main>
+  );
+}
+function ConfigurationForm({
+  configuration,
+  onSave,
+}: {
+  configuration: Configuration;
+  onSave: (config: Configuration) => void;
+}) {
+  const [form, setForm] = useState(() => ({
+    cities: E.COLORS.map((color) =>
+      configuration.cities
+        .filter((city) => city.color === color)
+        .map((city) => city.name)
+        .join("\n"),
+    ),
+    extraEvents: configuration.eventCatalogue
+      .filter(
+        (name) =>
+          !INITIAL_EVENTS.some(
+            (event) => event.toLowerCase() === name.toLowerCase(),
+          ),
+      )
+      .join("\n"),
+    rates: configuration.rates,
+    initial: configuration.initialInfections,
+    handLimit: configuration.handLimit,
+    characters: configuration.characters,
+    characterCatalogue: configuration.characterCatalogue,
+  }));
+  const [custom, setCustom] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const total = form.cities.reduce((n, s) => n + split(s).length, 0);
+  const config: Configuration = {
+    cities: form.cities.flatMap((value, i) =>
+      split(value).map((name, j) => ({
+        id: "city-" + i + "-" + j,
+        name,
+        color: E.COLORS[i],
+      })),
+    ),
+    eventCatalogue: [...INITIAL_EVENTS, ...split(form.extraEvents)],
+    characterCatalogue: form.characterCatalogue,
+    characters: form.characters,
+    rates: form.rates,
+    initialInfections: form.initial,
+    handLimit: form.handLimit,
+  };
+  // Comparison uses city names/colors (rather than regenerated card IDs).
+  const comparable = (c: Configuration) =>
+    JSON.stringify({
+      cities: E.COLORS.map((color) =>
+        c.cities
+          .filter((city) => city.color === color)
+          .map((city) => city.name),
+      ),
+      eventCatalogue: c.eventCatalogue,
+      characterCatalogue: c.characterCatalogue,
+      characters: c.characters,
+      rates: c.rates,
+      initialInfections: c.initialInfections,
+      handLimit: c.handLimit,
+    });
+  const dirty = comparable(config) !== comparable(configuration);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      onSave(validateConfiguration(config));
+      setError("");
+      setSaved(true);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <>
+      <p className="muted configuration-description">
+        Saved once and reused for new games. Changes affect future games only;
+        the current game's setup, choices and observations stay unchanged.
+      </p>
+      <form onSubmit={submit} className="setup-layout">
+        <div className="setup-side">
+          <section className="panel">
+            <div className="section-head">
+              <h2>City catalogue</h2>
+              <span className={"pill " + (total === 48 ? "good" : "")}>
+                {total} / 48
+              </span>
+            </div>
+            <p className="muted">
+              Prefilled from an{" "}
+              <a href={CATALOGUE_SOURCE} target="_blank" rel="noreferrer">
+                openly licensed graph
+              </a>
+              . Edit names if your edition differs. The catalogue is reused on
+              reset.
+            </p>
+            <div className="catalogue-counts">
+              {E.COLORS.map((color, i) => (
+                <span key={color}>
+                  <span className={"dot " + color.toLowerCase()} />
+                  {color} <strong>{split(form.cities[i]).length}</strong>
+                </span>
+              ))}
+            </div>
+            <details className="advanced-options">
+              <summary>Edit city catalogue</summary>
+              <div className="catalogue">
+                {E.COLORS.map((c, i) => (
+                  <label key={c}>
+                    <span className="label-row">
+                      <span className={"dot " + c.toLowerCase()} />
+                      {c}
+                      <span className="muted">
+                        {split(form.cities[i]).length}
+                      </span>
+                    </span>
+                    <textarea
+                      aria-label={c + " cities"}
+                      rows={6}
+                      value={form.cities[i]}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          cities: f.cities.map((s, j) =>
+                            j === i ? e.target.value : s,
+                          ),
+                        }))
+                      }
+                      placeholder={"Enter " + c.toLowerCase() + " city names"}
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
+          </section>
+          <section className="panel">
+            <h2>Event catalogue</h2>
+            <div className="chips">
+              {INITIAL_EVENTS.map((name) => (
+                <span key={name}>{name}</span>
+              ))}
+            </div>
+            <ExtraEventNames
+              value={form.extraEvents}
+              onChange={(extraEvents) =>
+                setForm((f) => ({ ...f, extraEvents }))
+              }
+            />
+            <p className="muted">
+              Choose funded events during each game's setup.
+            </p>
+          </section>
+          <section className="panel">
+            <h2>Character catalogue</h2>
+            <p className="muted">
+              Select roles normally available in your physical game. Assign them
+              to players during setup.
+            </p>
+            <div
+              className="event-options selectable"
+              role="group"
+              aria-label="Default available characters"
+            >
+              {form.characterCatalogue.map((name) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-pressed={form.characters.includes(name)}
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      characters: f.characters.includes(name)
+                        ? f.characters.filter((n) => n !== name)
+                        : [...f.characters, name],
+                    }))
+                  }
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            <details className="advanced-options">
+              <summary>Add a revealed character</summary>
+              <div className="custom-name-row">
+                <input
+                  aria-label="Additional character name"
+                  value={custom}
+                  onChange={(e) => setCustom(e.target.value)}
+                  placeholder="Name from your physical card"
+                />
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={
+                    !custom.trim() ||
+                    form.characterCatalogue.some(
+                      (name) =>
+                        name.toLowerCase() === custom.trim().toLowerCase(),
+                    )
+                  }
+                  onClick={() => {
+                    const name = custom.trim();
+                    setForm((f) => ({
+                      ...f,
+                      characterCatalogue: [...f.characterCatalogue, name],
+                      characters: [...f.characters, name],
+                    }));
+                    setCustom("");
+                  }}
+                >
+                  Add character
+                </button>
+              </div>
+            </details>
+          </section>
+        </div>
+        <section className="panel">
+          <h2>Game defaults</h2>
+          <label>
+            Default initial infection cards
+            <input
+              type="number"
+              min={0}
+              max={48}
+              value={form.initial}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, initial: Number(e.target.value) }))
+              }
+            />
+          </label>
+          <label>
+            Default hand limit
+            <input
+              type="number"
+              min={1}
+              max={48}
+              value={form.handLimit}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, handLimit: Number(e.target.value) }))
+              }
+            />
+          </label>
           <div className="rate-settings">
             <h3>Infection rate track</h3>
             <div className="rate-options">
@@ -490,45 +685,42 @@ function SetupForm({
               ))}
             </div>
           </div>
-          <p className="muted">
-            Confirm the defaults against your physical setup. Practice and
-            campaign games use the same configurable model.
-          </p>
         </section>
         <div className="setup-submit">
           {error && (
-            <p role="alert" className="error">
+            <p className="error" role="alert">
               {error}
             </p>
           )}
-          {initial && dirty && (
-            <p className="notice">
-              Saving changes restarts setup. Unsaved changes are discarded if
-              you leave this tab.
+          {saved && !dirty && (
+            <p role="status" className="muted">
+              Configuration saved.
             </p>
           )}
-          <button className="primary" disabled={!!initial && !dirty}>
-            {initial ? "Save configuration" : "Confirm configuration"}
+          <button className="primary" disabled={!dirty}>
+            Save configuration
           </button>
         </div>
       </form>
-    </main>
+    </>
   );
 }
 type SetupTab =
   | "configuration"
+  | "details"
   | "guided"
   | "board"
   | "infection"
   | "player"
   | "review";
 const SETUP_TABS: { id: SetupTab; label: string }[] = [
-  { id: "configuration", label: "Configuration" },
+  { id: "details", label: "Game details" },
   { id: "guided", label: "Guided setup" },
   { id: "board", label: "Board & players" },
   { id: "infection", label: "Infection setup" },
   { id: "player", label: "Player deck setup" },
   { id: "review", label: "Review & start" },
+  { id: "configuration", label: "Configuration" },
 ];
 function SetupNavigation({
   tab,
@@ -545,7 +737,7 @@ function SetupNavigation({
         <button
           key={id}
           aria-pressed={tab === id}
-          disabled={!configured && id !== "configuration"}
+          disabled={!configured && id !== "configuration" && id !== "details"}
           onClick={() => onTab(id)}
         >
           {label}
@@ -1095,9 +1287,12 @@ function CharacterSetup({ g, act }: { g: E.Game; act: Action }) {
         </p>
       )}
       <details className="advanced-options">
-        <summary>Manage available characters ({names.length})</summary>
+        <summary>
+          Manage available characters for this game ({names.length})
+        </summary>
         <p className="muted">
-          Use only the role names available in your physical game.
+          Override the saved available characters for this game only. Use only
+          names from your physical cards.
         </p>
         <div
           className="event-options selectable"
@@ -2869,13 +3064,28 @@ export function App() {
       };
     }
   });
+  const [configuration, setConfiguration] = useState<Configuration>(() => {
+    try {
+      const raw = localStorage.getItem(CONFIGURATION_KEY);
+      return raw
+        ? validateConfiguration(JSON.parse(raw))
+        : configurationFromGame(initial.save?.game.config);
+    } catch {
+      return configurationFromGame(initial.save?.game.config);
+    }
+  });
+  const [recentPlayers, setRecentPlayers] = useState(
+    initial.save?.game.config.players ?? ["Player 1", "Player 2"],
+  );
   const [save, setSave] = useState<E.Save | null>(initial.save),
     [error, setError] = useState(initial.error),
     [blocked, setBlocked] = useState(!!initial.error),
-    [tab, setTab] = useState<"turn" | "infection" | "player" | "history">(
-      "turn",
+    [tab, setTab] = useState<
+      "turn" | "infection" | "player" | "history" | "configuration"
+    >("turn"),
+    [setupTab, setSetupTab] = useState<SetupTab>(
+      initial.save ? "guided" : "details",
     ),
-    [setupTab, setSetupTab] = useState<SetupTab>("guided"),
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
   useEffect(() => {
@@ -2888,6 +3098,19 @@ export function App() {
       }
     }
   }, [save, blocked]);
+  useEffect(() => {
+    // Migrate the preceding version's catalogue once, independently of game data.
+    try {
+      if (localStorage.getItem(CONFIGURATION_KEY) === null)
+        localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(configuration));
+    } catch {
+      setPersisted(false);
+    }
+  }, [configuration]);
+  const saveConfiguration = (next: Configuration) => {
+    localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(next));
+    setConfiguration(next);
+  };
   const act: Action = (label, fn) => {
     if (!save) return;
     try {
@@ -2904,13 +3127,14 @@ export function App() {
   };
   const start = (c: E.Config) => {
     setSave(E.fresh(c));
+    setRecentPlayers(c.players);
     setBlocked(false);
     setError("");
     setTab("turn");
     setSetupTab("guided");
   };
   const g = save?.game;
-  const saveConfiguration = (config: E.Config) => {
+  const saveGameDetails = (config: E.Config) => {
     const setup = g && E.setupProgress(g);
     const hasProgress =
       !!g &&
@@ -2924,7 +3148,7 @@ export function App() {
     if (
       hasProgress &&
       !confirm(
-        "Saving configuration changes will restart setup and clear recorded cards, setup choices, confirmations, and undo history. Continue?",
+        "Saving changed game details will restart setup and clear recorded cards, setup choices, confirmations, and undo history. Continue?",
       )
     )
       return;
@@ -2934,10 +3158,19 @@ export function App() {
     if (
       g &&
       confirm(
-        "Reset this game? All observations and undo history will be lost. The card catalogue will be kept.",
+        "Reset this game? All observations, per-game choices and undo history will be lost. Saved configuration will be kept.",
       )
     ) {
-      start(g.config);
+      try {
+        localStorage.removeItem(E.STORAGE_KEY);
+        setRecentPlayers(g.config.players);
+        setSave(null);
+        setSetupTab("details");
+        setTab("turn");
+        setError("");
+      } catch {
+        setError("Could not clear the saved game.");
+      }
     }
   };
   return (
@@ -3003,6 +3236,7 @@ export function App() {
                   try {
                     localStorage.removeItem(E.STORAGE_KEY);
                     setBlocked(false);
+                    setSetupTab("details");
                     setError("");
                   } catch {
                     setError("Could not clear browser storage.");
@@ -3014,11 +3248,30 @@ export function App() {
             </button>
           </section>
         </main>
-      ) : !g || (!g.ready && setupTab === "configuration") ? (
-        <SetupForm
-          key={g ? JSON.stringify(g.config) : "new-game"}
+      ) : (!g || !g.ready) && setupTab === "configuration" ? (
+        <main className="setup-main">
+          <section className="game-heading">
+            <div>
+              <h1>Configuration</h1>
+            </div>
+          </section>
+          <SetupNavigation
+            tab="configuration"
+            onTab={setSetupTab}
+            configured={!!g}
+          />
+          <ConfigurationForm
+            configuration={configuration}
+            onSave={saveConfiguration}
+          />
+        </main>
+      ) : !g || (!g.ready && setupTab === "details") ? (
+        <GameDetailsForm
+          key={g ? JSON.stringify(g.config) : JSON.stringify(configuration)}
           initial={g?.config}
-          onStart={saveConfiguration}
+          configuration={configuration}
+          recentPlayers={recentPlayers}
+          onStart={saveGameDetails}
           onTab={setSetupTab}
         />
       ) : !g.ready ? (
@@ -3036,44 +3289,52 @@ export function App() {
         <main>
           <section className="game-heading">
             <div>
-              <span className="eyebrow">ACTIVE GAME</span>
-              <h1>Deck tracker</h1>
+              {tab !== "configuration" && (
+                <span className="eyebrow">ACTIVE GAME</span>
+              )}
+              <h1>
+                {tab === "configuration" ? "Configuration" : "Deck tracker"}
+              </h1>
             </div>
-            <span className="status">
-              {tab === "turn" ? "Guided tracking" : "Manual tracking"}
-            </span>
+            {tab !== "configuration" && (
+              <span className="status">
+                {tab === "turn" ? "Guided tracking" : "Manual tracking"}
+              </span>
+            )}
           </section>
-          <div className="stats">
-            <div>
-              <span>Player deck</span>
-              <strong>{E.playerCount(g)}</strong>
-              <small>{g.epidemics} / 5 epidemics drawn</small>
+          {tab !== "configuration" && (
+            <div className="stats">
+              <div>
+                <span>Player deck</span>
+                <strong>{E.playerCount(g)}</strong>
+                <small>{g.epidemics} / 5 epidemics drawn</small>
+              </div>
+              <div>
+                <span>Infection deck</span>
+                <strong>{E.infectionCount(g)}</strong>
+                <small>{g.layers.length} deck layers</small>
+              </div>
+              <div>
+                <span>Infection rate</span>
+                <strong>{E.rate(g)}</strong>
+                <small>
+                  {g.pending
+                    ? "Pending epidemic(s)"
+                    : g.skip
+                      ? "Next phase skipped"
+                      : "Cards per phase"}
+                </small>
+              </div>
+              <div>
+                <span>Next 2 player cards</span>
+                <strong className="danger-text">
+                  {pct(E.epidemicProbability(g, 2))}
+                </strong>
+                <small>At least one epidemic</small>
+              </div>
             </div>
-            <div>
-              <span>Infection deck</span>
-              <strong>{E.infectionCount(g)}</strong>
-              <small>{g.layers.length} deck layers</small>
-            </div>
-            <div>
-              <span>Infection rate</span>
-              <strong>{E.rate(g)}</strong>
-              <small>
-                {g.pending
-                  ? "Pending epidemic(s)"
-                  : g.skip
-                    ? "Next phase skipped"
-                    : "Cards per phase"}
-              </small>
-            </div>
-            <div>
-              <span>Next 2 player cards</span>
-              <strong className="danger-text">
-                {pct(E.epidemicProbability(g, 2))}
-              </strong>
-              <small>At least one epidemic</small>
-            </div>
-          </div>
-          {g.pending > 0 && tab !== "turn" && (
+          )}
+          {g.pending > 0 && tab !== "turn" && tab !== "configuration" && (
             <div className="notice pending">
               {g.pending} epidemic{g.pending !== 1 ? "s" : ""} awaiting
               resolution.{" "}
@@ -3086,7 +3347,15 @@ export function App() {
             </div>
           )}
           <nav aria-label="Tracker sections" className="tabs">
-            {(["turn", "infection", "player", "history"] as const).map((t) => (
+            {(
+              [
+                "turn",
+                "infection",
+                "player",
+                "history",
+                "configuration",
+              ] as const
+            ).map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
@@ -3098,7 +3367,9 @@ export function App() {
                     ? "Infection deck"
                     : t === "player"
                       ? "Player deck"
-                      : "Activity / corrections"}
+                      : t === "history"
+                        ? "Activity / corrections"
+                        : "Configuration"}
               </button>
             ))}
           </nav>
@@ -3108,6 +3379,11 @@ export function App() {
             <Infection g={g} act={act} />
           ) : tab === "player" ? (
             <Player g={g} act={act} draws={draws} setDraws={setDraws} />
+          ) : tab === "configuration" ? (
+            <ConfigurationForm
+              configuration={configuration}
+              onSave={saveConfiguration}
+            />
           ) : (
             <section className="panel">
               <h2>Activity & corrections</h2>

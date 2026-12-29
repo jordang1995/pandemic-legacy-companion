@@ -12,6 +12,7 @@ import { App } from "./main";
 import * as E from "./engine";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
+import { CONFIGURATION_KEY } from "./configuration";
 function cfg(): E.Config {
   return {
     cities: Array.from({ length: 48 }, (_, i) => ({
@@ -40,6 +41,7 @@ afterEach(() => {
 describe("tracker UI integration", () => {
   it("prefills 48 unique editable cities, twelve per color, and supports accent-insensitive search", () => {
     render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
     expect(
       (
         screen
@@ -58,6 +60,7 @@ describe("tracker UI integration", () => {
     });
     expect(new Set(names).size).toBe(48);
     expect(names).toContain("Montreal");
+    fireEvent.click(screen.getByRole("button", { name: "Game details" }));
     fireEvent.change(screen.getByLabelText("Starting cards per player"), {
       target: { value: 0 },
     });
@@ -65,7 +68,7 @@ describe("tracker UI integration", () => {
       target: { value: 1 },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: "Confirm configuration" }),
+      screen.getByRole("button", { name: "Confirm game details" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Infection setup" }));
     fireEvent.change(
@@ -100,18 +103,19 @@ describe("tracker UI integration", () => {
     fireEvent.click(btn("Airlift"));
     expect(screen.getByText("1 / 1 selected")).toBeTruthy();
     fireEvent.click(
-      screen.getByRole("button", { name: "Confirm configuration" }),
+      screen.getByRole("button", { name: "Confirm game details" }),
     );
     expect(stored().game.config.events.map((e) => e.name)).toEqual([
       "One Quiet Night",
     ]);
     expect(stored().game.playerDeck).toHaveLength(49);
-    fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Game details" }));
     expect(btn("One Quiet Night").getAttribute("aria-pressed")).toBe("true");
     expect(btn("Forecast").getAttribute("aria-pressed")).toBe("false");
   });
   it("keeps optional event names and the city editor collapsed while using numeric rate controls", () => {
     render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
     const custom = screen.getByText("Additional event names");
     expect((custom.closest("details") as HTMLDetailsElement).open).toBe(false);
     fireEvent.click(custom);
@@ -119,15 +123,17 @@ describe("tracker UI integration", () => {
       target: { value: "My revealed event" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add event" }));
+    fireEvent.change(screen.getByLabelText("Infection rate step 1"), {
+      target: { value: 3 },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Game details" }));
     fireEvent.change(screen.getByLabelText("Funding / selected events"), {
       target: { value: 1 },
     });
     fireEvent.click(screen.getByRole("button", { name: "My revealed event" }));
-    fireEvent.change(screen.getByLabelText("Infection rate step 1"), {
-      target: { value: 3 },
-    });
     fireEvent.click(
-      screen.getByRole("button", { name: "Confirm configuration" }),
+      screen.getByRole("button", { name: "Confirm game details" }),
     );
     expect(stored().game.config.rates[0]).toBe(3);
     expect(stored().game.config.events.map((event) => event.name)).toEqual([
@@ -138,7 +144,7 @@ describe("tracker UI integration", () => {
   it("keeps manually entered event names available when editing existing setup", () => {
     localStorage.setItem(E.STORAGE_KEY, JSON.stringify(E.fresh(cfg())));
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Game details" }));
     expect(
       screen
         .getByRole("button", { name: "Observed Event" })
@@ -146,7 +152,7 @@ describe("tracker UI integration", () => {
     ).toBe("true");
     expect(screen.getByText("1 / 1 selected")).toBeTruthy();
   });
-  it("opens configuration as a setup tab without resetting progress and confirms only saved changes", () => {
+  it("saves configuration independently, leaving setup progress and observations intact", () => {
     const game = E.init(cfg());
     E.confirmSetupStep(game, "board");
     E.drawInfection(game, "c0");
@@ -154,53 +160,82 @@ describe("tracker UI integration", () => {
       E.STORAGE_KEY,
       JSON.stringify({ version: 1, game, history: [] }),
     );
-    render(<App />);
+    const view = render(<App />);
     const button = (name: string) =>
       screen.getByRole("button", { name }) as HTMLButtonElement;
-    const confirm = vi.mocked(window.confirm);
-    expect(screen.queryByRole("button", { name: "Change setup" })).toBeNull();
-    expect(
-      screen.getByRole("heading", { name: "Special rules & extra setup" }),
-    ).toBeTruthy();
-    fireEvent.click(button("Configuration"));
-    expect(button("Configuration").getAttribute("aria-pressed")).toBe("true");
-    expect(button("Save configuration").disabled).toBe(true);
-    expect(confirm).not.toHaveBeenCalled();
-    expect(stored().game).toEqual(game);
-    fireEvent.click(button("Guided setup"));
-    expect(
-      screen.getByRole("heading", { name: "Special rules & extra setup" }),
-    ).toBeTruthy();
-    fireEvent.click(button("Configuration"));
-    fireEvent.change(screen.getByLabelText("Initial infection cards"), {
-      target: { value: 2 },
-    });
-    expect(button("Save configuration").disabled).toBe(false);
-    confirm.mockReturnValue(false);
-    fireEvent.click(button("Save configuration"));
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(stored().game).toEqual(game);
-    expect(button("Configuration").getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(button("Guided setup"));
     fireEvent.click(button("Configuration"));
     expect(button("Save configuration").disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Initial infection cards"), {
+    expect(screen.queryByLabelText("Player count")).toBeNull();
+    expect(screen.queryByLabelText("Funding / selected events")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Default initial infection cards"), {
       target: { value: 2 },
     });
-    confirm.mockReturnValue(true);
+    fireEvent.change(screen.getByLabelText("Default hand limit"), {
+      target: { value: 6 },
+    });
     fireEvent.click(button("Save configuration"));
-    expect(stored().game.config.initialInfections).toBe(2);
-    expect(stored().game.infectionDiscard).toEqual([]);
-    expect(stored().game.setup?.confirmed).toEqual([]);
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(stored().game).toEqual(game);
+    expect(button("Save configuration").disabled).toBe(true);
+    view.unmount();
+    render(<App />);
+    expect(stored().game).toEqual(game);
+    fireEvent.click(button("Reset"));
+    expect(localStorage.getItem(E.STORAGE_KEY)).toBeNull();
     expect(
-      screen.getByRole("heading", { name: "Prepare the board" }),
-    ).toBeTruthy();
+      (screen.getByLabelText("Initial infection cards") as HTMLInputElement)
+        .value,
+    ).toBe("2");
+    expect(screen.getByText("0 / 0 selected")).toBeTruthy();
+    fireEvent.click(button("Confirm game details"));
+    const fresh = stored().game;
+    expect(fresh.config.initialInfections).toBe(2);
+    expect(fresh.config.handLimit).toBe(6);
+    expect(fresh.config.events).toEqual([]);
+    expect(fresh.config.eventCatalogue).toContain("Observed Event");
+    expect(fresh.infectionDiscard).toEqual([]);
+    expect(fresh.setup?.confirmed).toEqual([]);
+    expect(fresh.setup?.order).toEqual([]);
+    expect(E.getCharacterAssignments(fresh)).toEqual([null, null]);
+  });
+  it("keeps saved character availability but clears per-game choices on reset", () => {
+    render(<App />);
+    const click = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+    click("Configuration");
+    const roles = within(
+      screen.getByRole("group", { name: "Default available characters" }),
+    );
+    fireEvent.click(roles.getByRole("button", { name: "Medic" }));
+    fireEvent.click(screen.getByText("Add a revealed character"));
+    fireEvent.change(screen.getByLabelText("Additional character name"), {
+      target: { value: "My revealed role" },
+    });
+    click("Add character");
+    click("Save configuration");
+    click("Game details");
+    fireEvent.change(screen.getByLabelText("Funding / selected events"), {
+      target: { value: 1 },
+    });
+    click("Forecast");
+    click("Confirm game details");
+    expect(stored().game.config.characters).not.toContain("Medic");
+    expect(stored().game.config.characters).toContain("My revealed role");
+    click("Board & players");
+    click("Randomize characters");
+    click("Reset");
+    click("Confirm game details");
+    expect(E.getCharacterAssignments(stored().game)).toEqual([null, null]);
+    expect(stored().game.config.events).toEqual([]);
+    expect(stored().game.config.characters).toContain("My revealed role");
+    expect(
+      JSON.parse(localStorage.getItem(CONFIGURATION_KEY)!).characters,
+    ).not.toContain("Medic");
   });
   it("configures catalogue, records initial observations, tracks draws, restores & undoes", () => {
     const view = render(<App />);
-    expect(
-      screen.getByRole("heading", { name: "Set up your decks" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Game setup" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
     fireEvent.click(screen.getByText("Edit city catalogue"));
     for (const color of E.COLORS)
       fireEvent.change(
@@ -214,6 +249,8 @@ describe("tracker UI integration", () => {
           },
         },
       );
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Game details" }));
     fireEvent.change(screen.getByLabelText("Starting cards per player"), {
       target: { value: 0 },
     });
@@ -225,7 +262,7 @@ describe("tracker UI integration", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Confirm configuration" }),
+      screen.getByRole("button", { name: "Confirm game details" }),
     );
     for (const name of [
       "Confirm board ready",
@@ -277,9 +314,22 @@ describe("tracker UI integration", () => {
     expect(screen.getByRole("heading", { name: "Deck tracker" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
     expect(stored().game.pending).toBe(1);
+    const beforeConfiguration = stored();
+    fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
+    fireEvent.change(screen.getByLabelText("Default hand limit"), {
+      target: { value: 8 },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(stored()).toEqual(beforeConfiguration);
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(screen.getByRole("heading", { name: "Game setup" })).toBeTruthy();
-    expect(stored().game.config.cities).toHaveLength(48);
+    expect(localStorage.getItem(E.STORAGE_KEY)).toBeNull();
+    expect(
+      JSON.parse(localStorage.getItem(CONFIGURATION_KEY)!).cities,
+    ).toHaveLength(48);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm game details" }),
+    );
     expect(stored().history).toHaveLength(0);
   });
   it("guides setup one acknowledgement at a time and shares progress with manual sections", () => {
@@ -854,8 +904,6 @@ describe("tracker UI integration", () => {
       screen.getByRole("button", { name: "Clear unreadable save" }),
     );
     expect(localStorage.getItem(E.STORAGE_KEY)).toBeNull();
-    expect(
-      screen.getByRole("heading", { name: "Set up your decks" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Game setup" })).toBeTruthy();
   });
 });

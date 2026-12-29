@@ -1,0 +1,82 @@
+// App configuration is independent of the observed game and its undo history.
+import * as E from "./engine";
+import { DEFAULT_CITIES } from "./cityCatalogue";
+import { INITIAL_EVENTS } from "./eventCatalogue";
+import { STARTING_CHARACTERS } from "./characterCatalogue";
+
+export const CONFIGURATION_KEY = "deck-companion-configuration-v1";
+export type Configuration = {
+  cities: E.City[];
+  eventCatalogue: string[];
+  characterCatalogue: string[];
+  characters: string[];
+  initialInfections: number;
+  rates: number[];
+  handLimit: number;
+};
+const unique = (names: readonly string[]) =>
+  names.filter(
+    (name, i) =>
+      names.findIndex(
+        (other) => other.trim().toLowerCase() === name.trim().toLowerCase(),
+      ) === i,
+  );
+
+// Older saves stored catalogues inside the game. Recover those without
+// treating the last game's event choices, roles, rules or order as defaults.
+export function configurationFromGame(game?: E.Config): Configuration {
+  return {
+    cities:
+      game?.cities ??
+      E.COLORS.flatMap((color, i) =>
+        DEFAULT_CITIES[color].map((name, j) => ({
+          id: "city-" + i + "-" + j,
+          name,
+          color,
+        })),
+      ),
+    eventCatalogue: unique([
+      ...INITIAL_EVENTS,
+      ...(game?.eventCatalogue ?? []),
+      ...(game?.events.map((e) => e.name) ?? []),
+    ]),
+    characterCatalogue: unique([
+      ...STARTING_CHARACTERS,
+      ...(game?.characterCatalogue ?? []),
+      ...(game?.characters ?? []),
+    ]),
+    characters: game?.characters ?? [...STARTING_CHARACTERS],
+    initialInfections: 9,
+    rates: game?.rates ?? [2, 2, 2, 3, 3, 4],
+    handLimit: E.DEFAULT_HAND_LIMIT,
+  };
+}
+
+export function newGameConfig(
+  config: Configuration,
+  players = ["Player 1", "Player 2"],
+): E.Config {
+  return {
+    ...structuredClone(config),
+    players: [...players],
+    handSize:
+      ({ 2: 4, 3: 3, 4: 2 } as Record<number, number>)[players.length] ?? 4,
+    events: [],
+  };
+}
+
+export function validateConfiguration(config: Configuration): Configuration {
+  E.assert(
+    Array.isArray(config.eventCatalogue) &&
+      Array.isArray(config.characterCatalogue) &&
+      Array.isArray(config.characters) &&
+      Number.isInteger(config.handLimit),
+    "Invalid saved configuration.",
+  );
+  E.assert(
+    config.characters.every((name) => config.characterCatalogue.includes(name)),
+    "Available characters must be in the character catalogue.",
+  );
+  E.init(newGameConfig(config));
+  return config;
+}
