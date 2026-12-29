@@ -1066,3 +1066,7 @@ footer {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.configuration-description {
+  margin: 0 0 16px;
+}

@@ -91,20 +91,70 @@ describe("tracker UI integration", () => {
       "One Quiet Night",
     ]);
     expect(stored().game.playerDeck).toHaveLength(49);
-    fireEvent.click(screen.getByRole("button", { name: "Change setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
     expect(btn("One Quiet Night").getAttribute("aria-pressed")).toBe("true");
     expect(btn("Forecast").getAttribute("aria-pressed")).toBe("false");
   });
   it("keeps manually entered event names available when editing existing setup", () => {
     localStorage.setItem(E.STORAGE_KEY, JSON.stringify(E.fresh(cfg())));
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Change setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Configuration" }));
     expect(
       screen
         .getByRole("button", { name: "Observed Event" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
     expect(screen.getByText("1 / 1 selected")).toBeTruthy();
+  });
+  it("opens configuration as a setup tab without resetting progress and confirms only saved changes", () => {
+    const game = E.init(cfg());
+    E.confirmSetupStep(game, "board");
+    E.drawInfection(game, "c0");
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    render(<App />);
+    const button = (name: string) =>
+      screen.getByRole("button", { name }) as HTMLButtonElement;
+    const confirm = vi.mocked(window.confirm);
+    expect(screen.queryByRole("button", { name: "Change setup" })).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Special rules & extra setup" }),
+    ).toBeTruthy();
+    fireEvent.click(button("Configuration"));
+    expect(button("Configuration").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Save configuration").disabled).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(stored().game).toEqual(game);
+    fireEvent.click(button("Guided setup"));
+    expect(
+      screen.getByRole("heading", { name: "Special rules & extra setup" }),
+    ).toBeTruthy();
+    fireEvent.click(button("Configuration"));
+    fireEvent.change(screen.getByLabelText("Initial infection cards"), {
+      target: { value: 2 },
+    });
+    expect(button("Save configuration").disabled).toBe(false);
+    confirm.mockReturnValue(false);
+    fireEvent.click(button("Save configuration"));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(stored().game).toEqual(game);
+    expect(button("Configuration").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(button("Guided setup"));
+    fireEvent.click(button("Configuration"));
+    expect(button("Save configuration").disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Initial infection cards"), {
+      target: { value: 2 },
+    });
+    confirm.mockReturnValue(true);
+    fireEvent.click(button("Save configuration"));
+    expect(stored().game.config.initialInfections).toBe(2);
+    expect(stored().game.infectionDiscard).toEqual([]);
+    expect(stored().game.setup?.confirmed).toEqual([]);
+    expect(
+      screen.getByRole("heading", { name: "Prepare the board" }),
+    ).toBeTruthy();
   });
   it("configures catalogue, records initial observations, tracks draws, restores & undoes", () => {
     const view = render(<App />);

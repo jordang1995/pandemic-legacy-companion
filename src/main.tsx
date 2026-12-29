@@ -121,14 +121,15 @@ const defaults = (config?: E.Config) => ({
 function SetupForm({
   onStart,
   initial,
-  onCancel,
+  onTab,
 }: {
   onStart: (c: E.Config) => void;
   initial?: E.Config;
-  onCancel?: () => void;
+  onTab: (tab: SetupTab) => void;
 }) {
   const [form, setForm] = useState(() => defaults(initial)),
     [error, setError] = useState("");
+  const dirty = JSON.stringify(form) !== JSON.stringify(defaults(initial));
   const total = form.cities.reduce((n, s) => n + split(s).length, 0);
   const allEventNames = [
     ...INITIAL_EVENTS,
@@ -145,6 +146,7 @@ function SetupForm({
   const selectedCount = form.events.length;
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (initial && !dirty) return;
     try {
       const events = form.events;
       E.assert(
@@ -178,14 +180,25 @@ function SetupForm({
   }
   return (
     <main className="setup-main">
-      <section className="intro">
-        <span className="eyebrow">NEW GAME</span>
-        <h1>Set up your decks</h1>
-        <p>
-          Confirm the prefilled city names match your physical decks, then
-          choose your funded events. Nothing is drawn digitally.
-        </p>
+      <section className="game-heading">
+        <div>
+          <span className="eyebrow">
+            {initial ? "SETUP IN PROGRESS" : "NEW GAME"}
+          </span>
+          <h1>{initial ? "Game setup" : "Set up your decks"}</h1>
+        </div>
       </section>
+      <SetupNavigation
+        tab="configuration"
+        onTab={onTab}
+        configured={!!initial}
+      />
+      <p className="muted configuration-description">
+        Confirm the city catalogue, players, events, and deck settings against
+        your physical game.
+        {initial &&
+          " Viewing configuration does not change your current setup."}
+      </p>
       <form onSubmit={submit} className="setup-layout">
         <section className="panel">
           <div className="section-head">
@@ -406,25 +419,59 @@ function SetupForm({
               {error}
             </p>
           )}
-          {onCancel && (
-            <button type="button" className="secondary" onClick={onCancel}>
-              Cancel
-            </button>
+          {initial && dirty && (
+            <p className="notice">
+              Saving changes restarts setup. Unsaved changes are discarded if
+              you leave this tab.
+            </p>
           )}
-          <button className="primary">Confirm configuration</button>
+          <button className="primary" disabled={!!initial && !dirty}>
+            {initial ? "Save configuration" : "Confirm configuration"}
+          </button>
         </div>
       </form>
     </main>
   );
 }
-type SetupTab = "guided" | "board" | "infection" | "player" | "review";
+type SetupTab =
+  | "configuration"
+  | "guided"
+  | "board"
+  | "infection"
+  | "player"
+  | "review";
 const SETUP_TABS: { id: SetupTab; label: string }[] = [
+  { id: "configuration", label: "Configuration" },
   { id: "guided", label: "Guided setup" },
   { id: "board", label: "Board & players" },
   { id: "infection", label: "Infection setup" },
   { id: "player", label: "Player deck setup" },
   { id: "review", label: "Review & start" },
 ];
+function SetupNavigation({
+  tab,
+  onTab,
+  configured = true,
+}: {
+  tab: SetupTab;
+  onTab: (tab: SetupTab) => void;
+  configured?: boolean;
+}) {
+  return (
+    <nav aria-label="Setup sections" className="tabs">
+      {SETUP_TABS.map(({ id, label }) => (
+        <button
+          key={id}
+          aria-pressed={tab === id}
+          disabled={!configured && id !== "configuration"}
+          onClick={() => onTab(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </nav>
+  );
+}
 const SETUP_INFO: Record<
   E.SetupStep,
   { title: string; tab: SetupTab; confirm: string }
@@ -1332,14 +1379,12 @@ function SetupReview({ g, onFinish }: { g: E.Game; onFinish: () => void }) {
 function Starting({
   g,
   act,
-  onEdit,
   tab,
   onTab,
   onFinish,
 }: {
   g: E.Game;
   act: Action;
-  onEdit: () => void;
   tab: SetupTab;
   onTab: (tab: SetupTab) => void;
   onFinish: () => void;
@@ -1359,17 +1404,8 @@ function Starting({
           <span className="eyebrow">SETUP IN PROGRESS</span>
           <h1>Game setup</h1>
         </div>
-        <button className="secondary" onClick={onEdit}>
-          Change setup
-        </button>
       </section>
-      <nav aria-label="Setup sections" className="tabs">
-        {SETUP_TABS.map(({ id, label }) => (
-          <button key={id} aria-pressed={tab === id} onClick={() => onTab(id)}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      <SetupNavigation tab={tab} onTab={onTab} />
       <div className="setup-guide-layout">
         <div className="column">
           {tab === "guided" && current && (
@@ -2700,7 +2736,6 @@ export function App() {
     [tab, setTab] = useState<"turn" | "infection" | "player" | "history">(
       "turn",
     ),
-    [editing, setEditing] = useState(false),
     [setupTab, setSetupTab] = useState<SetupTab>("guided"),
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
@@ -2731,12 +2766,31 @@ export function App() {
   const start = (c: E.Config) => {
     setSave(E.fresh(c));
     setBlocked(false);
-    setEditing(false);
     setError("");
     setTab("turn");
     setSetupTab("guided");
   };
   const g = save?.game;
+  const saveConfiguration = (config: E.Config) => {
+    const setup = g && E.setupProgress(g);
+    const hasProgress =
+      !!g &&
+      (!!save?.history.length ||
+        g.hands.some((hand) => hand.length > 0) ||
+        g.initialDrawn > 0 ||
+        !!setup?.confirmed.length ||
+        !!setup?.order.length ||
+        !!setup?.extraConfirmed?.length ||
+        E.getCharacterAssignments(g).some(Boolean));
+    if (
+      hasProgress &&
+      !confirm(
+        "Saving configuration changes will restart setup and clear recorded cards, setup choices, confirmations, and undo history. Continue?",
+      )
+    )
+      return;
+    start(config);
+  };
   const reset = () => {
     if (
       g &&
@@ -2767,16 +2821,12 @@ export function App() {
                 </span>
                 <button
                   className="header-button"
-                  disabled={!save?.history.length || editing}
+                  disabled={!save?.history.length}
                   onClick={() => undo()}
                 >
                   ↶ Undo
                 </button>
-                <button
-                  className="header-button"
-                  disabled={editing}
-                  onClick={reset}
-                >
+                <button className="header-button" onClick={reset}>
                   Reset
                 </button>
               </>
@@ -2825,11 +2875,12 @@ export function App() {
             </button>
           </section>
         </main>
-      ) : !g || editing ? (
+      ) : !g || (!g.ready && setupTab === "configuration") ? (
         <SetupForm
+          key={g ? JSON.stringify(g.config) : "new-game"}
           initial={g?.config}
-          onStart={start}
-          onCancel={g ? () => setEditing(false) : undefined}
+          onStart={saveConfiguration}
+          onTab={setSetupTab}
         />
       ) : !g.ready ? (
         <Starting
@@ -2840,15 +2891,6 @@ export function App() {
           onFinish={() => {
             act("Complete setup", E.finishGuidedSetup);
             setTab("turn");
-          }}
-          onEdit={() => {
-            if (
-              !save?.history.length ||
-              confirm(
-                "Changing configuration will reset recorded starting cards and setup confirmations. Continue?",
-              )
-            )
-              setEditing(true);
           }}
         />
       ) : (
