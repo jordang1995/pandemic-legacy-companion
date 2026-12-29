@@ -883,24 +883,34 @@ function Player({
   setDraws: (n: number) => void;
 }) {
   const [player, setPlayer] = useState(0),
-    [handCard, setHandCard] = useState(""),
+    [handCards, setHandCards] = useState<string[]>([]),
     [recover, setRecover] = useState("");
   const cards = E.playerCards(g.config),
     get = (id: string) => cards.find((c) => c.id === id),
     name = (id: string) => get(id)?.name ?? "Epidemic";
-  const belongs = g.hands[player]?.includes(handCard);
+  const selectedCards = g.hands[player].filter((id) => handCards.includes(id));
+  const hasSelection = selectedCards.length > 0;
+  useEffect(() => {
+    setHandCards((previous) => {
+      const current = previous.filter((id) => g.hands[player].includes(id));
+      return current.length === previous.length ? previous : current;
+    });
+  }, [g.hands, player]);
   function moveSelected(to: number | "discard" | "removed") {
-    if (!belongs) return;
+    if (!hasSelection) return;
     const destination =
       typeof to === "number"
         ? g.config.players[to]
         : to === "discard"
           ? "discard"
           : "removed from game";
-    act("Move " + name(handCard) + " to " + destination, (g) =>
-      E.moveHand(g, player, handCard, to),
+    act(
+      "Move " + selectedCards.map(name).join(", ") + " to " + destination,
+      (g) => {
+        for (const id of selectedCards) E.moveHand(g, player, id, to);
+      },
     );
-    setHandCard("");
+    setHandCards([]);
   }
   return (
     <div className="two-col">
@@ -917,7 +927,7 @@ function Player({
                 aria-pressed={player === i}
                 onClick={() => {
                   setPlayer(i);
-                  setHandCard("");
+                  setHandCards([]);
                 }}
               >
                 {n} <span>{g.hands[i].length}</span>
@@ -962,9 +972,13 @@ function Player({
             {g.hands[player].map((id) => (
               <button
                 key={id}
-                aria-pressed={handCard === id}
+                aria-pressed={selectedCards.includes(id)}
                 onClick={() =>
-                  setHandCard((selected) => (selected === id ? "" : id))
+                  setHandCards((selected) =>
+                    selected.includes(id)
+                      ? selected.filter((card) => card !== id)
+                      : [...selected, id],
+                  )
                 }
               >
                 <Dot card={get(id)!} />
@@ -972,22 +986,40 @@ function Player({
               </button>
             ))}
           </div>
-          <p className="muted" aria-live="polite">
-            {belongs
-              ? "Move " + name(handCard) + " to:"
-              : g.hands[player].length
-                ? "Select a card to move it."
-                : "No cards in hand."}
-          </p>
+          <div className="section-head">
+            <p className="muted" aria-live="polite">
+              {selectedCards.length === 1
+                ? "Move " + name(selectedCards[0]) + " to:"
+                : hasSelection
+                  ? selectedCards.length + " cards selected"
+                  : g.hands[player].length
+                    ? "Select one or more cards to move."
+                    : "No cards in hand."}
+            </p>
+            {hasSelection && (
+              <button
+                className="secondary small"
+                onClick={() => setHandCards([])}
+              >
+                Clear selection
+              </button>
+            )}
+          </div>
           <div
             className="actions hand-actions"
             role="group"
-            aria-label="Move selected card"
+            aria-label="Move selected cards"
           >
-            <button disabled={!belongs} onClick={() => moveSelected("discard")}>
+            <button
+              disabled={!hasSelection}
+              onClick={() => moveSelected("discard")}
+            >
               Discard / play / spend
             </button>
-            <button disabled={!belongs} onClick={() => moveSelected("removed")}>
+            <button
+              disabled={!hasSelection}
+              onClick={() => moveSelected("removed")}
+            >
               Remove from game
             </button>
             {g.config.players.map(
@@ -995,7 +1027,7 @@ function Player({
                 i !== player && (
                   <button
                     key={i}
-                    disabled={!belongs}
+                    disabled={!hasSelection}
                     onClick={() => moveSelected(i)}
                   >
                     Give to {n}

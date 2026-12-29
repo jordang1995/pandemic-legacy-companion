@@ -171,6 +171,48 @@ describe("tracker UI integration", () => {
     expect(stored().game.playerRemoved).not.toContain("c3");
     expect(remove.disabled).toBe(true);
   });
+  it("allows multiple hand cards to be toggled, moved together, and undone as one action", () => {
+    const game = E.init(cfg());
+    E.drawInfection(game, "c0");
+    E.finishSetup(game);
+    for (const id of ["c1", "c2", "c3", "c4", "c5", "c6"])
+      E.drawPlayer(game, 0, id);
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Player deck" }));
+    const card = (i: number) =>
+      screen.getByRole("button", { name: "Blue City 0" + i });
+    const choose = (...ids: number[]) =>
+      ids.forEach((id) => fireEvent.click(card(id)));
+    choose(1, 2, 3, 3);
+    expect(card(1).getAttribute("aria-pressed")).toBe("true");
+    expect(card(2).getAttribute("aria-pressed")).toBe("true");
+    expect(card(3).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByText("2 cards selected")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Give to Two" }));
+    expect(stored().game.hands[1]).toEqual(["c1", "c2"]);
+    expect(stored().history).toHaveLength(1);
+    choose(3, 4);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Discard / play / spend" }),
+    );
+    expect(stored().game.playerDiscard).toEqual(["c3", "c4"]);
+    choose(5, 6);
+    fireEvent.click(screen.getByRole("button", { name: "Remove from game" }));
+    expect(stored().game.playerRemoved).toEqual(["c5", "c6"]);
+    expect(stored().history).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
+    expect(stored().game.playerRemoved).toEqual([]);
+    expect(stored().game.hands[0]).toEqual(["c5", "c6"]);
+    expect(stored().history).toHaveLength(2);
+    choose(5, 6);
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(card(5).getAttribute("aria-pressed")).toBe("false");
+    expect(card(6).getAttribute("aria-pressed")).toBe("false");
+  });
   it("retains corrupt local save until explicitly cleared", () => {
     localStorage.setItem(E.STORAGE_KEY, "not valid json");
     render(<App />);
