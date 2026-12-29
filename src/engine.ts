@@ -13,18 +13,6 @@ export type Config = {
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
 export type TurnPhase = "actions" | "draw" | "hand" | "infection" | "complete";
-export type GuideCheckpoint = {
-  kind:
-    | "epidemic-rate"
-    | "epidemic-bottom"
-    | "epidemic-board"
-    | "epidemic-outbreaks"
-    | "epidemic-intensify"
-    | "epidemic-complete"
-    | "infection-board"
-    | "infection-outbreaks";
-  city?: string;
-};
 export type TurnGuide = {
   number: number;
   player: number;
@@ -36,7 +24,7 @@ export type TurnGuide = {
   handLimitCorrected?: true;
   paused: boolean;
   deferSkip: boolean;
-  checkpoint?: GuideCheckpoint;
+  lastInfection?: string;
 };
 export type Game = {
   config: Config;
@@ -260,8 +248,7 @@ function maybeFinishDraw(g: Game) {
     !g.guide.paused &&
     g.guide.phase === "draw" &&
     g.guide.drawn === 2 &&
-    !g.pending &&
-    !g.guide.checkpoint
+    !g.pending
   )
     g.guide.phase = "hand";
 }
@@ -294,13 +281,14 @@ export function beginInfection(g: Game) {
   t.infected = 0;
   t.infectionTarget = rate(g);
   t.deferSkip = false;
+  delete t.lastInfection;
 }
-function trackInfection(g: Game, skipped: boolean) {
+function trackInfection(g: Game, skipped: boolean, city?: string) {
   const t = g.guide;
   if (!t || t.paused) return;
   // Observations recorded on a manual page can satisfy the next guided step.
   if (t.phase === "hand" && !excessHands(g).length) beginInfection(g);
-  if (t.phase !== "infection" || t.checkpoint) {
+  if (t.phase !== "infection") {
     t.paused = true;
     return;
   }
@@ -314,6 +302,7 @@ function trackInfection(g: Game, skipped: boolean) {
     return;
   }
   t.infected++;
+  t.lastInfection = city;
   if (t.infected === t.infectionTarget) {
     t.phase = "complete";
     t.deferSkip = false;
@@ -425,74 +414,7 @@ export function drawInfection(g: Game, id: string) {
   takeEdge(g, "top", id);
   g.infectionDiscard.push(id);
   if (!g.ready) g.initialDrawn++;
-  else trackInfection(g, false);
-}
-// The physical-only confirmations are saved as guide metadata, independently
-// of card observations. Legacy games resume from their known deck position.
-export function guideCheckpoint(g: Game): GuideCheckpoint | undefined {
-  const t = g.guide;
-  if (!t || t.paused) return;
-  if (t.checkpoint) return t.checkpoint;
-  if (t.phase === "draw" && t.drawn === 2 && g.pending)
-    return { kind: g.intensifying ? "epidemic-board" : "epidemic-rate" };
-}
-export function guidedDrawInfection(g: Game, id: string) {
-  const t = g.guide;
-  assert(
-    t && !t.paused && t.phase === "infection" && !guideCheckpoint(g),
-    "Confirm the current physical step first.",
-  );
-  const deferredSkip = t.deferSkip;
-  drawInfection(g, id);
-  // Even the final card needs its board-effects confirmations.
-  t.phase = "infection";
-  t.deferSkip = deferredSkip;
-  t.checkpoint = { kind: "infection-board", city: id };
-}
-export function guidedRecordEpidemicBottom(g: Game, bottom: string) {
-  assert(
-    guideCheckpoint(g)?.kind === "epidemic-bottom",
-    "Confirm the physical rate marker first.",
-  );
-  recordEpidemicBottom(g, bottom);
-}
-export function advanceGuideCheckpoint(g: Game) {
-  const t = g.guide;
-  const step = guideCheckpoint(g);
-  assert(t && step, "No physical confirmation is pending.");
-  const advance = (kind: GuideCheckpoint["kind"]) => {
-    t.checkpoint = { ...step, kind };
-  };
-  switch (step.kind) {
-    case "epidemic-rate":
-      advance("epidemic-bottom");
-      break;
-    case "epidemic-bottom":
-      throw new Error("Record the observed bottom card.");
-    case "epidemic-board":
-      advance("epidemic-outbreaks");
-      break;
-    case "epidemic-outbreaks":
-      advance("epidemic-intensify");
-      break;
-    case "epidemic-intensify":
-      intensify(g, true);
-      break;
-    case "epidemic-complete":
-      delete t.checkpoint;
-      maybeFinishDraw(g);
-      break;
-    case "infection-board":
-      advance("infection-outbreaks");
-      break;
-    case "infection-outbreaks":
-      delete t.checkpoint;
-      if (t.infected === t.infectionTarget) {
-        t.phase = "complete";
-        t.deferSkip = false;
-      }
-      break;
-  }
+  else trackInfection(g, false, id);
 }
 export function recordEpidemicBottom(g: Game, bottom: string) {
   assert(
@@ -505,20 +427,15 @@ export function recordEpidemicBottom(g: Game, bottom: string) {
   g.intensifying = true;
   const t = g.guide;
   if (t && !t.paused && t.phase === "draw" && t.drawn === 2)
-    t.checkpoint = { kind: "epidemic-board", city: bottom };
+    t.lastInfection = bottom;
 }
-export function intensify(g: Game, guided = false) {
+export function intensify(g: Game) {
   assert(g.intensifying && g.pending > 0, "No intensify step is pending.");
   if (g.infectionDiscard.length)
     g.layers.unshift({ cards: [...g.infectionDiscard], known: false });
   g.infectionDiscard = [];
   g.pending--;
   g.intensifying = false;
-  const t = g.guide;
-  if (t && !t.paused && t.phase === "draw" && t.drawn === 2) {
-    if (guided) t.checkpoint = { kind: "epidemic-complete" };
-    else delete t.checkpoint;
-  }
   maybeFinishDraw(g);
 }
 export function resolveEpidemic(g: Game, bottom: string) {
@@ -682,26 +599,11 @@ export function check(g: Game) {
         t.handLimit >= 1 &&
         t.handLimit <= 48 &&
         typeof t.paused === "boolean" &&
-        typeof t.deferSkip === "boolean",
+        typeof t.deferSkip === "boolean" &&
+        (t.lastInfection === undefined ||
+          g.config.cities.some((c) => c.id === t.lastInfection)),
       "Invalid guided turn progress.",
     );
-    if (t.checkpoint) {
-      const { kind, city } = t.checkpoint;
-      assert(
-        [
-          "epidemic-rate",
-          "epidemic-bottom",
-          "epidemic-board",
-          "epidemic-outbreaks",
-          "epidemic-intensify",
-          "epidemic-complete",
-          "infection-board",
-          "infection-outbreaks",
-        ].includes(kind) &&
-          (city === undefined || g.config.cities.some((c) => c.id === city)),
-        "Invalid guided physical confirmation.",
-      );
-    }
   }
   if (g.ready) {
     assert(
@@ -769,20 +671,54 @@ export function restore(raw: string): Save {
     "Unsupported save format.",
   );
   init(saved.game.config);
-  check(saved.game);
   // One-time correction of the old default, including every undo snapshot.
   // Explicitly configured limits on newer guides are preserved.
-  const correctOldLimit = (game: Game) => {
+  const migrateGuide = (game: Game) => {
+    const t = game.guide as
+      | (TurnGuide & {
+          checkpoint?: { kind: string; city?: string };
+        })
+      | undefined;
+    // Earlier guides required clicks for physical-only tasks. Preserve the
+    // actual observed cards and normalize any step that was waiting on a click.
+    if (t?.checkpoint) {
+      if (
+        t.checkpoint.city &&
+        game.config.cities.some((c) => c.id === t.checkpoint!.city)
+      )
+        t.lastInfection = t.checkpoint.city;
+      delete t.checkpoint;
+      if (!t.paused) {
+        if (t.phase === "draw" && t.drawn === 2 && !game.pending)
+          t.phase = "hand";
+        if (t.phase === "infection" && t.infected === t.infectionTarget) {
+          t.phase = "complete";
+          t.deferSkip = false;
+        }
+      }
+    }
     if (game.guide && !game.guide.handLimitCorrected) {
       if (game.guide.handLimit === 9) game.guide.handLimit = DEFAULT_HAND_LIMIT;
       game.guide.handLimitCorrected = true;
     }
   };
-  correctOldLimit(saved.game);
+  migrateGuide(saved.game);
+  check(saved.game);
   for (const entry of saved.history) {
     assert(typeof entry.label === "string", "Invalid history.");
+    migrateGuide(entry.game);
     check(entry.game);
-    correctOldLimit(entry.game);
   }
+  // Old acknowledgement-only actions are no longer meaningful undo targets.
+  // The intensify confirmation is deliberately retained: it changes the deck.
+  const oldAcknowledgements = new Set([
+    "Advance infection-rate marker: Marker advanced",
+    "Resolve infection on the board: Infection resolved",
+    "Resolve any outbreaks: Outbreaks resolved / none",
+    "Epidemic complete: Continue",
+  ]);
+  saved.history = saved.history.filter(
+    (entry) => !oldAcknowledgements.has(entry.label),
+  );
   return saved;
 }

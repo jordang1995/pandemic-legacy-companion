@@ -366,70 +366,95 @@ describe("guided observation flow", () => {
     expect(g.guide).toMatchObject({ phase: "infection", infected: 1 });
     E.check(g);
   });
-  it("keeps physical epidemic acknowledgements separate from observations and resumes a saved bottom draw", () => {
+  it("retains the last observed regular infection without blocking the next card", () => {
+    const g = ready();
+    E.alignGuide(g, 0, "infection", 2, 0, 7);
+    E.drawInfection(g, "c0");
+    expect(g.guide?.lastInfection).toBe("c0");
+    E.setSkip(g);
+    expect(E.skipDueNow(g)).toBe(false);
+    E.drawInfection(g, "c1");
+    expect(g.guide).toMatchObject({ phase: "complete", lastInfection: "c1" });
+    expect(E.skipDueNow(g)).toBe(true);
+    E.nextGuidedPlayer(g);
+    expect(g.guide?.lastInfection).toBeUndefined();
+    E.check(g);
+  });
+  it("migrates previous physical confirmations in current and undo states without repeating observations", () => {
+    const g = ready();
+    E.alignGuide(g, 0, "infection", 2, 0, 7);
+    E.drawInfection(g, "c0");
+    const oldOne = structuredClone(g);
+    delete oldOne.guide!.lastInfection;
+    Object.assign(oldOne.guide!, {
+      checkpoint: { kind: "infection-outbreaks", city: "c0" },
+    });
+    E.drawInfection(g, "c1");
+    const oldLast = structuredClone(g);
+    delete oldLast.guide!.lastInfection;
+    Object.assign(oldLast.guide!, {
+      phase: "infection",
+      checkpoint: { kind: "infection-board", city: "c1" },
+    });
+    const save = E.restore(
+      JSON.stringify({
+        version: 1,
+        game: oldLast,
+        history: [
+          { label: "Draw infection", game: oldOne },
+          {
+            label: "Resolve infection on the board: Infection resolved",
+            game: oldLast,
+          },
+        ],
+      }),
+    );
+    expect(save.game.guide).toMatchObject({
+      phase: "complete",
+      lastInfection: "c1",
+    });
+    expect(save.game.guide).not.toHaveProperty("checkpoint");
+    expect(save.game.infectionDiscard).toEqual(["c0", "c1"]);
+    expect(save.history.map((entry) => entry.label)).toEqual([
+      "Draw infection",
+    ]);
+    const undone = E.rewind(save, 0);
+    expect(undone.game.guide).toMatchObject({
+      phase: "infection",
+      lastInfection: "c0",
+    });
+    expect(undone.game.guide).not.toHaveProperty("checkpoint");
+    expect(undone.game.infectionDiscard).toEqual(["c0"]);
+  });
+  it("migrates a saved epidemic between physical steps and after intensify", () => {
     const g = ready();
     E.beginPlayerDraw(g);
     E.drawPlayer(g, 0, E.EPIDEMIC);
-    expect(E.guideCheckpoint(g)).toBeUndefined();
     regular(g);
-    expect(E.guideCheckpoint(g)?.kind).toBe("epidemic-rate");
-    expect(() => E.guidedRecordEpidemicBottom(g, "c47")).toThrow();
-    const original = structuredClone(g);
-    E.advanceGuideCheckpoint(g);
-    expect(g.rateIndex).toBe(original.rateIndex);
-    expect(g.layers).toEqual(original.layers);
-    expect(E.guideCheckpoint(g)?.kind).toBe("epidemic-bottom");
-    E.guidedRecordEpidemicBottom(g, "c47");
-    expect(g.rateIndex).toBe(1);
-    expect(g.pending).toBe(1);
-    const legacy = structuredClone(g);
-    delete legacy.guide!.checkpoint;
-    expect(
-      E.guideCheckpoint(
-        E.restore(JSON.stringify({ version: 1, game: legacy, history: [] }))
-          .game,
-      )?.kind,
-    ).toBe("epidemic-board");
-    E.advanceGuideCheckpoint(g);
-    E.advanceGuideCheckpoint(g);
-    expect(g.infectionDiscard).toEqual(["c47"]);
-    E.removeInfectionDiscard(g, "c47");
-    E.advanceGuideCheckpoint(g);
-    expect(g.pending).toBe(0);
-    expect(E.guideCheckpoint(g)?.kind).toBe("epidemic-complete");
-    expect(g.guide?.phase).toBe("draw");
-    E.advanceGuideCheckpoint(g);
-    expect(g.guide?.phase).toBe("hand");
-    expect(E.guideCheckpoint(g)).toBeUndefined();
-    E.check(g);
-  });
-  it("pauses guidance rather than advancing past an unresolved physical infection on manual observation", () => {
-    const g = ready();
-    E.alignGuide(g, 0, "infection", 2, 0, 7);
-    E.guidedDrawInfection(g, "c0");
-    expect(() => E.guidedDrawInfection(g, "c1")).toThrow();
-    E.drawInfection(g, "c1");
-    expect(g.infectionDiscard).toEqual(["c0", "c1"]);
-    expect(g.guide?.paused).toBe(true);
-    expect(E.guideCheckpoint(g)).toBeUndefined();
-    E.alignGuide(g, 0, "infection", 2, 2, 7);
-    expect(g.guide?.phase).toBe("complete");
-    E.check(g);
-  });
-  it("keeps a deferred skip for the following phase while the final infection confirmation is pending", () => {
-    const g = ready();
-    E.alignGuide(g, 0, "infection", 2, 0, 7);
-    E.guidedDrawInfection(g, "c0");
-    E.setSkip(g);
-    E.advanceGuideCheckpoint(g);
-    E.advanceGuideCheckpoint(g);
-    E.guidedDrawInfection(g, "c1");
-    expect(E.skipDueNow(g)).toBe(false);
-    E.advanceGuideCheckpoint(g);
-    E.advanceGuideCheckpoint(g);
-    expect(g.guide?.phase).toBe("complete");
-    expect(E.skipDueNow(g)).toBe(true);
-    E.check(g);
+    E.recordEpidemicBottom(g, "c47");
+    const oldBottom = structuredClone(g);
+    delete oldBottom.guide!.lastInfection;
+    Object.assign(oldBottom.guide!, {
+      checkpoint: { kind: "epidemic-outbreaks", city: "c47" },
+    });
+    const bottom = E.restore(
+      JSON.stringify({ version: 1, game: oldBottom, history: [] }),
+    ).game;
+    expect(bottom.guide).toMatchObject({ phase: "draw", lastInfection: "c47" });
+    expect(bottom.intensifying).toBe(true);
+    expect(bottom.rateIndex).toBe(1);
+    E.intensify(bottom);
+    expect(bottom.guide?.phase).toBe("hand");
+    Object.assign(bottom.guide!, {
+      phase: "draw",
+      checkpoint: { kind: "epidemic-complete" },
+    });
+    const done = E.restore(
+      JSON.stringify({ version: 1, game: bottom, history: [] }),
+    ).game;
+    expect(done.guide?.phase).toBe("hand");
+    expect(done.layers).toEqual(bottom.layers);
+    expect(done.rateIndex).toBe(1);
   });
   it("corrects old default hand limits in active and undo states without changing explicitly configured limits", () => {
     const g = ready();

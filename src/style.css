@@ -346,6 +346,20 @@ h3 {
 .action-panel {
   border-top: 4px solid var(--teal);
 }
+.physical-reminders {
+  background: var(--light);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 0.9rem;
+}
+.physical-reminders ul {
+  margin: 6px 0 0;
+  padding-left: 1.2rem;
+}
+.physical-reminders li + li {
+  margin-top: 4px;
+}
 .picker {
   display: grid;
   gap: 10px;

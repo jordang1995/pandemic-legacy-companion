@@ -280,7 +280,7 @@ describe("tracker UI integration", () => {
       screen.getByRole("button", { name: "Record observed epidemic" }),
     );
     expect(
-      screen.queryByRole("heading", { name: "Advance infection-rate marker" }),
+      screen.queryByRole("heading", { name: "Resolve epidemic" }),
     ).toBeNull();
     expect(stored().game.guide?.drawn).toBe(1);
     expect(stored().game.pending).toBe(1);
@@ -290,7 +290,7 @@ describe("tracker UI integration", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Blue City 01" }));
     expect(
-      screen.getByRole("heading", { name: "Advance infection-rate marker" }),
+      screen.getByRole("heading", { name: "Resolve epidemic" }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Two 1" }));
     fireEvent.click(
@@ -301,23 +301,27 @@ describe("tracker UI integration", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Skip next phase" }));
     expect(stored().game.skip).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Marker advanced" }));
+    expect(
+      screen.getByText(/physical infection-rate marker has advanced/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Marker advanced" }),
+    ).toBeNull();
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search Bottom card" }),
       { target: { value: "City 47" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Red City 47" }));
     expect(stored().game.intensifying).toBe(true);
-    expect(E.guideCheckpoint(stored().game)?.kind).toBe("epidemic-board");
-    fireEvent.click(screen.getByRole("button", { name: "Infection resolved" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Outbreaks resolved / none" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Record intensify" }));
     expect(
-      screen.getByRole("heading", { name: "Epidemic complete" }),
+      screen.getByText(
+        "Make sure the epidemic infection in City 47 is resolved.",
+      ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      screen.queryByRole("button", { name: "Infection resolved" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Record intensify" }));
     expect(stored().game.guide?.drawn).toBe(2);
     expect(stored().game.guide?.phase).toBe("hand");
     const proceed = screen.getByRole("button", {
@@ -362,7 +366,7 @@ describe("tracker UI integration", () => {
     expect(stored().game.pending).toBe(1);
     expect(stored().game.rateIndex).toBe(0);
     expect(
-      screen.queryByRole("heading", { name: "Advance infection-rate marker" }),
+      screen.queryByRole("heading", { name: "Resolve epidemic" }),
     ).toBeNull();
     view.unmount();
     render(<App />);
@@ -378,63 +382,71 @@ describe("tracker UI integration", () => {
       screen.queryByRole("button", { name: "Record observed epidemic" }),
     ).toBeNull();
     expect(
-      screen.getByRole("heading", { name: "Advance infection-rate marker" }),
+      screen.getByRole("heading", { name: "Resolve epidemic" }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Marker advanced" }));
+    expect(
+      screen.getByText(/physical infection-rate marker has advanced/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Marker advanced" }),
+    ).toBeNull();
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search Bottom card" }),
       { target: { value: "City 47" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Red City 47" }));
     expect(stored().game.intensifying).toBe(true);
-    expect(E.guideCheckpoint(stored().game)?.kind).toBe("epidemic-board");
-    fireEvent.click(screen.getByRole("button", { name: "Infection resolved" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Outbreaks resolved / none" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Record intensify" }));
     expect(
-      screen.getByRole("heading", { name: "Epidemic complete" }),
+      screen.getByText(
+        "Make sure the epidemic infection in City 47 is resolved.",
+      ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      screen.queryByRole("button", { name: "Infection resolved" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Record intensify" }));
     expect(stored().game.pending).toBe(1);
     expect(stored().game.rateIndex).toBe(1);
     expect(
-      screen.getByRole("heading", { name: "Advance infection-rate marker" }),
+      screen.getByRole("heading", { name: "Resolve epidemic" }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Marker advanced" }));
+    expect(
+      screen.getByText(/physical infection-rate marker has advanced/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Marker advanced" }),
+    ).toBeNull();
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search Bottom card" }),
       { target: { value: "City 46" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Red City 46" }));
     expect(stored().game.intensifying).toBe(true);
-    expect(E.guideCheckpoint(stored().game)?.kind).toBe("epidemic-board");
-    fireEvent.click(screen.getByRole("button", { name: "Infection resolved" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Outbreaks resolved / none" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Record intensify" }));
     expect(
-      screen.getByRole("heading", { name: "Epidemic complete" }),
+      screen.getByText(
+        "Make sure the epidemic infection in City 46 is resolved.",
+      ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      screen.queryByRole("button", { name: "Infection resolved" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Record intensify" }));
     expect(stored().game.pending).toBe(0);
     expect(stored().game.rateIndex).toBe(2);
     expect(
       screen.getByRole("heading", { name: "Review hand sizes" }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
-    expect(stored().game.pending).toBe(0);
-    expect(stored().game.rateIndex).toBe(2);
-    expect(
-      screen.getByRole("heading", { name: "Epidemic complete" }),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
     expect(stored().game.pending).toBe(1);
+    expect(stored().game.rateIndex).toBe(2);
     expect(stored().game.intensifying).toBe(true);
     expect(
-      screen.getByRole("heading", { name: "Shuffle infection discard" }),
+      screen.getByRole("button", { name: "Record intensify" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
+    expect(stored().game.rateIndex).toBe(1);
+    expect(
+      screen.getByRole("searchbox", { name: "Search Bottom card" }),
     ).toBeTruthy();
   });
   it("aligns an existing game without clearing cards and keeps guide in sync when navigating manually", () => {
@@ -479,13 +491,6 @@ describe("tracker UI integration", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Blue City 03" }));
     expect(stored().game.guide?.infected).toBe(1);
-    expect(
-      screen.queryByRole("searchbox", { name: "Search Top card" }),
-    ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Infection resolved" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Outbreaks resolved / none" }),
-    );
     fireEvent.click(screen.getByRole("button", { name: "Infection deck" }));
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search Top card" }),
@@ -495,7 +500,7 @@ describe("tracker UI integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Guided turn" }));
     expect(screen.getByRole("heading", { name: "Turn complete" })).toBeTruthy();
   });
-  it("requires separate physical confirmations after every guided infection and restores the step on reload and undo", () => {
+  it("shows reminders beside each infection picker without extra confirmations, including after reload and undo", () => {
     const game = E.init(cfg());
     E.drawInfection(game, "c0");
     E.finishSetup(game);
@@ -505,37 +510,38 @@ describe("tracker UI integration", () => {
       JSON.stringify({ version: 1, game, history: [] }),
     );
     const view = render(<App />);
+    expect(
+      screen.getByText("Draw and record one infection card."),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Blue City 01" }));
     expect(
-      screen.getByRole("heading", { name: "Resolve infection on the board" }),
+      screen.getByText(/infection in City 01 and any resulting outbreaks/),
     ).toBeTruthy();
-    expect(stored().game.infectionDiscard).toEqual(["c0", "c1"]);
-    fireEvent.click(screen.getByRole("button", { name: "Infection resolved" }));
+    expect(stored().history).toHaveLength(1);
+    expect(
+      screen.getByRole("searchbox", { name: "Search Top card" }),
+    ).toBeTruthy();
     view.unmount();
     render(<App />);
     expect(
-      screen.getByRole("heading", { name: "Resolve any outbreaks" }),
+      screen.getByText(/infection in City 01 and any resulting outbreaks/),
     ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 02" }));
+    expect(screen.getByRole("heading", { name: "Turn complete" })).toBeTruthy();
+    expect(
+      screen.getByText(/infection in City 02 and any resulting outbreaks/),
+    ).toBeTruthy();
+    expect(stored().history).toHaveLength(2);
+    expect(
+      screen.queryByRole("button", { name: "Outbreaks resolved / none" }),
+    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
     expect(
-      screen.getByRole("heading", { name: "Resolve infection on the board" }),
+      screen.getByText(/infection in City 01 and any resulting outbreaks/),
     ).toBeTruthy();
-    expect(stored().game.infectionDiscard).toEqual(["c0", "c1"]);
-    fireEvent.click(screen.getByRole("button", { name: "Infection resolved" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Outbreaks resolved / none" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Blue City 02" }));
-    expect(stored().game.guide?.infected).toBe(2);
-    expect(stored().game.guide?.phase).toBe("infection");
     expect(
-      screen.queryByRole("button", { name: "Start Two's turn" }),
-    ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Infection resolved" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Outbreaks resolved / none" }),
-    );
-    expect(screen.getByRole("heading", { name: "Turn complete" })).toBeTruthy();
+      screen.getByRole("searchbox", { name: "Search Top card" }),
+    ).toBeTruthy();
   });
   it("retains corrupt local save until explicitly cleared", () => {
     localStorage.setItem(E.STORAGE_KEY, "not valid json");
