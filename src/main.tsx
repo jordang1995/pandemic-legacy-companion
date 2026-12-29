@@ -1335,7 +1335,7 @@ function TurnAlignment({
   const [infected, setInfected] = useState(
     Math.min(t?.infected ?? 0, E.rate(g)),
   );
-  const [limit, setLimit] = useState(t?.handLimit ?? 9);
+  const [limit, setLimit] = useState(t?.handLimit ?? E.DEFAULT_HAND_LIMIT);
   const validPending = !g.pending || (phase === "draw" && drawn >= g.pending);
   return (
     <section className="panel">

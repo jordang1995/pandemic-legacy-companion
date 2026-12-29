@@ -276,7 +276,7 @@ describe("guided observation flow", () => {
       player: 0,
       phase: "actions",
       drawn: 0,
-      handLimit: 9,
+      handLimit: 7,
     });
     E.setHandLimit(g, 4);
     E.beginPlayerDraw(g);
@@ -365,6 +365,24 @@ describe("guided observation flow", () => {
     E.drawInfection(g, "c0");
     expect(g.guide).toMatchObject({ phase: "infection", infected: 1 });
     E.check(g);
+  });
+  it("corrects old default hand limits in active and undo states without changing explicitly configured limits", () => {
+    const g = ready();
+    expect(g.guide?.handLimit).toBe(7);
+    const old = structuredClone(g);
+    old.guide!.handLimit = 9;
+    delete old.guide!.handLimitCorrected;
+    const legacy: E.Save = {
+      version: 1,
+      game: old,
+      history: [{ label: "Old turn", game: structuredClone(old) }],
+    };
+    const restored = E.restore(JSON.stringify(legacy));
+    expect(restored.game.guide?.handLimit).toBe(7);
+    expect(E.rewind(restored, 0).game.guide?.handLimit).toBe(7);
+    expect(restored.game.hands).toEqual(g.hands);
+    E.setHandLimit(restored.game, 9);
+    expect(E.restore(JSON.stringify(restored)).game.guide?.handLimit).toBe(9);
   });
   it("persists guide progress and restores previous progress on undo; legacy saves need no migration", () => {
     const g = ready();

@@ -21,6 +21,7 @@ export type TurnGuide = {
   infected: number;
   infectionTarget: number;
   handLimit: number;
+  handLimitCorrected?: true;
   paused: boolean;
   deferSkip: boolean;
 };
@@ -48,6 +49,7 @@ export type History = { label: string; game: Game }[];
 export type Save = { version: 1; game: Game; history: History };
 export const STORAGE_KEY = "deck-companion-v1";
 export const EPIDEMIC = "@epidemic";
+export const DEFAULT_HAND_LIMIT = 7;
 export function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
@@ -153,7 +155,7 @@ export function finishSetup(g: Game) {
   );
   g.piles = makePiles(g.playerDeck.length);
   g.ready = true;
-  g.guide = newGuide(g, 0, 1, 9);
+  g.guide = newGuide(g, 0, 1, DEFAULT_HAND_LIMIT);
 }
 // Guided tracking is optional metadata, never a source of hidden deck order.
 function newGuide(
@@ -170,12 +172,13 @@ function newGuide(
     infected: 0,
     infectionTarget: rate(g),
     handLimit,
+    handLimitCorrected: true,
     paused: false,
     deferSkip: false,
   };
 }
 export function excessHands(g: Game): number[] {
-  const limit = g.guide?.handLimit ?? 9;
+  const limit = g.guide?.handLimit ?? DEFAULT_HAND_LIMIT;
   return g.hands.flatMap((h, i) => (h.length > limit ? [i] : []));
 }
 export function skipDueNow(g: Game): boolean {
@@ -229,6 +232,7 @@ export function setHandLimit(g: Game, limit: number) {
     "Enter a positive hand limit.",
   );
   g.guide.handLimit = limit;
+  g.guide.handLimitCorrected = true;
 }
 export function beginPlayerDraw(g: Game) {
   assert(
@@ -660,9 +664,19 @@ export function restore(raw: string): Save {
   );
   init(saved.game.config);
   check(saved.game);
+  // One-time correction of the old default, including every undo snapshot.
+  // Explicitly configured limits on newer guides are preserved.
+  const correctOldLimit = (game: Game) => {
+    if (game.guide && !game.guide.handLimitCorrected) {
+      if (game.guide.handLimit === 9) game.guide.handLimit = DEFAULT_HAND_LIMIT;
+      game.guide.handLimitCorrected = true;
+    }
+  };
+  correctOldLimit(saved.game);
   for (const entry of saved.history) {
     assert(typeof entry.label === "string", "Invalid history.");
     check(entry.game);
+    correctOldLimit(entry.game);
   }
   return saved;
 }
