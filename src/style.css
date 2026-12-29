@@ -1191,3 +1191,68 @@ footer {
   border-color: #e4b5b1;
   color: #982c28;
 }
+
+/* Required campaign and personal notifications */
+.alert-panels {
+  display: grid;
+  gap: 16px;
+}
+.alert-entry {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+.alert-entry h3 {
+  margin: 0;
+}
+.alert-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.alert-choices button[aria-pressed="true"] {
+  background: var(--light);
+  border-color: var(--teal);
+  color: var(--teal);
+}
+.alert-condition {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+.alert-condition legend {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 0 6px;
+}
+.alert-condition > * + * {
+  margin-top: 10px;
+}
+.alert-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.alert-interruption {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 24px 16px;
+}
+.alert-dialog {
+  width: min(100%, 600px);
+  border-top: 5px solid var(--danger);
+  box-shadow: 0 12px 45px #172b301b;
+  padding: clamp(20px, 4vw, 36px);
+}
+.alert-category {
+  color: var(--danger);
+  font-size: 0.85rem;
+  font-weight: 750;
+}
+.alert-dialog > button {
+  width: 100%;
+  margin-top: 20px;
+}

@@ -1,0 +1,534 @@
+import React, { useState } from "react";
+import * as A from "./alerts";
+
+type SaveAlerts = (next: A.AlertStore) => boolean;
+
+function Choices<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (value: T) => void;
+  label: string;
+}) {
+  return (
+    <div className="alert-choices" role="group" aria-label={label}>
+      {options.map(([key, name]) => (
+        <button
+          type="button"
+          key={key}
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+const DEFAULT_CONDITION: A.Condition = {
+  kind: "metric",
+  metric: "epidemics",
+  comparison: "atLeast",
+  value: 1,
+};
+const CONDITION_TYPES = [
+  ["stage", "Game stage"],
+  ["setup", "Setup step"],
+  ["phase", "Turn phase"],
+  ["metric", "Tracked count / value"],
+  ["card", "Card location"],
+] as const;
+function initialCondition(kind: A.Condition["kind"]): A.Condition {
+  switch (kind) {
+    case "stage":
+      return { kind, value: "setup" };
+    case "phase":
+      return { kind, value: "epidemic" };
+    case "setup":
+      return { kind, step: "board", status: "next" };
+    case "metric":
+      return { ...DEFAULT_CONDITION };
+    case "card":
+      return { kind, name: "", location: "hand" };
+  }
+}
+
+function ConditionEditor({
+  condition: c,
+  onChange,
+  index,
+  onRemove,
+  cardNames,
+}: {
+  condition: A.Condition;
+  onChange: (condition: A.Condition) => void;
+  index: number;
+  onRemove?: () => void;
+  cardNames: readonly string[];
+}) {
+  return (
+    <fieldset className="alert-condition">
+      <legend>Condition {index + 1}</legend>
+      <Choices
+        label={"Condition " + (index + 1) + " type"}
+        options={CONDITION_TYPES}
+        value={c.kind}
+        onChange={(kind) => onChange(initialCondition(kind))}
+      />
+      {c.kind === "stage" ? (
+        <Choices
+          label="Game stage"
+          options={A.LIFECYCLE_OPTIONS}
+          value={c.value}
+          onChange={(value) => onChange({ ...c, value })}
+        />
+      ) : c.kind === "phase" ? (
+        <Choices
+          label="Turn phase"
+          options={A.PHASE_OPTIONS}
+          value={c.value}
+          onChange={(value) => onChange({ ...c, value })}
+        />
+      ) : c.kind === "setup" ? (
+        <>
+          <label>
+            Setup step
+            <select
+              value={c.step}
+              onChange={(e) =>
+                onChange({ ...c, step: e.target.value as typeof c.step })
+              }
+            >
+              {Object.entries(A.ALERT_SETUP_STEPS).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Choices
+            label="Setup condition"
+            options={
+              [
+                ["next", "Is next"],
+                ["confirmed", "Confirmed"],
+              ] as const
+            }
+            value={c.status}
+            onChange={(status) => onChange({ ...c, status })}
+          />
+        </>
+      ) : c.kind === "card" ? (
+        <>
+          <label>
+            Card
+            <select
+              value={c.name}
+              onChange={(e) => onChange({ ...c, name: e.target.value })}
+            >
+              <option value="">Choose a known card</option>
+              {c.name && !cardNames.includes(c.name) && (
+                <option value={c.name}>{c.name}</option>
+              )}
+              {cardNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Choices
+            label="Observed location"
+            options={A.CARD_LOCATIONS}
+            value={c.location}
+            onChange={(location) => onChange({ ...c, location })}
+          />
+        </>
+      ) : (
+        <>
+          <label>
+            Tracked value
+            <select
+              value={c.metric}
+              onChange={(e) =>
+                onChange({
+                  ...c,
+                  metric: e.target.value as keyof typeof A.METRICS,
+                })
+              }
+            >
+              {Object.entries(A.METRICS).map(([key, metric]) => (
+                <option key={key} value={key}>
+                  {metric.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Choices
+            label="Comparison"
+            options={A.COMPARISONS}
+            value={c.comparison}
+            onChange={(comparison) => onChange({ ...c, comparison })}
+          />
+          <label>
+            Threshold
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={Number.isNaN(c.value) ? "" : c.value}
+              onChange={(e) =>
+                onChange({ ...c, value: e.target.valueAsNumber })
+              }
+            />
+          </label>
+        </>
+      )}
+      {onRemove && (
+        <button type="button" className="secondary small" onClick={onRemove}>
+          Remove condition {index + 1}
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
+function CustomAlertForm({
+  initial,
+  onSave,
+  onCancel,
+  cardNames,
+}: {
+  initial?: A.CustomAlert;
+  cardNames: readonly string[];
+  onSave: (alert: A.CustomAlert) => boolean;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [message, setMessage] = useState(initial?.message ?? "");
+  const [lifetime, setLifetime] = useState<A.CustomAlert["lifetime"]>(
+    initial?.lifetime ?? "game",
+  );
+  const [mode, setMode] = useState<A.Trigger["kind"]>(
+    initial?.trigger.kind ?? "manual",
+  );
+  const [conditions, setConditions] = useState<A.Condition[]>(
+    initial && initial.trigger.kind !== "manual"
+      ? initial.trigger.conditions
+      : [{ ...DEFAULT_CONDITION }],
+  );
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="panel alert-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        try {
+          const alert: A.CustomAlert = {
+            id: initial?.id ?? crypto.randomUUID(),
+            title: title.trim(),
+            message: message.trim(),
+            lifetime,
+            trigger:
+              mode === "manual" ? { kind: mode } : { kind: mode, conditions },
+          };
+          A.validateDefinition(alert);
+          if (onSave(alert)) onCancel();
+        } catch {
+          setError("Enter a title, a message and valid trigger conditions.");
+        }
+      }}
+    >
+      <h2>{initial ? "Edit custom alert" : "New custom alert"}</h2>
+      <label>
+        Alert title
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          required
+        />
+      </label>
+      <label>
+        Message
+        <textarea
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          rows={3}
+          required
+        />
+      </label>
+      <h3>Keep this alert</h3>
+      <Choices
+        label="Alert lifetime"
+        options={
+          [
+            ["game", "This game only"],
+            ["reusable", "Every game"],
+          ] as const
+        }
+        value={lifetime}
+        onChange={setLifetime}
+      />
+      <h3>Trigger</h3>
+      <Choices
+        label="Trigger mode"
+        options={
+          [
+            ["manual", "Manual"],
+            ["all", "All conditions match"],
+            ["any", "Any condition matches"],
+          ] as const
+        }
+        value={mode}
+        onChange={setMode}
+      />
+      {mode === "manual" ? (
+        <p className="muted">
+          Trigger it yourself when the physical condition occurs.
+        </p>
+      ) : (
+        <>
+          {conditions.map((condition, index) => (
+            <ConditionEditor
+              key={index}
+              index={index}
+              condition={condition}
+              cardNames={cardNames}
+              onChange={(value) =>
+                setConditions((prev) =>
+                  prev.map((c, i) => (i === index ? value : c)),
+                )
+              }
+              onRemove={
+                conditions.length > 1
+                  ? () =>
+                      setConditions((prev) =>
+                        prev.filter((_, i) => i !== index),
+                      )
+                  : undefined
+              }
+            />
+          ))}
+          <button
+            type="button"
+            className="secondary"
+            onClick={() =>
+              setConditions((prev) => [...prev, { ...DEFAULT_CONDITION }])
+            }
+          >
+            + Add condition
+          </button>
+          <p className="muted">
+            Conditions are checked after recorded actions. Use “At least” for
+            thresholds that a multi-card draw may pass.
+          </p>
+        </>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="alert-choices">
+        <button type="submit" className="primary">
+          Save alert
+        </button>
+        <button type="button" className="secondary" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function AlertPanel({
+  store,
+  campaign,
+  onSave,
+  cardNames,
+}: {
+  store: A.AlertStore;
+  campaign: readonly A.AlertDefinition[];
+  onSave: SaveAlerts;
+  cardNames: readonly string[];
+}) {
+  const [editing, setEditing] = useState<"new" | A.CustomAlert | null>(null);
+  function item(alert: A.ActiveAlert, custom?: A.CustomAlert) {
+    const d = alert.definition;
+    const done = A.acknowledged(store, alert);
+    return (
+      <article className="alert-entry" key={d.id}>
+        <div className="section-head">
+          <h3>{d.title}</h3>
+          <span className="status">{done ? "Acknowledged" : "Armed"}</span>
+        </div>
+        {(custom || done) && (
+          <>
+            <p className="alert-message">{d.message}</p>
+            <p className="muted">
+              {A.describeTrigger(d.trigger)}
+              {custom &&
+                " · " +
+                  (custom.lifetime === "game"
+                    ? "This game only"
+                    : "Every game")}
+            </p>
+          </>
+        )}
+        {!custom && !done && (
+          <p className="muted">
+            {d.trigger.kind === "manual"
+              ? "Manual trigger"
+              : "Waiting for its condition"}
+          </p>
+        )}
+        <div className="alert-choices">
+          {!done && (
+            <button
+              className="secondary small"
+              onClick={() => onSave(A.triggerAlert(store, alert))}
+            >
+              Trigger now
+            </button>
+          )}
+          {done && (
+            <button
+              className="secondary small"
+              onClick={() => {
+                if (
+                  confirm(
+                    "Re-arm this alert? It will immediately appear if its condition already matches.",
+                  )
+                )
+                  onSave(A.rearmAlert(store, alert));
+              }}
+            >
+              Re-arm
+            </button>
+          )}
+          {custom && (
+            <>
+              <button
+                className="secondary small"
+                onClick={() => setEditing(custom)}
+              >
+                Edit
+              </button>
+              <button
+                className="secondary small"
+                onClick={() => {
+                  if (confirm("Delete this custom alert?"))
+                    onSave(A.deleteCustomAlert(store, d.id));
+                }}
+              >
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+      </article>
+    );
+  }
+  return (
+    <div className="alert-panels">
+      <section className="panel">
+        <div className="section-head">
+          <h2>Campaign alerts</h2>
+          <span className="status">
+            {
+              campaign.filter((definition) =>
+                A.acknowledged(store, { source: "campaign", definition }),
+              ).length
+            }{" "}
+            / {campaign.length} acknowledged
+          </span>
+        </div>
+        <p className="muted">
+          Permanent campaign catalogue. Only revealed conditions are added;
+          acknowledgement is retained between games.
+        </p>
+        {campaign.length ? (
+          campaign.map((definition) => item({ source: "campaign", definition }))
+        ) : (
+          <p>No campaign alerts have been added yet.</p>
+        )}
+      </section>
+      <section className="panel">
+        <div className="section-head">
+          <h2>Custom alerts</h2>
+          <button className="primary small" onClick={() => setEditing("new")}>
+            + New alert
+          </button>
+        </div>
+        <p className="muted">
+          Personal alerts are stored separately and never added to the campaign
+          catalogue.
+        </p>
+        {store.custom.length ? (
+          store.custom.map((definition) =>
+            item({ source: "custom", definition }, definition),
+          )
+        ) : (
+          <p>No custom alerts.</p>
+        )}
+      </section>
+      {editing && (
+        <CustomAlertForm
+          key={editing === "new" ? "new" : editing.id}
+          initial={editing === "new" ? undefined : editing}
+          cardNames={cardNames}
+          onSave={(alert) => onSave(A.saveCustomAlert(store, alert))}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+export function AlertInterruption({
+  alert,
+  count,
+  onAcknowledge,
+  error,
+}: {
+  alert: A.ActiveAlert;
+  count: number;
+  onAcknowledge: () => void;
+  error: string;
+}) {
+  return (
+    <main className="alert-interruption">
+      <section
+        className="panel alert-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="alert-title"
+        aria-describedby="alert-message"
+      >
+        <div className="section-head">
+          <span className="alert-category">
+            {alert.source === "campaign" ? "Campaign alert" : "Custom alert"}
+          </span>
+          {count > 1 && <span className="status">{count} pending</span>}
+        </div>
+        <h1 id="alert-title">{alert.definition.title}</h1>
+        <p id="alert-message" className="alert-message">
+          {alert.definition.message}
+        </p>
+        <p className="muted">Acknowledge this alert before continuing.</p>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <button className="primary" autoFocus onClick={onAcknowledge}>
+          Acknowledge &amp; continue
+        </button>
+      </section>
+    </main>
+  );
+}

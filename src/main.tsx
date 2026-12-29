@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import * as E from "./engine";
+import * as A from "./alerts";
+import { CAMPAIGN_ALERTS } from "./campaignAlerts";
+import { AlertPanel, AlertInterruption } from "./AlertPanel";
 import { CATALOGUE_SOURCE } from "./cityCatalogue";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
@@ -828,6 +831,7 @@ function ConfigurationForm({
   );
 }
 type SetupTab =
+  | "alerts"
   | "configuration"
   | "details"
   | "guided"
@@ -842,6 +846,7 @@ const SETUP_TABS: { id: SetupTab; label: string }[] = [
   { id: "infection", label: "Infection setup" },
   { id: "player", label: "Player deck setup" },
   { id: "review", label: "Review & start" },
+  { id: "alerts", label: "Alerts" },
   { id: "configuration", label: "Configuration" },
 ];
 function SetupNavigation({
@@ -859,7 +864,12 @@ function SetupNavigation({
         <button
           key={id}
           aria-pressed={tab === id}
-          disabled={!configured && id !== "configuration" && id !== "details"}
+          disabled={
+            !configured &&
+            id !== "configuration" &&
+            id !== "details" &&
+            id !== "alerts"
+          }
           onClick={() => onTab(id)}
         >
           {label}
@@ -3607,7 +3617,29 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
     </>
   );
 }
-export function App() {
+export function App({
+  campaignAlerts = CAMPAIGN_ALERTS,
+}: { campaignAlerts?: readonly A.AlertDefinition[] } = {}) {
+  const [alertInitial] = useState(() => {
+    try {
+      for (const alert of campaignAlerts) A.validateDefinition(alert);
+      if (
+        new Set(campaignAlerts.map((a) => a.id)).size !== campaignAlerts.length
+      )
+        throw new Error("Duplicate campaign alert IDs.");
+      const raw = localStorage.getItem(A.ALERT_STORAGE_KEY);
+      return { store: raw ? A.restoreAlerts(raw) : A.freshAlerts(), error: "" };
+    } catch (e) {
+      return {
+        store: A.freshAlerts(),
+        error:
+          "Could not load alerts. Your saved alert data has not been changed. " +
+          (e as Error).message,
+      };
+    }
+  });
+  const [alertStore, setAlertStore] = useState(alertInitial.store);
+  const [alertBlocked, setAlertBlocked] = useState(alertInitial.error);
   const [initial] = useState(() => {
     try {
       const raw = localStorage.getItem(E.STORAGE_KEY);
@@ -3638,7 +3670,7 @@ export function App() {
     [error, setError] = useState(initial.error),
     [blocked, setBlocked] = useState(!!initial.error),
     [tab, setTab] = useState<
-      "turn" | "infection" | "player" | "history" | "configuration"
+      "turn" | "infection" | "player" | "history" | "alerts" | "configuration"
     >("turn"),
     [setupTab, setSetupTab] = useState<SetupTab>(
       initial.save ? "guided" : "details",
@@ -3668,8 +3700,26 @@ export function App() {
     localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(next));
     setConfiguration(next);
   };
+  const saveAlertData = (next: A.AlertStore): boolean => {
+    try {
+      // Acknowledgement must be durably stored before play can resume.
+      localStorage.setItem(A.ALERT_STORAGE_KEY, JSON.stringify(next));
+      setAlertStore(next);
+      setError("");
+      return true;
+    } catch {
+      setError(
+        "Could not save alerts. Free some browser storage and try again.",
+      );
+      return false;
+    }
+  };
+  const pendingAlerts =
+    !blocked && !alertBlocked
+      ? A.pendingAlerts(alertStore, campaignAlerts, save?.game)
+      : [];
   const act: Action = (label, fn) => {
-    if (!save) return;
+    if (!save || alertBlocked || pendingAlerts.length) return;
     try {
       setSave(E.commit(save, label, fn));
       setError("");
@@ -3678,11 +3728,13 @@ export function App() {
     }
   };
   const undo = (index?: number) => {
-    if (!save || !save.history.length) return;
+    if (!save || !save.history.length || alertBlocked || pendingAlerts.length)
+      return;
     setSave(E.rewind(save, index ?? save.history.length - 1));
     setError("");
   };
   const start = (c: E.Config) => {
+    if (alertBlocked || pendingAlerts.length) return;
     setSave(E.fresh(c));
     setRecentPlayers(c.players);
     setBlocked(false);
@@ -3691,6 +3743,13 @@ export function App() {
     setSetupTab("guided");
   };
   const g = save?.game;
+  const alertCardNames = [
+    ...new Set([
+      ...configuration.cities.map((c) => c.name),
+      ...configuration.eventCatalogue,
+      ...(g ? E.playerCards(g.config).map((c) => c.name) : []),
+    ]),
+  ].sort((a, b) => a.localeCompare(b));
   const saveGameDetails = (config: E.Config) => {
     const setup = g && E.setupProgress(g);
     const hasProgress =
@@ -3714,11 +3773,14 @@ export function App() {
   const reset = () => {
     if (
       g &&
+      !alertBlocked &&
+      !pendingAlerts.length &&
       confirm(
-        "Reset this game? All observations, per-game choices and undo history will be lost. Saved configuration will be kept.",
+        "Reset this game? All observations, per-game choices, undo history and game-only custom alerts will be lost. Saved configuration, campaign alerts and reusable custom alerts will be kept.",
       )
     ) {
       try {
+        if (!saveAlertData(A.resetGameAlerts(alertStore))) return;
         localStorage.removeItem(E.STORAGE_KEY);
         setRecentPlayers(g.config.players);
         setSave(null);
@@ -3730,6 +3792,61 @@ export function App() {
       }
     }
   };
+  // Render only the interruption while an alert is awaiting acknowledgement,
+  // so navigation, keyboard controls, undo and reset cannot bypass it.
+  if (alertBlocked)
+    return (
+      <main className="alert-interruption">
+        <section className="panel">
+          <h1>Alert data could not be loaded</h1>
+          <p role="alert" className="error">
+            {alertBlocked}
+          </p>
+          <p>
+            Keep the existing alert data, or explicitly clear unreadable alert
+            storage. Clearing it loses saved custom alerts and campaign
+            acknowledgements, but not your deck observations.
+          </p>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <button
+            className="secondary"
+            onClick={() => {
+              if (
+                confirm(
+                  "Permanently clear alert data, including campaign acknowledgements?",
+                )
+              ) {
+                try {
+                  localStorage.removeItem(A.ALERT_STORAGE_KEY);
+                  setAlertStore(A.freshAlerts());
+                  setAlertBlocked("");
+                  setError("");
+                } catch {
+                  setError("Could not clear alert storage.");
+                }
+              }
+            }}
+          >
+            Clear unreadable alert data
+          </button>
+        </section>
+      </main>
+    );
+  if (pendingAlerts.length)
+    return (
+      <AlertInterruption
+        alert={pendingAlerts[0]}
+        count={pendingAlerts.length}
+        onAcknowledge={() =>
+          saveAlertData(A.acknowledgeAlert(alertStore, pendingAlerts[0]))
+        }
+        error={error}
+      />
+    );
   return (
     <>
       <header className="header">
@@ -3814,6 +3931,19 @@ export function App() {
             </button>
           </section>
         </main>
+      ) : (!g || !g.ready) && setupTab === "alerts" ? (
+        <main className="setup-main">
+          <section className="game-heading">
+            <h1>Alerts</h1>
+          </section>
+          <SetupNavigation tab="alerts" configured={!!g} onTab={setSetupTab} />
+          <AlertPanel
+            store={alertStore}
+            campaign={campaignAlerts}
+            onSave={saveAlertData}
+            cardNames={alertCardNames}
+          />
+        </main>
       ) : (!g || !g.ready) && setupTab === "configuration" ? (
         <main className="setup-main">
           <section className="game-heading">
@@ -3855,20 +3985,24 @@ export function App() {
         <main>
           <section className="game-heading">
             <div>
-              {tab !== "configuration" && (
+              {tab !== "configuration" && tab !== "alerts" && (
                 <span className="eyebrow">ACTIVE GAME</span>
               )}
               <h1>
-                {tab === "configuration" ? "Configuration" : "Deck tracker"}
+                {tab === "configuration"
+                  ? "Configuration"
+                  : tab === "alerts"
+                    ? "Alerts"
+                    : "Deck tracker"}
               </h1>
             </div>
-            {tab !== "configuration" && (
+            {tab !== "configuration" && tab !== "alerts" && (
               <span className="status">
                 {tab === "turn" ? "Guided tracking" : "Manual tracking"}
               </span>
             )}
           </section>
-          {tab !== "configuration" && (
+          {tab !== "configuration" && tab !== "alerts" && (
             <div className="stats">
               <div>
                 <span>Player deck</span>
@@ -3900,18 +4034,21 @@ export function App() {
               </div>
             </div>
           )}
-          {g.pending > 0 && tab !== "turn" && tab !== "configuration" && (
-            <div className="notice pending">
-              {g.pending} epidemic{g.pending !== 1 ? "s" : ""} awaiting
-              resolution.{" "}
-              <button
-                className="secondary small"
-                onClick={() => setTab("infection")}
-              >
-                Go to infection
-              </button>
-            </div>
-          )}
+          {g.pending > 0 &&
+            tab !== "turn" &&
+            tab !== "configuration" &&
+            tab !== "alerts" && (
+              <div className="notice pending">
+                {g.pending} epidemic{g.pending !== 1 ? "s" : ""} awaiting
+                resolution.{" "}
+                <button
+                  className="secondary small"
+                  onClick={() => setTab("infection")}
+                >
+                  Go to infection
+                </button>
+              </div>
+            )}
           <nav aria-label="Tracker sections" className="tabs">
             {(
               [
@@ -3919,6 +4056,7 @@ export function App() {
                 "infection",
                 "player",
                 "history",
+                "alerts",
                 "configuration",
               ] as const
             ).map((t) => (
@@ -3935,7 +4073,9 @@ export function App() {
                       ? "Player deck"
                       : t === "history"
                         ? "Activity / corrections"
-                        : "Configuration"}
+                        : t === "alerts"
+                          ? "Alerts"
+                          : "Configuration"}
               </button>
             ))}
           </nav>
@@ -3945,6 +4085,13 @@ export function App() {
             <Infection g={g} act={act} />
           ) : tab === "player" ? (
             <Player g={g} act={act} draws={draws} setDraws={setDraws} />
+          ) : tab === "alerts" ? (
+            <AlertPanel
+              store={alertStore}
+              campaign={campaignAlerts}
+              onSave={saveAlertData}
+              cardNames={alertCardNames}
+            />
           ) : tab === "configuration" ? (
             <ConfigurationForm
               configuration={configuration}
