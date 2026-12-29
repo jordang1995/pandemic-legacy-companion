@@ -1464,6 +1464,9 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
   const player = g.config.players[t?.player ?? 0];
   const excess = E.excessHands(g);
   const remainingDraws = t ? 2 - t.drawn : 2;
+  const waitingForDraws =
+    !!t && !t.paused && phase === "draw" && remainingDraws > 0;
+  const resolvingEpidemics = g.pending > 0 && !waitingForDraws;
   const remainingInfections = t
     ? Math.max(0, t.infectionTarget - t.infected)
     : E.rate(g);
@@ -1522,19 +1525,20 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
                       : undefined
                   }
                 />
-                {g.pending > 0 && <InfectionDrawPanel g={g} act={act} />}
+                {resolvingEpidemics && <InfectionDrawPanel g={g} act={act} />}
               </>
-            ) : g.pending > 0 ? (
+            ) : resolvingEpidemics ? (
               <>
                 <section className="panel">
                   <div className="section-head">
-                    <h2>Resolve epidemic before continuing</h2>
+                    <h2>Resolve pending epidemics</h2>
                     <span className="pill">{t!.drawn} / 2 player cards</span>
                   </div>
                   <p className="muted">
-                    Record the physical bottom infection card and shuffle. If
-                    another player card remains, the guide returns to the draw
-                    step afterward.
+                    Both player cards are recorded. Resolve each of the{" "}
+                    {g.pending} remaining epidemic{g.pending === 1 ? "" : "s"}{" "}
+                    separately, recording the bottom infection card and
+                    completing the shuffle before the next one.
                   </p>
                 </section>
                 <InfectionDrawPanel g={g} act={act} guided />
@@ -1558,6 +1562,13 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
               </section>
             ) : phase === "draw" ? (
               <>
+                {g.pending > 0 && (
+                  <p className="notice" role="status">
+                    {g.pending} epidemic{g.pending === 1 ? "" : "s"} recorded.
+                    Record the remaining player card before resolving{" "}
+                    {g.pending === 1 ? "it" : "them"}.
+                  </p>
+                )}
                 <PlayerDrawPanel g={g} act={act} player={t!.player} guided />
                 <section className="panel">
                   <div className="section-head">
@@ -1656,20 +1667,17 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
               </section>
             )}
           </div>
-          {!needsAlignment &&
-            !g.pending &&
-            phase === "draw" &&
-            remainingDraws > 0 && (
-              <div className="guide-probabilities">
-                <ProbabilityTable
-                  key="guide-player"
-                  g={g}
-                  deck="player"
-                  draws={remainingDraws}
-                  guided
-                />
-              </div>
-            )}
+          {!needsAlignment && phase === "draw" && remainingDraws > 0 && (
+            <div className="guide-probabilities">
+              <ProbabilityTable
+                key="guide-player"
+                g={g}
+                deck="player"
+                draws={remainingDraws}
+                guided
+              />
+            </div>
+          )}
           {!needsAlignment && !g.pending && phase === "infection" && (
             <div className="guide-probabilities">
               <ProbabilityTable

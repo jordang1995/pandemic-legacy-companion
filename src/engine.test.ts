@@ -309,12 +309,15 @@ describe("guided observation flow", () => {
     // Resume an accurately observed physical position after manual tracking.
     E.alignGuide(g, 0, "draw", 0, 0, 9);
     E.drawPlayer(g, 0, E.EPIDEMIC);
-    E.recordEpidemicBottom(g, "c47");
-    expect(g.guide).toMatchObject({ phase: "draw", drawn: 1 });
-    E.removeInfectionDiscard(g, "c47");
-    E.intensify(g);
     expect(g.guide).toMatchObject({ phase: "draw", drawn: 1 });
     E.drawPlayer(g, 0, E.EPIDEMIC);
+    expect(g.guide).toMatchObject({ phase: "draw", drawn: 2 });
+    expect(g.pending).toBe(2);
+    expect(g.rateIndex).toBe(0);
+    E.recordEpidemicBottom(g, "c47");
+    E.removeInfectionDiscard(g, "c47");
+    E.intensify(g);
+    expect(g.pending).toBe(1);
     expect(g.guide).toMatchObject({ phase: "draw", drawn: 2 });
     E.resolveEpidemic(g, "c46");
     expect(g.pending).toBe(0);

@@ -280,6 +280,16 @@ describe("tracker UI integration", () => {
       screen.getByRole("button", { name: "Record observed epidemic" }),
     );
     expect(
+      screen.queryByRole("heading", { name: "Resolve epidemic" }),
+    ).toBeNull();
+    expect(stored().game.guide?.drawn).toBe(1);
+    expect(stored().game.pending).toBe(1);
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search Player card" }),
+      { target: { value: "City 01" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Blue City 01" }));
+    expect(
       screen.getByRole("heading", { name: "Resolve epidemic" }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Two 1" }));
@@ -296,12 +306,7 @@ describe("tracker UI integration", () => {
       { target: { value: "City 47" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Red City 47" }));
-    expect(stored().game.guide?.drawn).toBe(1);
-    fireEvent.change(
-      screen.getByRole("searchbox", { name: "Search Player card" }),
-      { target: { value: "City 01" } },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Blue City 01" }));
+    expect(stored().game.guide?.drawn).toBe(2);
     expect(stored().game.guide?.phase).toBe("hand");
     const proceed = screen.getByRole("button", {
       name: "Continue to infections",
@@ -325,6 +330,70 @@ describe("tracker UI integration", () => {
     expect(screen.getByRole("heading", { name: "Two's turn" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
     expect(screen.getByRole("heading", { name: "Turn complete" })).toBeTruthy();
+  });
+  it("records two consecutive epidemics before resolving either, then resolves each in order", () => {
+    const game = E.init(cfg());
+    E.drawInfection(game, "c0");
+    E.finishSetup(game);
+    const ordinaryInFirstPile = game.piles[0].remaining - 1;
+    for (let i = 0; i < ordinaryInFirstPile; i++)
+      E.drawPlayer(game, 0, game.playerDeck[0]);
+    E.alignGuide(game, 0, "draw", 0, 0, 9);
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game, history: [] }),
+    );
+    const view = render(<App />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Record observed epidemic" }),
+    );
+    expect(stored().game.pending).toBe(1);
+    expect(stored().game.rateIndex).toBe(0);
+    expect(
+      screen.queryByRole("heading", { name: "Resolve epidemic" }),
+    ).toBeNull();
+    view.unmount();
+    render(<App />);
+    const epidemic = screen.getByRole("button", {
+      name: "Record observed epidemic",
+    }) as HTMLButtonElement;
+    expect(epidemic.disabled).toBe(false);
+    fireEvent.click(epidemic);
+    expect(stored().game.pending).toBe(2);
+    expect(stored().game.guide?.drawn).toBe(2);
+    expect(stored().game.rateIndex).toBe(0);
+    expect(
+      screen.queryByRole("button", { name: "Record observed epidemic" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Resolve epidemic" }),
+    ).toBeTruthy();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search Bottom card" }),
+      { target: { value: "City 47" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Red City 47" }));
+    expect(stored().game.pending).toBe(1);
+    expect(stored().game.rateIndex).toBe(1);
+    expect(
+      screen.getByRole("heading", { name: "Resolve epidemic" }),
+    ).toBeTruthy();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search Bottom card" }),
+      { target: { value: "City 46" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Red City 46" }));
+    expect(stored().game.pending).toBe(0);
+    expect(stored().game.rateIndex).toBe(2);
+    expect(
+      screen.getByRole("heading", { name: "Review hand sizes" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
+    expect(stored().game.pending).toBe(1);
+    expect(stored().game.rateIndex).toBe(1);
+    expect(
+      screen.getByRole("heading", { name: "Resolve epidemic" }),
+    ).toBeTruthy();
   });
   it("aligns an existing game without clearing cards and keeps guide in sync when navigating manually", () => {
     const game = E.init(cfg());
