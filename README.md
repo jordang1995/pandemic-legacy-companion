@@ -1,0 +1,87 @@
+# Deck Companion — v0.1.0
+
+An independent, spoiler-free, local observation tracker for a physical game with a 48-city infection deck and five epidemic-separated player piles. It is not a digital version of a board game, not affiliated with a publisher, and does not include proprietary card content, art, maps, or campaign material.
+
+## Run locally (Windows)
+
+Install a current Node.js LTS release (Node 22.12+ or Node 24+) and Git. In PowerShell:
+
+```powershell
+git clone https://github.com/jordang1995/pandemic-legacy-companion.git
+cd pandemic-legacy-companion
+npm install
+npm run dev
+```
+
+Open the locally printed URL (normally http://127.0.0.1:5173). Keep using that exact origin/port and browser profile so the saved game is available. Vite binds only to loopback, so the app is not shared with other devices. Stop the server with Ctrl+C; the saved state remains in the browser.
+
+```powershell
+npm test
+npm run build
+npm run preview
+```
+
+The last command serves the production build on a different origin by default, so it will not see the development origin's game save. No server, login, cloud storage, analytics, or runtime API calls are needed.
+
+## First game
+
+1. Enter the 48 city names into their respective color fields from your physical cards (one name per line, or comma-separated). This catalogue supplies both decks; no game-specific list or event-card text is embedded.
+2. Select player count, names, funding, and names of the selected event cards. Confirm the default hand size, initial infection count, and rate track against your physical instructions. Defaults are editable. The app always uses the five-pile setup described below.
+3. Record each actual starting hand and initial infection card. Select **Start tracking** only when they are complete.
+4. Use **Player deck** to record observed draws, transfers, spends, discards, and event recovery/removal. Select the physical recipient before recording a card. Each observed epidemic is recorded individually, even when two occur in a draw.
+5. Use **Infection deck** to resolve each pending epidemic. Choose its observed bottom infection card **after applying any relevant physical card effects**; this operation increases the rate and records the shuffled discard as a new top layer. If a permitted event effect occurs after the bottom draw but before the shuffle, select the pause option and record intensify separately. It does not draw or shuffle physical cards itself.
+6. Record regular infection draws individually. Search and color filters work throughout. Use the generic manual event controls only when your physical instructions permit the effect.
+
+## Manual event effects
+
+Actions that do not alter tracked cards need no extra recording beyond the player card being spent. The following controls are independent of specific card names or text:
+
+- Move the event from its player's hand to discard, another player, or the removed area as appropriate.
+- Recover a card from player discard into the selected hand; later move it to the removed area if required.
+- Remove a specified observed infection discard card.
+- Record a legitimately revealed top sequence, then set its observed new order. The app validates that the original sequence is possible against known layers and keeps the unobserved cards in their original layers.
+- Mark the next regular infection phase skipped; acknowledge that phase when it occurs. Epidemic bottom draws remain available while a skip is marked.
+
+Apply effects in actual chronological order. The tracker is not a rules engine and does not grant permission to take actions or reveal cards. It never looks ahead into campaign content. Specific named event rules were **not** independently checked against a game manual; use the physical cards as authority. An event requiring a new type of deck manipulation should be reported before relying on the probabilities.
+
+## Probability assumptions
+
+### Infection deck
+
+A layer contains a known set of distinct cards in either unknown uniformly random order or a completely observed order. Layers are arranged from top to bottom. Regular draws consume the top layer; epidemic resolution consumes the actual bottom card and puts the entire observed discard into a new uniformly shuffled top layer. Underlying layers are preserved.
+
+For a random layer of size N reached by k regular draws, a particular card in that layer has probability k/N of appearing. For a known-order layer, it is 1 or 0 depending on whether the position is reached. Draws consume preceding layers before reaching a deeper layer. Discarded and removed cards have probability zero until returned to the deck, if applicable. The phase forecast is a **full** upcoming phase at the current rate, with no intervening epidemic; it is zero if a skip is pending. During an ongoing phase, use the next-card column, not the full-phase column to infer the remaining draws. Infection probabilities are hidden while epidemic resolution is pending. These are card-draw probabilities, not outbreak probabilities.
+
+### Player deck
+
+With N ordinary cards after dealing opening hands, divide them into five groups of size floor(N/5), with the first N mod 5 groups one card larger; then add one epidemic to each pile. The larger piles are on top. The app tracks each pile's remaining card slots and whether its single epidemic is still present.
+
+For k draws reaching r slots in a pile with an unseen epidemic, the chance of that epidemic appearing is r / remaining pile size. Epidemic positions in different piles are independent given fair shuffles and the recorded observations. The distribution of the number of epidemic cards in a draw is obtained by convolving those Bernoulli probabilities across all reached piles. This handles a draw crossing a pile boundary, consecutive epidemics and two epidemics within one draw.
+
+Given e epidemics among k available upcoming slots, k-e ordinary cards are a uniform sample without replacement from N remaining ordinary cards. For any target set of t remaining ordinary cards, the conditional probability of missing all targets is the ratio C(N-t, k-e)/C(N, k-e). The target draw probability is one minus the weighted sum of miss probabilities over the epidemic count distribution. The exact same formula covers a single city, a selected event or at least one city of a color. The number of available draw slots is capped at the actual deck length; a deck shortage is not simulated as a physical game outcome.
+
+Forecasts refer to the next one or two _remaining_ cards, not a turn prediction. After recording one of a pair, choose the one-card forecast. The top summary always displays the rolling next-two-card chance.
+
+Assumptions: all initial and subsequent prescribed shuffles are fair, no unseen player cards are observed or arranged, all observations are recorded accurately, and no unmodeled deck manipulation has occurred. Unknown order is never invented. Exact combinatorial calculations use floating-point arithmetic, not simulations; displayed percentages are rounded.
+
+## Corrections, saving, reset
+
+Undo restores the complete previous state, including both decks, hands, known ordering and probability constraints. Activity / corrections allows rewinding to immediately before an earlier action. Re-enter subsequent observations in their physical order. Reset asks for confirmation and retains the catalogue/configuration; change setup after reset if funding or players differ.
+
+A single game and its undo snapshots are saved in localStorage. Only use one tab for recording to avoid independent tabs overwriting the save. Clearing site data, switching origins, changing browser profiles, or private browsing may lose access to the save. Storage failures are reported, and unreadable saves are not overwritten without confirmation.
+
+## Implementation and tests
+
+- React, TypeScript, Vite and Vitest; responsive CSS without external assets.
+- `src/engine.ts`: deterministic observations, card conservation validation, exact probabilities, undo and serialization.
+- `src/main.tsx`: local UI.
+- `src/engine.test.ts`: mathematical and state tests, including exhaustive enumeration of a small independent known-pile example.
+- `src/app.test.tsx`: DOM-mode integration tests for setup, draws, epidemic resolution, undo, reset, restoration and corrupt save behavior.
+
+## Known limitations
+
+- There is no bundled physical card catalogue, named event mapping, rules enforcement, board tracker, campaign content, digital draw, or strategic advice.
+- One local game, one recording tab. No sharing, sync, accounts, network access, backup export or multiple save slots.
+- Corrections are replay-based; a non-latest correction rewinds history rather than silently editing later observations.
+- The app models the five-pile structure, not other player deck layouts, optional or future rules. The configurable setup values must match the actual physical instructions.
+- There has not yet been a real tabletop playtest; feedback on recording speed and mobile layout is the next milestone. Automated DOM tests do not substitute for checking the layout on a physical phone.
