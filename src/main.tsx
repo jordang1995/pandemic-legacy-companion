@@ -105,6 +105,14 @@ const defaults = (config?: E.Config) => ({
   ),
   events: savedEventNames(config),
   funding: config?.events.length ?? 0,
+  extraEvents: (config?.eventCatalogue ?? [])
+    .filter(
+      (name) =>
+        !INITIAL_EVENTS.some(
+          (event) => event.toLowerCase() === name.toLowerCase(),
+        ),
+    )
+    .join("\n"),
   names: config?.players ?? ["Player 1", "Player 2"],
   hand: config?.handSize ?? 4,
   initial: config?.initialInfections ?? 9,
@@ -122,9 +130,18 @@ function SetupForm({
   const [form, setForm] = useState(() => defaults(initial)),
     [error, setError] = useState("");
   const total = form.cities.reduce((n, s) => n + split(s).length, 0);
-  const eventOptions = [
-    ...new Set([...INITIAL_EVENTS, ...savedEventNames(initial)]),
+  const allEventNames = [
+    ...INITIAL_EVENTS,
+    ...savedEventNames(initial),
+    ...split(form.extraEvents),
+    ...form.events,
   ];
+  const eventOptions = allEventNames.filter(
+    (name, i) =>
+      allEventNames.findIndex(
+        (other) => other.toLowerCase() === name.toLowerCase(),
+      ) === i,
+  );
   const selectedCount = form.events.length;
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -147,6 +164,11 @@ function SetupForm({
         handSize: form.hand,
         initialInfections: form.initial,
         rates: split(form.rates).map(Number),
+        eventCatalogue: eventOptions,
+        characters: initial?.characters,
+        specialRules: initial?.specialRules,
+        extraSetupTasks: initial?.extraSetupTasks,
+        handLimit: initial?.handLimit,
       };
       E.init(config);
       onStart(config);
@@ -274,6 +296,17 @@ function SetupForm({
                 }
               />
             </label>
+            <label>
+              Other available event cards (optional)
+              <textarea
+                rows={2}
+                value={form.extraEvents}
+                placeholder="Names from your physical cards, one per line"
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, extraEvents: e.target.value }))
+                }
+              />
+            </label>
             <div className="section-head">
               <h3>Funded events</h3>
               <span
@@ -289,6 +322,23 @@ function SetupForm({
               Set funding, then select the corresponding event cards from your
               physical deck.
             </p>
+            <button
+              type="button"
+              className="secondary"
+              disabled={
+                !Number.isInteger(form.funding) ||
+                form.funding < 1 ||
+                form.funding > eventOptions.length
+              }
+              onClick={() =>
+                setForm((f) => ({
+                  ...f,
+                  events: E.shuffled(eventOptions).slice(0, f.funding),
+                }))
+              }
+            >
+              Randomize funded events
+            </button>
             <div
               className="event-options selectable"
               role="group"
@@ -384,6 +434,11 @@ const SETUP_INFO: Record<
     tab: "board",
     confirm: "Confirm board ready",
   },
+  "special-rules": {
+    title: "Special rules & extra setup",
+    tab: "board",
+    confirm: "Confirm special rules",
+  },
   markers: {
     title: "Set starting markers",
     tab: "board",
@@ -419,10 +474,10 @@ const SETUP_INFO: Record<
     tab: "player",
     confirm: "Confirm epidemic piles ready",
   },
-  "first-player": {
-    title: "Choose the first player",
+  "turn-order": {
+    title: "Choose turn order",
     tab: "review",
-    confirm: "Confirm first player",
+    confirm: "Confirm turn order",
   },
 };
 function StartingHands({ g, act }: { g: E.Game; act: Action }) {
@@ -541,6 +596,516 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
     </>
   );
 }
+function TurnOrderPicker({ g, act }: { g: E.Game; act: Action }) {
+  const order = E.setupProgress(g).order;
+  const commitOrder = (next: number[], label: string) =>
+    act(label, (g) => E.setSetupTurnOrder(g, next));
+  const move = (index: number, offset: number) => {
+    const next = [...order];
+    const target = index + offset;
+    [next[index], next[target]] = [next[target], next[index]];
+    commitOrder(
+      next,
+      "Reorder players: " + next.map((p) => g.config.players[p]).join(" → "),
+    );
+  };
+  return (
+    <>
+      <p className="muted">
+        Select players in the order they will take their turns, starting with
+        the first player. Or randomize the entire order.
+      </p>
+      <div className="actions">
+        <button
+          className="secondary"
+          onClick={() => {
+            const next = E.randomPlayerOrder(g);
+            commitOrder(
+              next,
+              "Randomize turn order: " +
+                next.map((p) => g.config.players[p]).join(" → "),
+            );
+          }}
+        >
+          Randomize order
+        </button>
+        <button
+          className="secondary"
+          disabled={!order.length}
+          onClick={() => commitOrder([], "Clear turn order")}
+        >
+          Clear order
+        </button>
+      </div>
+      <div
+        className="segmented"
+        role="group"
+        aria-label="Select players in turn order"
+      >
+        {g.config.players.map((name, i) => (
+          <button
+            key={i}
+            disabled={order.includes(i)}
+            onClick={() =>
+              commitOrder([...order, i], "Add to turn order: " + name)
+            }
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <ol className="player-order-list" aria-label="Selected turn order">
+        {g.config.players.map((_, i) => {
+          const player = order[i];
+          return (
+            <li key={i}>
+              <span className="step-indicator">{i + 1}</span>
+              <strong>
+                {player !== undefined
+                  ? g.config.players[player]
+                  : "Not selected"}
+              </strong>
+              {player !== undefined && (
+                <div className="order-controls">
+                  <button
+                    className="secondary small"
+                    aria-label={"Move " + g.config.players[player] + " earlier"}
+                    disabled={i === 0}
+                    onClick={() => move(i, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    className="secondary small"
+                    aria-label={"Move " + g.config.players[player] + " later"}
+                    disabled={i === order.length - 1}
+                    onClick={() => move(i, 1)}
+                  >
+                    ↓
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+function SetupEvents({
+  g,
+  act,
+  onDirty,
+}: {
+  g: E.Game;
+  act: Action;
+  onDirty: (dirty: boolean) => void;
+}) {
+  const selectedNames = g.config.events.map((event) => event.name);
+  const savedSelected = JSON.stringify(selectedNames);
+  const savedExtras = (g.config.eventCatalogue ?? [])
+    .filter(
+      (name) =>
+        !INITIAL_EVENTS.some(
+          (event) => event.toLowerCase() === name.toLowerCase(),
+        ),
+    )
+    .join("\n");
+  const [draft, setDraft] = useState(selectedNames);
+  const [funding, setFunding] = useState(selectedNames.length);
+  const [extras, setExtras] = useState(savedExtras);
+  const editable = E.canChangeSetupEvents(g);
+  useEffect(() => {
+    const selected: string[] = JSON.parse(savedSelected);
+    setDraft(selected);
+    setFunding(selected.length);
+    setExtras(savedExtras);
+    onDirty(false);
+  }, [savedSelected, savedExtras, editable, onDirty]);
+  const available = [
+    ...INITIAL_EVENTS,
+    ...split(extras),
+    ...selectedNames,
+    ...draft,
+  ].filter(
+    (name, i, list) =>
+      list.findIndex((other) => other.toLowerCase() === name.toLowerCase()) ===
+      i,
+  );
+  const dirty =
+    JSON.stringify(draft) !== savedSelected ||
+    funding !== selectedNames.length ||
+    extras !== savedExtras;
+  const change = (next: string[], count: number, custom: string) => {
+    setDraft(next);
+    setFunding(count);
+    setExtras(custom);
+    onDirty(
+      JSON.stringify(next) !== savedSelected ||
+        count !== selectedNames.length ||
+        custom !== savedExtras,
+    );
+  };
+  return (
+    <>
+      <div className="section-head">
+        <h3>Funded events</h3>
+        <span className="pill">
+          {editable ? draft.length + " / " + funding : selectedNames.length}{" "}
+          selected
+        </span>
+      </div>
+      {editable ? (
+        <>
+          <label>
+            Funding / selected events
+            <input
+              type="number"
+              min={0}
+              max={available.length}
+              value={funding}
+              onChange={(e) => change(draft, Number(e.target.value), extras)}
+            />
+          </label>
+          <label>
+            Other available event cards (optional)
+            <textarea
+              rows={2}
+              value={extras}
+              onChange={(e) => change(draft, funding, e.target.value)}
+            />
+          </label>
+          <button
+            className="secondary"
+            disabled={
+              !Number.isInteger(funding) ||
+              funding < 1 ||
+              funding > available.length
+            }
+            onClick={() =>
+              change(E.shuffled(available).slice(0, funding), funding, extras)
+            }
+          >
+            Randomize funded events
+          </button>
+          <div
+            className="event-options selectable"
+            role="group"
+            aria-label="Funded event choices"
+          >
+            {available.map((name) => (
+              <button
+                key={name}
+                aria-pressed={draft.includes(name)}
+                disabled={!draft.includes(name) && draft.length >= funding}
+                onClick={() =>
+                  change(
+                    draft.includes(name)
+                      ? draft.filter((item) => item !== name)
+                      : [...draft, name],
+                    funding,
+                    extras,
+                  )
+                }
+              >
+                <span className="dot event" aria-hidden="true" />
+                {name}
+              </button>
+            ))}
+          </div>
+          <button
+            className="secondary"
+            disabled={
+              !dirty ||
+              draft.length !== funding ||
+              !Number.isInteger(funding) ||
+              funding < 0 ||
+              funding > available.length
+            }
+            onClick={() => {
+              const normalized = available
+                .filter(
+                  (name) =>
+                    !INITIAL_EVENTS.some(
+                      (event) => event.toLowerCase() === name.toLowerCase(),
+                    ),
+                )
+                .join("\n");
+              if (
+                JSON.stringify(draft) === savedSelected &&
+                normalized === savedExtras
+              ) {
+                change(draft, selectedNames.length, savedExtras);
+              } else {
+                act("Save funded event selection", (g) =>
+                  E.setSetupEvents(g, draft, available),
+                );
+              }
+            }}
+          >
+            Save funded events
+          </button>
+          {dirty && (
+            <p className="notice">
+              Save your selection before confirming this step.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          {g.config.events.length ? (
+            <div className="chips">
+              {g.config.events.map((card) => (
+                <span key={card.id}>
+                  <Dot card={card} />
+                  {card.name}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">No funded events selected.</p>
+          )}
+          <p className="muted">
+            Event selection is locked once starting hands have been recorded.
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+function CharacterSetup({
+  g,
+  act,
+  onDirty,
+}: {
+  g: E.Game;
+  act: Action;
+  onDirty: (dirty: boolean) => void;
+}) {
+  const names = g.config.characters ?? [];
+  const saved = names.join("\n");
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => {
+    setDraft(saved);
+    onDirty(false);
+  }, [saved, onDirty]);
+  const dirty = draft !== saved;
+  const assigned = E.getCharacterAssignments(g);
+  const update = (index: number, name: string) => {
+    const next = [...assigned];
+    next[index] = name || null;
+    act(
+      "Assign character: " +
+        g.config.players[index] +
+        " · " +
+        (name || "Unassigned"),
+      (g) => E.setCharacterAssignments(g, next),
+    );
+  };
+  return (
+    <>
+      <label>
+        Available characters
+        <textarea
+          rows={3}
+          value={draft}
+          placeholder="Enter names from your available character cards, one per line"
+          onChange={(e) => {
+            setDraft(e.target.value);
+            onDirty(e.target.value !== saved);
+          }}
+        />
+      </label>
+      <button
+        className="secondary"
+        disabled={!dirty}
+        onClick={() => {
+          const next = split(draft);
+          if (next.join("\n") === saved) {
+            setDraft(saved);
+            onDirty(false);
+          } else
+            act("Save available characters", (g) =>
+              E.setCharacterCatalogue(g, next),
+            );
+        }}
+      >
+        Save character roster
+      </button>
+      <p className="muted">
+        Only enter characters you currently have available. Leave this list
+        empty if you prefer not to track character assignments.
+      </p>
+      {!!names.length && (
+        <>
+          <button
+            className="secondary"
+            disabled={dirty || names.length < g.config.players.length}
+            onClick={() => {
+              const next = E.randomCharacterAssignments(g);
+              act("Randomize characters: " + next.join(", "), (g) =>
+                E.setCharacterAssignments(g, next),
+              );
+            }}
+          >
+            Randomize characters
+          </button>
+          {g.config.players.map((player, i) => (
+            <label key={i}>
+              Character for {player}
+              <select
+                disabled={dirty}
+                value={assigned[i] ?? ""}
+                onChange={(e) => update(i, e.target.value)}
+              >
+                <option value="">Choose a character</option>
+                {names.map((name) => (
+                  <option
+                    key={name}
+                    disabled={assigned.some(
+                      (value, j) => j !== i && value === name,
+                    )}
+                  >
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {names.length < g.config.players.length && (
+            <p className="notice">
+              Add enough available characters for all players, or clear the
+              roster to skip character tracking.
+            </p>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+function SpecialSetup({
+  g,
+  act,
+  onDirty,
+}: {
+  g: E.Game;
+  act: Action;
+  onDirty: (dirty: boolean) => void;
+}) {
+  const savedRules = g.config.specialRules ?? "";
+  const savedTasks = (g.config.extraSetupTasks ?? []).join("\n");
+  const savedLimit = String(g.config.handLimit ?? E.DEFAULT_HAND_LIMIT);
+  const [rules, setRules] = useState(savedRules);
+  const [tasks, setTasks] = useState(savedTasks);
+  const [limit, setLimit] = useState(savedLimit);
+  useEffect(() => {
+    setRules(savedRules);
+    setTasks(savedTasks);
+    setLimit(savedLimit);
+    onDirty(false);
+  }, [savedRules, savedTasks, savedLimit, onDirty]);
+  const dirty =
+    rules !== savedRules || tasks !== savedTasks || limit !== savedLimit;
+  function change(nextRules: string, nextTasks: string, nextLimit: string) {
+    setRules(nextRules);
+    setTasks(nextTasks);
+    setLimit(nextLimit);
+    onDirty(
+      nextRules !== savedRules ||
+        nextTasks !== savedTasks ||
+        nextLimit !== savedLimit,
+    );
+  }
+  const confirmed = E.setupProgress(g).extraConfirmed ?? [];
+  return (
+    <>
+      <p className="muted">
+        Record only rules and changes you've already revealed. Notes will be
+        visible during the guided turn; they don't alter probabilities
+        automatically.
+      </p>
+      <label>
+        Special rules / notes
+        <textarea
+          rows={4}
+          value={rules}
+          placeholder="Enter any rules, exceptions, or ongoing reminders for this game"
+          onChange={(e) => change(e.target.value, tasks, limit)}
+        />
+      </label>
+      <label>
+        Extra physical setup tasks (one per line)
+        <textarea
+          rows={3}
+          value={tasks}
+          placeholder="Add any extra setup actions you need to remember"
+          onChange={(e) => change(rules, e.target.value, limit)}
+        />
+      </label>
+      <label>
+        Hand limit
+        <input
+          type="number"
+          min={1}
+          max={48}
+          value={limit}
+          onChange={(e) => change(rules, tasks, e.target.value)}
+        />
+      </label>
+      <button
+        className="secondary"
+        disabled={
+          !dirty ||
+          !Number.isInteger(Number(limit)) ||
+          Number(limit) < 1 ||
+          Number(limit) > 48
+        }
+        onClick={() => {
+          const nextTasks = tasks
+            .split("\n")
+            .map((task) => task.trim())
+            .filter(Boolean);
+          if (
+            rules.trim() === savedRules &&
+            nextTasks.join("\n") === savedTasks &&
+            String(Number(limit)) === savedLimit
+          ) {
+            setRules(savedRules);
+            setTasks(savedTasks);
+            setLimit(savedLimit);
+            onDirty(false);
+          } else
+            act("Save special setup settings", (g) =>
+              E.setSpecialSetup(g, rules, nextTasks, Number(limit)),
+            );
+        }}
+      >
+        Save special settings
+      </button>
+      {(g.config.extraSetupTasks ?? []).map((task, index) => (
+        <label key={task} className="check">
+          <input
+            type="checkbox"
+            checked={confirmed.includes(index)}
+            disabled={dirty}
+            onChange={() =>
+              act(
+                (confirmed.includes(index)
+                  ? "Reopen extra task: "
+                  : "Confirm extra task: ") + task,
+                (g) => E.toggleExtraSetupTask(g, index),
+              )
+            }
+          />
+          {task}
+        </label>
+      ))}
+      {dirty && (
+        <p className="notice">Save your changes before confirming this step.</p>
+      )}
+    </>
+  );
+}
 function SetupStepCard({
   g,
   act,
@@ -551,6 +1116,7 @@ function SetupStepCard({
   step: E.SetupStep;
 }) {
   const info = SETUP_INFO[step];
+  const [unsaved, setUnsaved] = useState(false);
   const setup = E.setupProgress(g);
   const confirmed = setup.confirmed.includes(step);
   return (
@@ -568,6 +1134,8 @@ function SetupStepCard({
             "Check the setup instructions you have already unlocked, including any changes that apply to this game.",
           ]}
         />
+      ) : step === "special-rules" ? (
+        <SpecialSetup g={g} act={act} onDirty={setUnsaved} />
       ) : step === "markers" ? (
         <PhysicalReminders
           items={[
@@ -579,15 +1147,15 @@ function SetupStepCard({
           ]}
         />
       ) : step === "players" ? (
-        <PhysicalReminders
-          items={[
-            "Choose each player's character and prepare their player pieces.",
-            "Place starting pawns, stations and any other starting pieces where your current physical setup instructions require them.",
-            "Check that the player order matches the configuration: " +
-              g.config.players.join(" → ") +
-              ".",
-          ]}
-        />
+        <>
+          <CharacterSetup g={g} act={act} onDirty={setUnsaved} />
+          <PhysicalReminders
+            items={[
+              "Prepare the chosen characters and their player pieces.",
+              "Place starting pawns, stations and any other starting pieces where your current physical setup instructions require them.",
+            ]}
+          />
+        </>
       ) : step === "infection-deck" ? (
         <PhysicalReminders
           items={[
@@ -604,26 +1172,11 @@ function SetupStepCard({
           <PhysicalReminders
             items={[
               "Set the five epidemic cards aside until after dealing starting hands.",
-              "Include only the funded event cards selected in configuration.",
+              "Include only the funded event cards selected below.",
               "Shuffle the remaining ordinary player deck before dealing.",
             ]}
           />
-          <div className="section-head">
-            <h3>Selected funded events</h3>
-            <span className="pill">{g.config.events.length}</span>
-          </div>
-          {g.config.events.length ? (
-            <div className="chips">
-              {g.config.events.map((card) => (
-                <span key={card.id}>
-                  <Dot card={card} />
-                  {card.name}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="muted">No funded events selected.</p>
-          )}
+          <SetupEvents g={g} act={act} onDirty={setUnsaved} />
         </>
       ) : step === "starting-hands" ? (
         <StartingHands g={g} act={act} />
@@ -664,29 +1217,7 @@ function SetupStepCard({
           )}
         </>
       ) : (
-        <>
-          <p className="muted">
-            Determine who starts using your physical game instructions, then
-            select that player here. Subsequent turns follow the configured
-            player order.
-          </p>
-          <div className="segmented" aria-label="First player">
-            {g.config.players.map((name, i) => (
-              <button
-                key={i}
-                aria-pressed={setup.firstPlayer === i}
-                onClick={() => {
-                  if (setup.firstPlayer !== i)
-                    act("Choose first player: " + name, (g) =>
-                      E.setSetupFirstPlayer(g, i),
-                    );
-                }}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-        </>
+        <TurnOrderPicker g={g} act={act} />
       )}
       {confirmed ? (
         <button
@@ -702,7 +1233,7 @@ function SetupStepCard({
       ) : (
         <button
           className="primary"
-          disabled={!E.canConfirmSetup(g, step)}
+          disabled={unsaved || !E.canConfirmSetup(g, step)}
           onClick={() =>
             act("Setup confirmed: " + info.title, (g) =>
               E.confirmSetupStep(g, step),
@@ -779,8 +1310,12 @@ function SetupReview({ g, onFinish }: { g: E.Game; onFinish: () => void }) {
           </strong>
         </div>
         <div>
-          <span>First player</span>
-          <strong>{g.config.players[E.setupProgress(g).firstPlayer]}</strong>
+          <span>Turn order</span>
+          <strong>
+            {E.setupProgress(g)
+              .order.map((p) => g.config.players[p])
+              .join(" → ") || "Not selected"}
+          </strong>
         </div>
       </div>
       <p className={complete ? "success" : "notice"}>
@@ -1908,6 +2443,11 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
           <div className="section-head">
             <div>
               <h2>{player}'s turn</h2>
+              {E.getCharacterAssignments(g)[t.player] && (
+                <p className="muted">
+                  {E.getCharacterAssignments(g)[t.player]}
+                </p>
+              )}
               <span className="muted">
                 Guided turn {t.number} · Hand limit {t.handLimit}
               </span>
@@ -1919,6 +2459,18 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
               Adjust turn
             </button>
           </div>
+          <p className="muted turn-order-summary">
+            Turn order:{" "}
+            {E.getTurnOrder(g)
+              .map((i) => g.config.players[i])
+              .join(" → ")}
+          </p>
+          {g.config.specialRules && (
+            <details className="special-rules-summary">
+              <summary>Special rules & notes</summary>
+              <p>{g.config.specialRules}</p>
+            </details>
+          )}
           <ol className="turn-steps" aria-label="Turn progress">
             {TURN_STEPS.map((s, i) => (
               <li
@@ -2076,16 +2628,13 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
                   onClick={() =>
                     act(
                       "Start " +
-                        g.config.players[
-                          (t!.player + 1) % g.config.players.length
-                        ] +
+                        g.config.players[E.nextPlayer(g, t!.player)] +
                         "'s turn",
                       E.nextGuidedPlayer,
                     )
                   }
                 >
-                  Start{" "}
-                  {g.config.players[(t!.player + 1) % g.config.players.length]}
+                  Start {g.config.players[E.nextPlayer(g, t!.player)]}
                   's turn
                 </button>
               </section>

@@ -9,6 +9,11 @@ export type Config = {
   handSize: number;
   initialInfections: number;
   rates: number[];
+  eventCatalogue?: string[];
+  characters?: string[];
+  specialRules?: string;
+  extraSetupTasks?: string[];
+  handLimit?: number;
 };
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
@@ -28,6 +33,7 @@ export type TurnGuide = {
 };
 export const SETUP_STEPS = [
   "board",
+  "special-rules",
   "markers",
   "players",
   "infection-deck",
@@ -35,10 +41,14 @@ export const SETUP_STEPS = [
   "player-deck",
   "starting-hands",
   "epidemic-piles",
-  "first-player",
+  "turn-order",
 ] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
-export type SetupGuide = { confirmed: SetupStep[]; firstPlayer: number };
+export type SetupGuide = {
+  confirmed: SetupStep[];
+  order: number[];
+  extraConfirmed?: number[];
+};
 export type Game = {
   config: Config;
   ready: boolean;
@@ -59,6 +69,8 @@ export type Game = {
   skip: boolean;
   guide?: TurnGuide;
   setup?: SetupGuide;
+  turnOrder?: number[];
+  characterAssignments?: (string | null)[];
 };
 export type History = { label: string; game: Game }[];
 export type Save = { version: 1; game: Game; history: History };
@@ -132,6 +144,27 @@ export function init(config: Config): Game {
     c.rates.length === 6 && c.rates.every((x) => Number.isInteger(x) && x > 0),
     "Enter six positive infection rates.",
   );
+  assert(
+    c.handLimit === undefined ||
+      (Number.isInteger(c.handLimit) && c.handLimit >= 1 && c.handLimit <= 48),
+    "Enter a valid hand limit.",
+  );
+  assert(
+    c.characters === undefined || validNames(c.characters),
+    "Character names must be unique and nonempty.",
+  );
+  assert(
+    c.eventCatalogue === undefined || validNames(c.eventCatalogue),
+    "Event names must be unique and nonempty.",
+  );
+  assert(
+    c.specialRules === undefined || typeof c.specialRules === "string",
+    "Invalid special rules.",
+  );
+  assert(
+    c.extraSetupTasks === undefined || validNames(c.extraSetupTasks),
+    "Extra setup tasks must be unique and nonempty.",
+  );
   return {
     config: c,
     ready: false,
@@ -150,7 +183,7 @@ export function init(config: Config): Game {
     initialDrawn: 0,
     rateIndex: 0,
     skip: false,
-    setup: { confirmed: [], firstPlayer: 0 },
+    setup: { confirmed: [], order: [] },
   };
 }
 export function setupHand(g: Game, player: number, id: string) {
@@ -163,7 +196,7 @@ export function setupHand(g: Game, player: number, id: string) {
   g.playerDeck = g.playerDeck.filter((x) => x !== id);
 }
 export function setupProgress(g: Game): SetupGuide {
-  return g.setup ?? { confirmed: [], firstPlayer: 0 };
+  return g.setup ?? { confirmed: [], order: [] };
 }
 export function startingHandsReady(g: Game): boolean {
   return g.hands.every((h) => h.length === g.config.handSize);
@@ -173,6 +206,15 @@ export function initialInfectionsReady(g: Game): boolean {
 }
 export function canConfirmSetup(g: Game, step: SetupStep): boolean {
   if (g.ready || !SETUP_STEPS.includes(step)) return false;
+  if (step === "turn-order") return fullOrder(g, setupProgress(g).order);
+  if (step === "players")
+    return (
+      !g.config.characters?.length || getCharacterAssignments(g).every(Boolean)
+    );
+  if (step === "special-rules")
+    return (g.config.extraSetupTasks ?? []).every((_, i) =>
+      setupProgress(g).extraConfirmed?.includes(i),
+    );
   if (step === "initial-infections") return initialInfectionsReady(g);
   if (step === "starting-hands" || step === "epidemic-piles")
     return startingHandsReady(g);
@@ -181,7 +223,7 @@ export function canConfirmSetup(g: Game, step: SetupStep): boolean {
 export function confirmSetupStep(g: Game, step: SetupStep) {
   assert(
     canConfirmSetup(g, step),
-    "Complete the recorded cards for this setup step first.",
+    "Complete the required information for this setup step first.",
   );
   const setup = (g.setup ??= setupProgress(g));
   assert(
@@ -198,15 +240,174 @@ export function reopenSetupStep(g: Game, step: SetupStep) {
   );
   setup.confirmed = setup.confirmed.filter((s) => s !== step);
 }
-export function setSetupFirstPlayer(g: Game, player: number) {
+function validOrder(g: Game, order: number[]): boolean {
+  return (
+    Array.isArray(order) &&
+    order.length <= g.config.players.length &&
+    new Set(order).size === order.length &&
+    order.every((player) => Number.isInteger(player) && !!g.hands[player])
+  );
+}
+function fullOrder(g: Game, order: number[]): boolean {
+  return validOrder(g, order) && order.length === g.config.players.length;
+}
+function configuredOrder(g: Game): number[] {
+  return g.config.players.map((_, index) => index);
+}
+export function setSetupTurnOrder(g: Game, order: number[]) {
+  assert(!g.ready && validOrder(g, order), "Choose each player at most once.");
+  const setup = (g.setup ??= setupProgress(g));
+  if (
+    setup.order.length === order.length &&
+    setup.order.every((player, i) => player === order[i])
+  )
+    return;
+  setup.order = [...order];
+  setup.confirmed = setup.confirmed.filter((s) => s !== "turn-order");
+}
+export function shuffled<T>(items: readonly T[], random = Math.random): T[] {
+  const result = [...items];
+  // Fisher–Yates: every permutation is equally likely. Used for explicit
+  // setup choices only, never for guessing hidden deck order.
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+export function randomPlayerOrder(g: Game, random = Math.random): number[] {
+  return shuffled(configuredOrder(g), random);
+}
+function validNames(names: string[]): boolean {
+  return (
+    Array.isArray(names) &&
+    names.every((name) => typeof name === "string" && !!name.trim()) &&
+    new Set(names.map((name) => name.trim().toLowerCase())).size ===
+      names.length
+  );
+}
+export function getCharacterAssignments(g: Game): (string | null)[] {
+  return g.characterAssignments ?? g.config.players.map(() => null);
+}
+function validCharacters(g: Game, assignments: (string | null)[]): boolean {
+  const chosen = assignments.filter((name): name is string => name !== null);
+  return (
+    Array.isArray(assignments) &&
+    assignments.length === g.config.players.length &&
+    new Set(chosen).size === chosen.length &&
+    chosen.every((name) => g.config.characters?.includes(name))
+  );
+}
+function invalidateSetup(g: Game, step: SetupStep) {
+  const setup = (g.setup ??= setupProgress(g));
+  setup.confirmed = setup.confirmed.filter((s) => s !== step);
+}
+export function canChangeSetupEvents(g: Game): boolean {
+  return !g.ready && g.hands.every((hand) => hand.length === 0);
+}
+export function setSetupEvents(g: Game, names: string[], catalogue: string[]) {
   assert(
-    !g.ready && Number.isInteger(player) && !!g.hands[player],
-    "Select a valid first player.",
+    canChangeSetupEvents(g),
+    "Change event selection before recording any starting hands.",
+  );
+  assert(
+    validNames(catalogue) &&
+      validNames(names) &&
+      names.every((name) => catalogue.includes(name)),
+    "Choose distinct available events.",
+  );
+  const cityIds = new Set(g.config.cities.map((city) => city.id));
+  const events = names.map((name, i) => {
+    let id = "event-" + i;
+    while (cityIds.has(id)) id = "_" + id;
+    return { id, name };
+  });
+  const config = { ...g.config, events, eventCatalogue: [...catalogue] };
+  init(config);
+  g.config = config;
+  g.playerDeck = playerCards(config).map((card) => card.id);
+  invalidateSetup(g, "player-deck");
+  invalidateSetup(g, "epidemic-piles");
+}
+export function setCharacterCatalogue(g: Game, names: string[]) {
+  assert(
+    !g.ready && validNames(names),
+    "Enter unique available character names.",
+  );
+  g.config.characters = [...names];
+  g.characterAssignments = getCharacterAssignments(g).map((name) =>
+    name && names.includes(name) ? name : null,
+  );
+  invalidateSetup(g, "players");
+}
+export function setCharacterAssignments(
+  g: Game,
+  assignments: (string | null)[],
+) {
+  assert(
+    !g.ready && validCharacters(g, assignments),
+    "Choose a distinct available character for each player.",
+  );
+  g.characterAssignments = [...assignments];
+  invalidateSetup(g, "players");
+}
+export function randomCharacterAssignments(
+  g: Game,
+  random = Math.random,
+): string[] {
+  const names = g.config.characters ?? [];
+  assert(
+    names.length >= g.config.players.length,
+    "Enter enough available characters for every player.",
+  );
+  return shuffled(names, random).slice(0, g.config.players.length);
+}
+export function setSpecialSetup(
+  g: Game,
+  rules: string,
+  tasks: string[],
+  handLimit: number,
+) {
+  assert(
+    !g.ready && validNames(tasks),
+    "Enter distinct, nonempty extra setup tasks.",
+  );
+  assert(
+    Number.isInteger(handLimit) && handLimit >= 1 && handLimit <= 48,
+    "Enter a valid hand limit.",
   );
   const setup = (g.setup ??= setupProgress(g));
-  if (setup.firstPlayer === player) return;
-  setup.firstPlayer = player;
-  setup.confirmed = setup.confirmed.filter((s) => s !== "first-player");
+  const previous = g.config.extraSetupTasks ?? [];
+  const done = new Set((setup.extraConfirmed ?? []).map((i) => previous[i]));
+  g.config.specialRules = rules.trim();
+  g.config.extraSetupTasks = [...tasks];
+  g.config.handLimit = handLimit;
+  setup.extraConfirmed = tasks.flatMap((task, i) =>
+    done.has(task) ? [i] : [],
+  );
+  invalidateSetup(g, "special-rules");
+}
+export function toggleExtraSetupTask(g: Game, index: number) {
+  assert(
+    !g.ready && Number.isInteger(index) && !!g.config.extraSetupTasks?.[index],
+    "Choose an extra setup task.",
+  );
+  const setup = (g.setup ??= setupProgress(g));
+  const confirmed = setup.extraConfirmed ?? [];
+  setup.extraConfirmed = confirmed.includes(index)
+    ? confirmed.filter((i) => i !== index)
+    : [...confirmed, index];
+  invalidateSetup(g, "special-rules");
+}
+export function getTurnOrder(g: Game): number[] {
+  // Older active saves implicitly used configuration order. Preserve that loop.
+  return g.turnOrder ?? configuredOrder(g);
+}
+export function nextPlayer(g: Game, player: number): number {
+  const order = getTurnOrder(g);
+  const index = order.indexOf(player);
+  assert(index >= 0, "Current player is missing from the turn order.");
+  return order[(index + 1) % order.length];
 }
 export function setupComplete(g: Game): boolean {
   return (
@@ -228,7 +429,14 @@ export function finishSetup(g: Game) {
   );
   g.piles = makePiles(g.playerDeck.length);
   g.ready = true;
-  g.guide = newGuide(g, setupProgress(g).firstPlayer, 1, DEFAULT_HAND_LIMIT);
+  const order = setupProgress(g).order;
+  g.turnOrder = fullOrder(g, order) ? [...order] : configuredOrder(g);
+  g.guide = newGuide(
+    g,
+    g.turnOrder[0],
+    1,
+    g.config.handLimit ?? DEFAULT_HAND_LIMIT,
+  );
   delete g.setup;
 }
 // Guided tracking is optional metadata, never a source of hidden deck order.
@@ -387,12 +595,7 @@ export function nextGuidedPlayer(g: Game) {
     t && !t.paused && t.phase === "complete" && !g.pending,
     "Complete this turn before moving on.",
   );
-  g.guide = newGuide(
-    g,
-    (t.player + 1) % g.config.players.length,
-    t.number + 1,
-    t.handLimit,
-  );
+  g.guide = newGuide(g, nextPlayer(g, t.player), t.number + 1, t.handLimit);
 }
 export function currentPile(g: Game) {
   return g.piles.find((p) => p.remaining > 0);
@@ -650,16 +853,30 @@ export function check(g: Game) {
     "Epidemic state inconsistent.",
   );
   if (g.setup) {
-    const { confirmed, firstPlayer } = g.setup;
+    const { confirmed, order, extraConfirmed } = g.setup;
     assert(
       !g.ready &&
-        Number.isInteger(firstPlayer) &&
-        !!g.hands[firstPlayer] &&
+        validOrder(g, order) &&
+        (extraConfirmed === undefined ||
+          (Array.isArray(extraConfirmed) &&
+            new Set(extraConfirmed).size === extraConfirmed.length &&
+            extraConfirmed.every(
+              (i) => Number.isInteger(i) && !!g.config.extraSetupTasks?.[i],
+            ))) &&
         Array.isArray(confirmed) &&
         new Set(confirmed).size === confirmed.length &&
         confirmed.every((step) => canConfirmSetup(g, step)),
       "Invalid guided setup progress.",
     );
+  }
+  if (g.characterAssignments !== undefined) {
+    assert(
+      validCharacters(g, g.characterAssignments),
+      "Invalid character assignments.",
+    );
+  }
+  if (g.turnOrder !== undefined) {
+    assert(g.ready && fullOrder(g, g.turnOrder), "Invalid player turn order.");
   }
   if (g.guide) {
     const t = g.guide;
@@ -760,6 +977,28 @@ export function restore(raw: string): Save {
   // Explicitly configured limits on newer guides are preserved.
   const migrateGuide = (game: Game) => {
     if (!game.ready && !game.setup) game.setup = setupProgress(game);
+    if (!game.ready && game.setup && !("order" in game.setup)) {
+      // Preserve a previously chosen first player, but do not infer the rest
+      // of the turn order from the configuration's name-entry sequence.
+      const prior = game.setup as unknown as {
+        confirmed: (SetupStep | "first-player")[];
+        firstPlayer: number;
+      };
+      assert(
+        Array.isArray(prior.confirmed) &&
+          Number.isInteger(prior.firstPlayer) &&
+          !!game.hands[prior.firstPlayer],
+        "Invalid previous setup progress.",
+      );
+      const chosen =
+        prior.confirmed.includes("first-player") || prior.firstPlayer !== 0;
+      game.setup = {
+        confirmed: prior.confirmed.filter(
+          (step): step is SetupStep => step !== "first-player",
+        ),
+        order: chosen ? [prior.firstPlayer] : [],
+      };
+    }
     const t = game.guide as
       | (TurnGuide & {
           checkpoint?: { kind: string; city?: string };

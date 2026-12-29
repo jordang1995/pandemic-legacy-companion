@@ -138,6 +138,7 @@ describe("tracker UI integration", () => {
     );
     for (const name of [
       "Confirm board ready",
+      "Confirm special rules",
       "Confirm markers ready",
       "Confirm players ready",
       "Confirm infection deck ready",
@@ -153,9 +154,11 @@ describe("tracker UI integration", () => {
       "Confirm player deck ready",
       "Confirm starting hands",
       "Confirm epidemic piles ready",
-      "Confirm first player",
     ])
       fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(screen.getByRole("button", { name: "Player 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Player 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm turn order" }));
     fireEvent.click(screen.getByRole("button", { name: "Start tracking" }));
     expect(screen.getByRole("heading", { name: "Deck tracker" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Player deck" }));
@@ -203,9 +206,12 @@ describe("tracker UI integration", () => {
     ).toBeNull();
     click("Review & start");
     expect(button("Start tracking").disabled).toBe(true);
+    expect(button("Confirm turn order").disabled).toBe(true);
     click("Two");
-    click("Confirm first player");
-    expect(stored().game.setup?.firstPlayer).toBe(1);
+    expect(button("Confirm turn order").disabled).toBe(true);
+    click("One");
+    click("Confirm turn order");
+    expect(stored().game.setup?.order).toEqual([1, 0]);
     click("Infection setup");
     expect(button("Confirm initial infections").disabled).toBe(true);
     click("Confirm infection deck ready");
@@ -228,12 +234,12 @@ describe("tracker UI integration", () => {
     ).toBeTruthy();
     click("Confirm board ready");
     expect(
-      screen.getByRole("heading", { name: "Set starting markers" }),
+      screen.getByRole("heading", { name: "Special rules & extra setup" }),
     ).toBeTruthy();
     view.unmount();
     render(<App />);
     expect(
-      screen.getByRole("heading", { name: "Set starting markers" }),
+      screen.getByRole("heading", { name: "Special rules & extra setup" }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
     expect(
@@ -242,6 +248,7 @@ describe("tracker UI integration", () => {
     expect(stored().game.hands).toEqual([["c1"], ["c2"]]);
     expect(stored().game.infectionDiscard).toEqual(["c0"]);
     click("Confirm board ready");
+    click("Confirm special rules");
     click("Confirm markers ready");
     click("Confirm players ready");
     expect(button("Start tracking").disabled).toBe(false);
@@ -255,11 +262,96 @@ describe("tracker UI integration", () => {
     expect(stored().game.setup?.confirmed).toHaveLength(E.SETUP_STEPS.length);
     expect(button("Start tracking").disabled).toBe(false);
     click("Review & start");
-    click("One");
+    click("Move One earlier");
     expect(button("Start tracking").disabled).toBe(true);
-    click("Confirm first player");
+    click("Confirm turn order");
     click("Start tracking");
     expect(screen.getByRole("heading", { name: "One's turn" })).toBeTruthy();
+  });
+  it("lets players configure and randomize setup choices without guessing physical deck order", () => {
+    const config = cfg();
+    config.players = ["One", "Two", "Three"];
+    config.initialInfections = 0;
+    localStorage.setItem(E.STORAGE_KEY, JSON.stringify(E.fresh(config)));
+    render(<App />);
+    const button = (name: string) =>
+      screen.getByRole("button", { name }) as HTMLButtonElement;
+    const click = (name: string) => fireEvent.click(button(name));
+    click("Board & players");
+    fireEvent.change(screen.getByLabelText("Special rules / notes"), {
+      target: { value: "Use our agreed setup exception." },
+    });
+    fireEvent.change(
+      screen.getByLabelText("Extra physical setup tasks (one per line)"),
+      { target: { value: "Check custom token\nPlace reminder card" } },
+    );
+    fireEvent.change(screen.getByLabelText("Hand limit"), {
+      target: { value: "6" },
+    });
+    expect(button("Confirm special rules").disabled).toBe(true);
+    click("Save special settings");
+    expect(button("Confirm special rules").disabled).toBe(true);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Check custom token" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Place reminder card" }),
+    );
+    click("Confirm special rules");
+    fireEvent.change(screen.getByLabelText("Available characters"), {
+      target: { value: "Role A\nRole B\nRole C\nRole D" },
+    });
+    click("Save character roster");
+    expect(button("Confirm players ready").disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Character for One"), {
+      target: { value: "Role A" },
+    });
+    click("Randomize characters");
+    const roles = stored().game.characterAssignments!;
+    expect(new Set(roles).size).toBe(3);
+    expect(roles.every((role) => typeof role === "string")).toBe(true);
+    click("Confirm players ready");
+    click("Confirm board ready");
+    click("Confirm markers ready");
+    click("Player deck setup");
+    fireEvent.change(screen.getByLabelText("Funding / selected events"), {
+      target: { value: "2" },
+    });
+    click("Randomize funded events");
+    expect(button("Confirm player deck ready").disabled).toBe(true);
+    click("Save funded events");
+    expect(stored().game.config.events).toHaveLength(2);
+    expect(stored().game.playerDeck).toHaveLength(50);
+    click("Confirm player deck ready");
+    click("Confirm starting hands");
+    click("Confirm epidemic piles ready");
+    click("Infection setup");
+    click("Confirm infection deck ready");
+    click("Confirm initial infections");
+    click("Review & start");
+    click("Randomize order");
+    expect(new Set(stored().game.setup?.order).size).toBe(3);
+    click("Clear order");
+    click("One");
+    click("Three");
+    click("Two");
+    click("Confirm turn order");
+    click("Start tracking");
+    const started = stored().game;
+    expect(started.turnOrder).toEqual([0, 2, 1]);
+    expect(started.guide?.handLimit).toBe(6);
+    expect(started.characterAssignments).toEqual(roles);
+    expect(started.config.specialRules).toBe("Use our agreed setup exception.");
+    expect(screen.getByText("Special rules & notes")).toBeTruthy();
+    E.alignGuide(started, 0, "complete", 2, 0, 6);
+    cleanup();
+    localStorage.setItem(
+      E.STORAGE_KEY,
+      JSON.stringify({ version: 1, game: started, history: [] }),
+    );
+    render(<App />);
+    click("Start Three's turn");
+    expect(screen.getByRole("heading", { name: "Three's turn" })).toBeTruthy();
   });
   it("moves selected hand cards with one direct action button and supports undo", () => {
     const game = E.init(cfg());

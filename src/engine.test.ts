@@ -281,13 +281,15 @@ describe("guided setup", () => {
     for (let i = 0; i < g.hands.length; i++)
       for (let j = 0; j < g.config.handSize; j++)
         E.setupHand(g, i, g.playerDeck[0]);
+    expect(() => E.confirmSetupStep(g, "turn-order")).toThrow();
+    E.setSetupTurnOrder(g, [0, 1]);
     for (const step of E.SETUP_STEPS) E.confirmSetupStep(g, step);
     expect(E.setupComplete(g)).toBe(true);
     expect(() => E.confirmSetupStep(g, "board")).toThrow();
-    E.setSetupFirstPlayer(g, 1);
+    E.setSetupTurnOrder(g, [1, 0]);
     expect(E.setupComplete(g)).toBe(false);
     expect(() => E.finishGuidedSetup(g)).toThrow();
-    E.confirmSetupStep(g, "first-player");
+    E.confirmSetupStep(g, "turn-order");
     E.reopenSetupStep(g, "markers");
     expect(E.setupComplete(g)).toBe(false);
     E.confirmSetupStep(g, "markers");
@@ -295,6 +297,71 @@ describe("guided setup", () => {
     expect(g.guide).toMatchObject({ player: 1, phase: "actions", number: 1 });
     expect(g.setup).toBeUndefined();
     expect(g.piles).toEqual(E.makePiles(g.playerDeck.length));
+    E.check(g);
+  });
+  it("uses a full explicit order, randomizes only player choices, and migrates prior first-player confirmations", () => {
+    const g = E.init({ ...fixture(4, 2, 0), handSize: 0 });
+    const before = structuredClone(g);
+    expect(E.randomPlayerOrder(g, () => 0)).toEqual([1, 2, 3, 0]);
+    expect(g).toEqual(before);
+    expect(() => E.setSetupTurnOrder(g, [0, 0])).toThrow();
+    E.setSetupTurnOrder(g, [2, 0, 3, 1]);
+    for (const step of E.SETUP_STEPS) E.confirmSetupStep(g, step);
+    E.finishGuidedSetup(g);
+    expect(g.turnOrder).toEqual([2, 0, 3, 1]);
+    for (const [current, next] of [
+      [2, 0],
+      [0, 3],
+      [3, 1],
+      [1, 2],
+    ]) {
+      expect(g.guide?.player).toBe(current);
+      E.alignGuide(g, current, "complete", 2, 0, 7);
+      E.nextGuidedPlayer(g);
+      expect(g.guide?.player).toBe(next);
+    }
+    const legacy = E.init(fixture(3, 2, 0));
+    Object.assign(legacy, {
+      setup: { confirmed: ["board", "first-player"], firstPlayer: 1 },
+    });
+    const restored = E.restore(
+      JSON.stringify({ version: 1, game: legacy, history: [] }),
+    ).game;
+    expect(restored.setup).toEqual({ confirmed: ["board"], order: [1] });
+    expect(E.canConfirmSetup(restored, "turn-order")).toBe(false);
+  });
+  it("supports optional recorded roles, extra tasks and notes without changing deck observations", () => {
+    const g = E.init(fixture(2, 2, 1));
+    E.drawInfection(g, "c0");
+    E.setSetupEvents(g, ["Custom event"], ["Custom event", "Other event"]);
+    expect(g.playerDeck).toHaveLength(49);
+    expect(g.infectionDiscard).toEqual(["c0"]);
+    E.setCharacterCatalogue(g, ["Alpha", "Beta", "Gamma"]);
+    expect(E.canConfirmSetup(g, "players")).toBe(false);
+    expect(() => E.setCharacterAssignments(g, ["Alpha", "Alpha"])).toThrow();
+    E.setCharacterAssignments(
+      g,
+      E.randomCharacterAssignments(g, () => 0),
+    );
+    expect(E.canConfirmSetup(g, "players")).toBe(true);
+    E.setSpecialSetup(g, "Our rules", ["Extra task", "Another task"], 6);
+    expect(E.canConfirmSetup(g, "special-rules")).toBe(false);
+    E.toggleExtraSetupTask(g, 0);
+    E.toggleExtraSetupTask(g, 1);
+    expect(E.canConfirmSetup(g, "special-rules")).toBe(true);
+    E.confirmSetupStep(g, "special-rules");
+    E.setSpecialSetup(
+      g,
+      "Our updated rules",
+      ["Another task", "Extra task", "New task"],
+      6,
+    );
+    expect(g.setup?.extraConfirmed).toEqual([0, 1]);
+    expect(E.canConfirmSetup(g, "special-rules")).toBe(false);
+    E.setupHand(g, 0, g.playerDeck[0]);
+    expect(() =>
+      E.setSetupEvents(g, ["Other event"], ["Other event"]),
+    ).toThrow();
     E.check(g);
   });
   it("restores an old partial setup without assuming physical confirmations and retains progress through undo", () => {
@@ -305,7 +372,7 @@ describe("guided setup", () => {
     const original = E.restore(
       JSON.stringify({ version: 1, game: g, history: [] }),
     );
-    expect(original.game.setup).toEqual({ confirmed: [], firstPlayer: 0 });
+    expect(original.game.setup).toEqual({ confirmed: [], order: [] });
     expect(original.game.hands[0]).toEqual(["c0"]);
     expect(original.game.infectionDiscard).toEqual(["c0"]);
     const after = E.commit(original, "Confirm board", (g) =>
