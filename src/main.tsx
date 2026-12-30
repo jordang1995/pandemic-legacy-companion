@@ -509,6 +509,12 @@ function ConfigurationForm({
               <label className="check"><input type="checkbox" checked={form.movementSettings.dispatcher} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,dispatcher:e.target.checked}}))}/> Enable Dispatcher movement options</label>
               <label className="check"><input type="checkbox" checked={form.movementSettings.medicArrival} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,medicArrival:e.target.checked}}))}/> Track automatic Medic cube removal on movement</label>
             </details>
+            <details className="advanced-options">
+              <summary>Treatment rules</summary>
+              <label>Cubes removed per ordinary treatment<input type="number" min={1} max={99} value={form.movementSettings.treatCubesPerAction??1} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,treatCubesPerAction:Number(e.target.value)}}))}/></label>
+              <label className="check"><input type="checkbox" checked={form.movementSettings.treatCuredAll!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,treatCuredAll:e.target.checked}}))}/> Cured disease treatment removes all cubes of the chosen color</label>
+              <label className="check"><input type="checkbox" checked={form.movementSettings.treatMedicAll!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,treatMedicAll:e.target.checked}}))}/> Medic treatment removes all cubes of the chosen color</label>
+            </details>
             <h3>Starting cards per player</h3>
             <div className="configuration-rule-numbers">
               {[2,3,4].map(n => <label key={n}>{n} players<input type="number" min={0} max={24} value={form.startingHands[n]} onChange={e => setForm(f => ({...f, startingHands:{...f.startingHands,[n]:Number(e.target.value)}}))} /></label>)}
@@ -3172,7 +3178,7 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
                 <h2>Actions</h2>
                 <ActionBudgetPanel key={"budget:"+t!.player+":"+t!.number} g={g} act={act}/>
                 <MovementPanel key={"movement:"+t!.player+":"+t!.number} g={g} act={act} interruptJourney={interruptJourney}/>
-                <p className="muted">Use the manual counter for actions not yet tracked. Movement already spends an action. Board and hand corrections stay free; you may finish early.</p>
+                <p className="muted">Use the manual counter for actions not yet tracked. Travel, building and treatment spend their actions automatically. Board and hand corrections stay free; you may finish early.</p>
                 <button
                   className="primary"
                   onClick={() =>

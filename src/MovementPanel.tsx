@@ -1,5 +1,5 @@
 import React,{useMemo,useState} from "react";
-import {COLORS,type Game} from "./engine";
+import {COLORS,type Game,type Color} from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
 import * as M from "./movement";
@@ -101,7 +101,7 @@ function CharterPicker({g,charter,destinations,journeys,initialQuery,canMove,rem
   </Modal>;
 }
 const journeyCost=(r:M.Journey):RouteCost=>({cost:r.cost,cardCount:r.cards.length});
-const journeyPath=(g:Game,r:M.Journey)=>[r.from,...r.steps.filter(s=>s.method!=="build").map(s=>s.to)].map(id=>name(g,id)).join(" → ");
+const journeyPath=(g:Game,r:M.Journey)=>[r.from,...r.steps.filter(s=>s.method!=="build"&&s.method!=="treat").map(s=>s.to)].map(id=>name(g,id)).join(" → ");
 function DiscardCards({g,cards}:{g:Game;cards:string[]}){
   if(!cards.length)return null;
   return <span className="movement-card-cost"><small>Discard</small>{cards.map(id=><span key={id} className="movement-card-chip"><span className={"dot "+g.config.cities.find(c=>c.id===id)!.color.toLowerCase()}/>{name(g,id)}</span>)}</span>;
@@ -128,11 +128,11 @@ function CharterJourneyChoice({g,group,enabled,onChoose}:{g:Game;group:M.Journey
   return <button type="button" className="secondary small charter-route-choice" disabled={!enabled} aria-label={name(g,r.to)+" · Alternative "+(includesBuild(r)?"Build and travel":"Multi-action travel")+" · "+costs(journeyCost(r))} onClick={()=>onChoose(r)}><span>{group.some(includesBuild)?"Travel (build option)":"Travel"}{group.length===1?<small>{journeyPath(g,r)}<DiscardCards g={g} cards={r.cards}/></small>:<JourneyChoicesSummary g={g} routes={group}/>}</span><strong>{costs(journeyCost(r))}</strong></button>;
 }
 function StepDetails({g,step,preview=false}:{g:Game;step:M.MovementResult;preview?:boolean}){
-  return <><strong>{step.method==="build"?("Build research station in "+name(g,step.to)):name(g,step.from)+" → "+name(g,step.to)}</strong>
-    {step.method==="build"?<span>{step.relocateFrom?"Move station from "+name(g,step.relocateFrom):"Place station from pool"}{preview?" · 1 action":""}</span>:<span>{M.MOVEMENT_LABELS[step.method]}{preview?" · 1 action":""}</span>}
-    <DiscardCards g={g} cards={step.cards}/>{step.removed.map(r=><span key={r.color} className="journey-removal">Remove {r.count} {r.color.toLowerCase()} cube{r.count===1?"":"s"} at {name(g,step.to)} ({r.count} → 0).</span>)}{step.checkMedic&&<span>Check physical cured-disease cubes at {name(g,step.to)}.</span>}</>;
+  return <><strong>{step.method==="treat"?"Treat "+step.treatment!.color.toLowerCase()+" disease in "+name(g,step.to):step.method==="build"?("Build research station in "+name(g,step.to)):name(g,step.from)+" → "+name(g,step.to)}</strong>
+    {step.method==="treat"?<span>Remove {step.treatment!.before-step.treatment!.after} {step.treatment!.color.toLowerCase()} cube{step.treatment!.before-step.treatment!.after===1?"":"s"} ({step.treatment!.before} → {step.treatment!.after}){preview?" · 1 action":""}</span>:step.method==="build"?<span>{step.relocateFrom?"Move station from "+name(g,step.relocateFrom):"Place station from pool"}{preview?" · 1 action":""}</span>:<span>{M.MOVEMENT_LABELS[step.method]}{preview?" · 1 action":""}</span>}
+    <DiscardCards g={g} cards={step.cards}/>{step.method!=="treat"&&step.removed.map(r=><span key={r.color} className="journey-removal">Remove {r.count} {r.color.toLowerCase()} cube{r.count===1?"":"s"} at {name(g,step.to)} ({r.count} → 0).</span>)}{step.eradicated?.map(color=><span key={color} className="journey-removal">{color} disease eradicated — update the marker.</span>)}{step.checkMedic&&<span>Check physical cured-disease cubes at {name(g,step.to)}.</span>}</>;
 }
-function JourneyPicker({g,routes,permission,onClose,onMove,goal="travel"}:{g:Game;routes:M.Journey[];permission:boolean;onClose:()=>void;onMove:(r:M.Journey)=>void;goal?:"travel"|"build"}){
+function JourneyPicker({g,routes,permission,onClose,onMove,goal="travel"}:{g:Game;routes:M.Journey[];permission:boolean;onClose:()=>void;onMove:(r:M.Journey)=>void;goal?:"travel"|"build"|"treat"}){
   const [chosen,setChosen]=useState(journeyKey(routes[0]));
   const route=routes.find(r=>journeyKey(r)===chosen);
   const preview=useMemo(()=>{
@@ -141,18 +141,21 @@ function JourneyPicker({g,routes,permission,onClose,onMove,goal="travel"}:{g:Gam
     catch{return null;}
   },[g,route,permission]);
   return <Modal labelId="journey-picker-title" onClose={onClose} className="journey-picker">
-    <div className="section-head"><h2 id="journey-picker-title">{goal==="build"?"Build in ":"Travel to "}{name(g,routes[0].to)}</h2><button type="button" className="secondary small" onClick={onClose}>Cancel</button></div>
+    <div className="section-head"><h2 id="journey-picker-title">{goal==="build"?"Build in ":goal==="treat"?"Treat in ":"Travel to "}{name(g,routes[0].to)}</h2><button type="button" className="secondary small" onClick={onClose}>Cancel</button></div>
     <div className="journey-picker-city"><CityCubeCounts g={g} id={routes[0].to}/><strong>{costs(journeyCost(routes[0]))}</strong></div>
-    {routes.length>1&&<div className="journey-choices" role="group" aria-label={goal==="build"?"Choose construction route":"Choose travel route"}>{routes.map(r=><button key={journeyKey(r)} type="button" className="secondary journey-choice" aria-pressed={chosen===journeyKey(r)} onClick={()=>setChosen(journeyKey(r))}><strong>{journeyPath(g,r)}</strong>{includesBuild(r)&&<small>{r.steps.filter(s=>s.method==="build").map(s=>"Build in "+name(g,s.to)+(s.relocateFrom?" · relocate from "+name(g,s.relocateFrom):"")).join("; ")}</small>}{r.cards.length?<DiscardCards g={g} cards={r.cards}/>:<small>No cards discarded</small>}</button>)}</div>}
+    {routes.length>1&&<div className="journey-choices" role="group" aria-label={goal==="build"?"Choose construction route":goal==="treat"?"Choose treatment route":"Choose travel route"}>{routes.map(r=><button key={journeyKey(r)} type="button" className="secondary journey-choice" aria-pressed={chosen===journeyKey(r)} onClick={()=>setChosen(journeyKey(r))}><strong>{journeyPath(g,r)}</strong>{includesBuild(r)&&<small>{r.steps.filter(s=>s.method==="build").map(s=>"Build in "+name(g,s.to)+(s.relocateFrom?" · relocate from "+name(g,s.relocateFrom):"")).join("; ")}</small>}{r.cards.length?<DiscardCards g={g} cards={r.cards}/>:<small>No cards discarded</small>}</button>)}</div>}
     {!preview||!route?<p className="notice">This route is no longer available. Close and choose another destination.</p>:<>
       <div className="journey-preview">
         <strong>Route · {journeyPath(g,route)}</strong>
         <ol className="journey-steps">{preview.results.map((step,i)=><li key={i}><StepDetails g={g} step={step} preview/></li>)}</ol>
       </div>
+      {goal==="treat"&&<div className="treatment-result">
+        {COLORS.filter(c=>B.cubeCount(g,route.to,c)!==B.cubeCount(preview.game,route.to,c)).map(c=><div key={c}><strong><span className={"dot "+c.toLowerCase()}/> {c} · {B.cubeCount(g,route.to,c)} → {B.cubeCount(preview.game,route.to,c)}</strong><small>Supply: {B.remainingCubes(g,c)} → {B.remainingCubes(preview.game,c)}</small></div>)}
+      </div>}
       {goal==="build"&&<div className="build-preview-stations"><strong>Station locations after construction</strong><StationPool g={preview.game}/><StationDistances g={preview.game} city={route.to} all/></div>}
       <div className="journey-total"><strong>{costs(journeyCost(route))}</strong><DiscardCards g={g} cards={route.cards}/></div>
-      <p className="muted movement-sort-hint">{goal==="build"?"Construction plan":"Travel"} pauses if a notification requires acknowledgement.</p>
-      <button type="button" className="primary" onClick={()=>onMove(route)}>Confirm {goal==="build"?"build":"travel"} · {route.cost} {route.cost===1?"action":"actions"}</button>
+      <p className="muted movement-sort-hint">{goal==="build"?"Construction plan":goal==="treat"?"Treatment plan":"Travel"} pauses if a notification requires acknowledgement.</p>
+      <button type="button" className="primary" onClick={()=>onMove(route)}>Confirm {goal==="build"?"build":goal==="treat"?"treatment":"travel"} · {route.cost} {route.cost===1?"action":"actions"}</button>
     </>}
   </Modal>;
 }
@@ -240,9 +243,58 @@ function BuildPlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourn
     </>}
   </section>;
 }
+function TreatPlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourney?:(g:Game)=>boolean}){
+  const actor=g.guide!.player,origin=g.boardState?.locations[actor];
+  const [query,setQuery]=useState(""),[filter,setFilter]=useState<Color|"all">("all"),[showUnavailable,setShowUnavailable]=useState(false);
+  const [chosen,setChosen]=useState<{city:string;key:string}|null>(null);
+  const search=useMemo(()=>M.treatmentJourneyOptions(g,actor),[g,actor]);
+  const matches=(id:string)=>searchKey(name(g,id)).includes(searchKey(query.trim()));
+  const plans=(id:string)=>(search.destinations.get(id)??[]).filter(p=>filter==="all"||p.color===filter);
+  const groupKey=(p:M.TreatmentJourney)=>[p.color,p.after,p.cost,p.cards.length].join(":");
+  const groups=(id:string)=>{
+    const map=new Map<string,M.TreatmentJourney[]>();
+    for(const p of plans(id)){const key=groupKey(p);map.set(key,[...(map.get(key)??[]),p]);}
+    return [...map.values()];
+  };
+  const infected=g.config.cities.filter(c=>COLORS.some(color=>(filter==="all"||color===filter)&&B.cubeCount(g,c.id,color)>0));
+  const ordered=infected.filter(c=>plans(c.id).length>0).sort((a,b)=>a.id===origin?-1:b.id===origin?1:plans(a.id)[0].cost-plans(b.id)[0].cost||plans(a.id)[0].cards.length-plans(b.id)[0].cards.length||Math.max(...plans(b.id).map(p=>p.before))-Math.max(...plans(a.id).map(p=>p.before)));
+  const unavailable=infected.filter(c=>!plans(c.id).length),visible=ordered.filter(c=>matches(c.id));
+  const selected=chosen?plans(chosen.city).filter(p=>groupKey(p)===chosen.key):[];
+  const execute=(route:M.Journey)=>{
+    act("Treat in "+name(g,route.to)+": "+g.config.players[route.player],n=>M.applyJourney(n,route.steps,false,interruptJourney));
+    setChosen(null);setQuery("");
+  };
+  return <section className="build-planner" aria-label="Treat disease">
+    <h3>Treat disease</h3>
+    {!g.boardState||!origin?<p className="notice">Record the active player's location in Board before treating.</p>:!B.reliableCubes(g)?<p className="notice">Enable or reconcile cube tracking in Board before treating.</p>:<>
+      <div className="movement-origin"><span>Current location</span><strong>{name(g,origin)}</strong></div>
+      <div className="treatment-supply" aria-label="Available disease cubes">{COLORS.map(c=><div key={c}><span><span className={"dot "+c.toLowerCase()}/> {c}</span><strong>{B.remainingCubes(g,c)} / {g.config.cubeSettings!.supply[c]}</strong><small>{g.boardState!.diseases[c]??"Unknown disease state"}</small></div>)}</div>
+      <label className="movement-search">Search treatment cities<input type="search" placeholder="Search city name" value={query} onChange={e=>{setQuery(e.target.value);setChosen(null);}}/></label>
+      <div className="selectable treatment-colors" role="group" aria-label="Disease color">{(["all",...COLORS] as const).map(c=><button type="button" key={c} aria-pressed={filter===c} onClick={()=>{setFilter(c);setChosen(null);}}>{c==="all"?"All colors":<><span className={"dot "+c.toLowerCase()}/> {c}</>}</button>)}</div>
+      {unavailable.length>0&&<label className="check"><input type="checkbox" checked={showUnavailable} onChange={e=>setShowUnavailable(e.target.checked)}/> Show unavailable infected cities ({unavailable.length})</label>}
+      {!T.canRecordActions(g)||!(T.actionSummary(g)?.remaining??0)?<p className="muted">No recorded actions available for treatment.</p>:null}
+      {search.limited&&<p className="notice">Route search limit reached. Some treatment plans may be missing.</p>}
+      {visible.length===0&&!(showUnavailable&&unavailable.some(c=>matches(c.id)))&&<p className="muted">{query.trim()?"No matching treatment cities.":infected.length?"No legal treatment plans within remaining actions and recorded disease states.":"No matching cubes on the board."}</p>}
+      <div className="movement-destinations build-destinations" role="list" aria-label="Possible treatment cities">
+        {visible.map(c=><div key={c.id} className="movement-city build-city" role="listitem">
+          <div className="movement-city-name"><strong><span className={"dot "+c.color.toLowerCase()}/>{c.name}{c.id===origin?" (here)":""}</strong><CityCubeCounts g={g} id={c.id}/>{COLORS.filter(color=>B.cubeCount(g,c.id,color)>0&&g.boardState!.diseases[color]==null).map(color=><small key={color}>Record {color.toLowerCase()} disease state in Board.</small>)}</div>
+          <div className="movement-city-routes" role="group" aria-label={"Treat routes to "+c.name}>{groups(c.id).map(group=>{
+            const p=group[0],direct=group.length===1&&p.steps.length===1&&p.steps[0].method==="treat",treatActions=p.steps.filter(s=>s.method==="treat").length;
+            return <button key={groupKey(p)} type="button" className="secondary movement-destination build-route" aria-label={"Treat "+p.color.toLowerCase()+" in "+c.name+" · "+p.before+" → "+p.after+" · "+costs(journeyCost(p))+(group.length===1&&p.cards.length?" · Discard "+p.cards.map(id=>name(g,id)).join(", "):"")} aria-haspopup={direct?undefined:"dialog"} onClick={()=>direct?execute(p):setChosen({city:c.id,key:groupKey(p)})}>
+              <span className="movement-route-info"><strong><span className={"dot "+p.color.toLowerCase()}/> {p.color} · {p.before} → {p.after}</strong><small>{treatActions===0?"Medic arrival · no treatment action":p.steps.every(s=>s.method==="treat")?"Treat here":"Travel & treat · "+treatActions+" treatment "+(treatActions===1?"action":"actions")}</small>{group.length===1?<>{p.steps.some(s=>s.method!=="treat")&&<small>{journeyPath(g,p)}{includesBuild(p)?" · Build in "+p.steps.filter(s=>s.method==="build").map(s=>name(g,s.to)).join(", "):""}</small>}<DiscardCards g={g} cards={p.cards}/></>:<JourneyChoicesSummary g={g} routes={group}/>}</span>
+              <span className={"movement-route-cost"+(p.cards.length===0?" no-card-cost":"")}>{costs(journeyCost(p))}</span>
+            </button>;
+          })}</div>
+        </div>)}
+        {showUnavailable&&unavailable.filter(c=>matches(c.id)).map(c=><div key={c.id} className="movement-city movement-unreachable" role="listitem"><div className="movement-city-name"><strong>{c.name}</strong><CityCubeCounts g={g} id={c.id}/></div><span className="muted">{COLORS.some(color=>(filter==="all"||color===filter)&&B.cubeCount(g,c.id,color)>0&&g.boardState!.diseases[color]==null)?"Check disease state in Board":search.limited?"No plan found (search limit)":"No legal treatment this turn"}</span></div>)}
+      </div>
+      {selected.length>0&&<JourneyPicker key={chosen!.city+":"+chosen!.key} g={g} routes={selected} permission={false} goal="treat" onClose={()=>setChosen(null)} onMove={execute}/>}
+    </>}
+  </section>;
+}
 export function MovementPanel({g,act,interruptJourney}:{g:Game;act:Action;interruptJourney?:(g:Game)=>boolean}){
   const actor=g.guide!.player;
-  const [mode,setMode]=useState<"travel"|"build">("travel");
+  const [mode,setMode]=useState<"travel"|"build"|"treat">("travel");
   const [pawn,setPawn]=useState(actor);
   const player=M.movablePlayers(g).includes(pawn)?pawn:actor;
   const [query,setQuery]=useState("");
@@ -293,19 +345,21 @@ export function MovementPanel({g,act,interruptJourney}:{g:Game;act:Action;interr
     <div className="action-view-tabs" role="group" aria-label="Action type">
       <button type="button" aria-pressed={mode==="travel"} onClick={()=>{reset();setCharterOpen(false);setPermission(false);setMode("travel");}}>Travel</button>
       <button type="button" aria-pressed={mode==="build"} onClick={()=>{reset();setCharterOpen(false);setPermission(false);setMode("build");}}>Build</button>
+      <button type="button" aria-pressed={mode==="treat"} onClick={()=>{reset();setCharterOpen(false);setPermission(false);setMode("treat");}}>Treat</button>
     </div>
     {lastJourney?<div className="movement-receipt" role="status">
-      <strong>{lastJourney.at(-1)!.method==="build"?"Last build plan":"Last journey"} · {g.config.players[lastJourney[0].player]}: {name(g,lastJourney[0].from)} → {name(g,lastJourney.at(-1)!.to)}</strong>
+      <strong>{lastJourney.at(-1)!.method==="build"?"Last build plan":lastJourney.at(-1)!.method==="treat"?"Last treatment plan":"Last journey"} · {g.config.players[lastJourney[0].player]}: {name(g,lastJourney[0].from)} → {name(g,lastJourney.at(-1)!.to)}</strong>
       <span>{costs({cost:lastJourney.length,cardCount:lastJourney.reduce((n,s)=>n+s.cards.length,0)})}</span>
-      {g.guide?.journeyInterrupted&&<span>Travel paused for a notification. Choose your next destination after acknowledging it.</span>}
+      {g.guide?.journeyInterrupted&&<span>Action plan paused for a notification. Choose your next action after acknowledging it.</span>}
       <ol className="journey-steps">{lastJourney.map((step,i)=><li key={i}><StepDetails g={g} step={step}/></li>)}</ol>
-    </div>:last?.method==="build"?<div className="movement-receipt" role="status"><StepDetails g={g} step={last}/></div>:last&&<div className="movement-receipt" role="status">
+    </div>:(last?.method==="build"||last?.method==="treat")?<div className="movement-receipt" role="status"><StepDetails g={g} step={last}/></div>:last&&<div className="movement-receipt" role="status">
       <strong>Last move · {g.config.players[last.player]}: {name(g,last.from)} → {name(g,last.to)}</strong>
       <span>{M.MOVEMENT_LABELS[last.method]}{last.cards.length?" · Discard "+last.cards.map(c=>name(g,c)).join(", "):""}</span>
       {last.removed.map(r=><span key={r.color}>Remove {r.count} {r.color.toLowerCase()} cube{r.count===1?"":"s"} at {name(g,last.to)} ({r.count} → 0).</span>)}
+      {last.eradicated?.map(c=><span key={c}>{c} disease eradicated — update the marker.</span>)}
       {last.checkMedic&&<span>Check the physical board for any additional cured-disease cube removals.</span>}
     </div>}
-    {mode==="build"?<BuildPlanner g={g} act={act} interruptJourney={interruptJourney}/>:!g.boardState?<p className="muted">Enable board state tracking in Board to use legal movement.</p>:<>
+    {mode==="treat"?<TreatPlanner g={g} act={act} interruptJourney={interruptJourney}/>:mode==="build"?<BuildPlanner g={g} act={act} interruptJourney={interruptJourney}/>:!g.boardState?<p className="muted">Enable board state tracking in Board to use legal movement.</p>:<>
       {M.canDirectPawns(g)&&<div className="selectable movement-methods" role="group" aria-label="Pawn to move">{g.config.players.map((n,i)=><button type="button" aria-pressed={player===i} key={i} onClick={()=>{setPawn(i);setPermission(false);reset();setQuery("");setCharterOpen(false);}}>{n}</button>)}</div>}
       <div className="movement-origin"><span>Current location</span><strong>{from?name(g,from):"Unknown"}</strong></div>
       {!from?<p className="notice">Record this pawn’s current city in Player locations before moving.</p>:<>

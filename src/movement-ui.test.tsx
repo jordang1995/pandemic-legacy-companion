@@ -242,7 +242,7 @@ it("interrupts at an intermediate campaign alert before applying the next moveme
   expect(saved.game.boardState!.locations[0]).toBe(city("Chicago"));
   expect(saved.game.guide!.actionBudget?.spent).toBe(1);
   fireEvent.click(screen.getByRole("button",{name:"Acknowledge & continue"}));
-  expect(screen.getByText(/Travel paused for a notification/)).toBeTruthy();
+  expect(screen.getByText(/Action plan paused for a notification/)).toBeTruthy();
   expect(screen.getByRole("status",{name:"Actions remaining"}).textContent).toBe("3 / 4");
 });
 
@@ -359,4 +359,38 @@ it("shows every station distance without expanding and hides wasteful build rout
   expect(card.querySelector("details")).toBeNull();
   expect(within(group).getByRole("button",{name:/Build in Paris · 2 actions · 2 cards/})).toBeTruthy();
   expect(within(group).queryByRole("button",{name:/Build in Paris · 4 actions · 3 cards/})).toBeNull();
+});
+
+it("offers color and amount treatment options, previews travel and removal, then undoes the combined plan",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:1,playerMode:"physical" as const,cubeSettings:B.defaultCubeSettings(0)};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  E.setupHand(g,0,city("Paris"));E.setupHand(g,1,city("London"));
+  E.setCharacterAssignments(g,["Scientist","Researcher"]);
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:0,bonus:0};
+  const atlanta=city("Atlanta"),chicago=city("Chicago");
+  g.config.connections=[[atlanta,chicago]];
+  B.setCubeCount(g,atlanta,"Red",2);B.setCubeCount(g,chicago,"Blue",3);
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  fireEvent.click(within(screen.getByRole("region",{name:"Legal movement"})).getByRole("button",{name:"Treat"}));
+  const treat=within(screen.getByRole("region",{name:"Treat disease"}));
+  expect(treat.getByLabelText("Available disease cubes").textContent).toContain("21 / 24");
+  expect(treat.getByRole("button",{name:/Treat red in Atlanta · 2 → 1 · 1 action · 0 cards/})).toBeTruthy();
+  fireEvent.click(treat.getByRole("button",{name:"Blue"}));
+  expect(treat.queryByRole("group",{name:"Treat routes to Atlanta"})).toBeNull();
+  fireEvent.change(treat.getByRole("searchbox",{name:"Search treatment cities"}),{target:{value:"Chicago"}});
+  fireEvent.click(treat.getByRole("button",{name:/Treat blue in Chicago · 3 → 0 · 4 actions · 0 cards/}));
+  const preview=within(screen.getByRole("dialog",{name:"Treat in Chicago"}));
+  expect(preview.getByText("Atlanta → Chicago",{selector:"strong"})).toBeTruthy();
+  expect(preview.getByText("Remove 1 blue cube (3 → 2) · 1 action")).toBeTruthy();
+  expect(preview.getByText("Supply: 21 → 24")).toBeTruthy();
+  fireEvent.click(preview.getByRole("button",{name:"Confirm treatment · 4 actions"}));
+  const next=E.restore(localStorage.getItem(E.STORAGE_KEY)!);
+  expect(next.history).toHaveLength(1);
+  expect(B.cubeCount(next.game,chicago,"Blue")).toBe(0);
+  expect(B.cubeCount(next.game,atlanta,"Red")).toBe(2);
+  expect(next.game.boardState!.locations[0]).toBe(chicago);
+  expect(next.game.guide!.actionBudget?.spent).toBe(4);
+  fireEvent.click(screen.getByRole("button",{name:/Undo/}));
+  expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!).game).toEqual(g);
 });

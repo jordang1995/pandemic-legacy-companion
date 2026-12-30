@@ -347,3 +347,69 @@ describe("goal-based construction routes",()=>{
     expect(M.stationDistances(g,montreal)[0].links).toBe(2);
   });
 });
+
+describe("treatment action planning",()=>{
+  it("offers partial or full treatment, spends actions, returns cubes, and supports a single undo",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta");B.setCubeCount(g,atlanta,"Blue",3);B.setCubeCount(g,atlanta,"Red",2);
+    const plans=M.treatmentJourneyOptions(g,0).destinations.get(atlanta)!;
+    expect(plans.filter(p=>p.color==="Blue").map(p=>[p.cost,p.before,p.after])).toEqual([[1,3,2],[2,3,1],[3,3,0]]);
+    const route=plans.find(p=>p.color==="Blue"&&p.after===1)!;
+    const saved=E.commit(save(g),"Treat",n=>M.applyJourney(n,route.steps));
+    expect(B.cubeCount(saved.game,atlanta,"Blue")).toBe(1);
+    expect(B.cubeCount(saved.game,atlanta,"Red")).toBe(2);
+    expect(B.remainingCubes(saved.game,"Blue")).toBe(B.remainingCubes(g,"Blue")!+2);
+    expect(T.actionSummary(saved.game)?.remaining).toBe(2);
+    expect(saved.game.hands).toEqual(g.hands);
+    expect(saved.game.guide!.lastJourney?.map(s=>s.treatment)).toEqual([{color:"Blue",before:3,after:2},{color:"Blue",before:2,after:1}]);
+    expect(E.restore(JSON.stringify(saved))).toEqual(saved);
+    expect(E.rewind(saved,0).game).toEqual(g);
+    expect(()=>M.applyJourney(saved.game,route.steps)).toThrow(/no longer legal/);
+  });
+  it("reserves treatment actions and keeps card-saving travel alternatives, but hides redundant payments",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta"),chicago=city(g,"Chicago"),montreal=city(g,"Montreal");
+    g.config.connections=[[atlanta,chicago],[chicago,montreal]];B.setCubeCount(g,montreal,"Blue",3);
+    const plans=M.treatmentJourneyOptions(g,0).destinations.get(montreal)!;
+    expect(plans.some(p=>p.after===1&&p.cost===3&&p.cards.includes(atlanta))).toBe(true);
+    expect(plans.some(p=>p.after===1&&p.cost===4&&p.cards.length===0)).toBe(true);
+    expect(plans.some(p=>p.after===1&&p.cost===4&&p.cards.includes(atlanta))).toBe(false);
+    expect(plans.find(p=>p.after===0)?.cost).toBe(4);
+    const route=plans.find(p=>p.after===1&&p.cost===4&&p.cards.length===0)!;
+    const saved=E.commit(save(g),"Travel & treat",n=>M.applyJourney(n,route.steps));
+    expect(saved.game.boardState!.locations[0]).toBe(montreal);
+    expect(B.cubeCount(saved.game,montreal,"Blue")).toBe(1);
+    expect(T.actionSummary(saved.game)?.remaining).toBe(0);
+    const paused=E.commit(save(g),"Travel & treat",n=>M.applyJourney(n,route.steps,false,state=>state.boardState!.locations[0]===montreal));
+    expect(B.cubeCount(paused.game,montreal,"Blue")).toBe(3);
+    expect(paused.game.guide!.journeyInterrupted).toBe(true);
+  });
+  it("handles cured disease eradication, Medic treatment and zero-extra-action Medic arrival",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta");B.setCubeCount(g,atlanta,"Blue",3);R.setDiseaseState(g,"Blue","cured");
+    const route=M.treatmentJourneyOptions(g,0).destinations.get(atlanta)![0];
+    expect(route).toMatchObject({before:3,after:0,cost:1});
+    const saved=E.commit(save(g),"Treat cured",n=>M.applyJourney(n,route.steps));
+    expect(saved.game.boardState!.diseases.Blue).toBe("eradicated");
+    expect(saved.game.guide!.lastMovement?.eradicated).toEqual(["Blue"]);
+    expect(E.restore(JSON.stringify(saved))).toEqual(saved);
+    const medic=setup("Medic"),chicago=city(medic,"Chicago");
+    B.setCubeCount(medic,atlanta,"Red",3);B.setCubeCount(medic,chicago,"Blue",3);R.setDiseaseState(medic,"Blue","cured");
+    expect(M.treatmentJourneyOptions(medic,0).destinations.get(atlanta)![0]).toMatchObject({color:"Red",cost:1,after:0});
+    const arrival=M.treatmentJourneyOptions(medic,0).destinations.get(chicago)!.find(p=>p.cost===1&&p.cards.length===0)!;
+    expect(arrival.steps.map(s=>s.method)).toEqual(["road"]);
+    expect(arrival.after).toBe(0);
+    M.applyJourney(medic,arrival.steps);
+    expect(medic.boardState!.diseases.Blue).toBe("eradicated");
+    expect(B.cubeCount(medic,chicago,"Blue")).toBe(0);
+    expect(T.actionSummary(medic)?.spent).toBe(1);
+  });
+  it("honors saved treatment rules and refuses unknown disease or unverified cube counts",()=>{
+    const g=setup("Medic"),atlanta=city(g,"Atlanta");B.setCubeCount(g,atlanta,"Blue",3);R.setDiseaseState(g,"Blue","cured");
+    g.config.movementSettings={...M.defaultMovementSettings(),treatCubesPerAction:2,treatMedicAll:false,treatCuredAll:false};
+    const plans=M.treatmentJourneyOptions(g,0).destinations.get(atlanta)!;
+    expect(plans.filter(p=>p.cost===1)).toEqual([expect.objectContaining({after:1})]);
+    expect(restoreConfiguration(JSON.stringify(configurationFromGame(g.config))).movementSettings).toEqual(g.config.movementSettings);
+    R.setDiseaseState(g,"Blue",null);
+    expect(M.treatmentJourneyOptions(g,0).destinations.has(atlanta)).toBe(false);
+    R.setDiseaseState(g,"Blue","uncured");g.cubes!.needsReview=true;
+    expect(M.treatmentJourneyOptions(g,0).destinations.size).toBe(0);
+  });
+});
