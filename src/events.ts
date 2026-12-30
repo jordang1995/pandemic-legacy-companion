@@ -1,10 +1,11 @@
 // Records event use and effects that the companion can actually observe.
-// Movement and action counts are still physical-board observations.
+// Event effects update tracked state without charging the current action budget.
 import * as E from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
 import * as R from "./boardState";
 import { lossReasons } from "./loss";
+import {grantBonusActions} from "./actions";
 
 export type HeldEvent = {player: number; card: E.Card};
 export type CubeRemoval = {city: string; color: E.Color};
@@ -67,10 +68,14 @@ export function playEvent(g: E.Game, player: number, id: string, input: EventInp
       }
       break;
     }
+    case "Borrowed Time":
+      grantBonusActions(g,2);
+      break;
     case "Flexible Aid Package": {
       const ids = input.cityCards ?? [];
       E.assert(ids.length >= 1 && ids.length <= 3 && new Set(ids).size === ids.length && ids.every(city => g.hands[player].includes(city) && g.config.cities.some(c => c.id === city)), "Choose one to three city cards from the event owner's hand.");
       for (const city of ids) E.moveHand(g,player,city,"discard");
+      grantBonusActions(g,ids.length);
       break;
     }
     case "Airlift":

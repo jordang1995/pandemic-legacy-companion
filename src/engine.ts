@@ -4,6 +4,7 @@ import * as B from "./cubes";
 import * as H from "./buildings";
 import * as R from "./boardState";
 import type { LossSettings } from "./loss";
+import * as T from "./actions";
 import { validNotificationSettings, type NotificationSettings } from "./notificationSettings";
 import { validateConnections, type CityConnection } from "./connections";
 
@@ -30,6 +31,7 @@ export type Config = {
   specialRules?: string;
   extraSetupTasks?: string[];
   handLimit?: number;
+  actionsPerTurn?: number;
   infectionMode?: "physical" | "digital";
   playerMode?: "physical" | "digital";
   cubeSettings?: B.CubeSettings;
@@ -72,6 +74,7 @@ export type TurnGuide = {
   infectionTarget: number;
   handLimit: number;
   handLimitCorrected?: true;
+  actionBudget?: T.ActionBudget;
   paused: boolean;
   deferSkip: boolean;
   lastInfection?: string;
@@ -157,6 +160,7 @@ export function makePiles(n: number): Pile[] {
   }));
 }
 export function validateConfig(c: Config): void {
+  T.validateActionsPerTurn(c.actionsPerTurn);
   assert(c.notifications === undefined || validNotificationSettings(c.notifications), "Invalid notification settings.");
   assert(c.autoInfectionDraws === undefined || typeof c.autoInfectionDraws === "boolean", "Invalid automatic infection setting.");
   const loss = c.lossSettings;
@@ -772,6 +776,7 @@ function newGuide(
     infectionTarget: rate(g),
     handLimit,
     handLimitCorrected: true,
+    actionBudget: T.newActionBudget(),
     paused: false,
     deferSkip: false,
   };
@@ -813,6 +818,10 @@ export function alignGuide(
     "Align to the draw step with the observed draws, or resolve pending epidemics manually first.",
   );
   const guide = newGuide(g, player, g.guide?.number ?? 1, handLimit);
+  // Alignment corrects an existing physical turn; never grant a fresh budget
+  // merely by revisiting the action phase or selecting a different player.
+  if(g.guide?.player===player&&g.guide.actionBudget)guide.actionBudget=g.guide.actionBudget;
+  else delete guide.actionBudget;
   guide.phase = phase;
   guide.drawn = phase === "actions" ? 0 : phase === "draw" ? drawn : 2;
   guide.infected =
@@ -1378,6 +1387,7 @@ export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
   );
 }
 export function check(g: Game) {
+  T.validateActionBudget(g);
   if(g.campaign!==undefined)validateLink(g.campaign);
   B.validateCubeTracker(g);
   H.validateBuildingTracker(g);

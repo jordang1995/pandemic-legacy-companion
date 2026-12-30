@@ -5,6 +5,7 @@ import * as B from "./cubes";
 import * as H from "./buildings";
 import {DISEASE_STATES,type DiseaseStatus} from "./boardState";
 import { lossReasons } from "./loss";
+import {actionSummary} from "./actions";
 import { SYSTEM_NOTIFICATIONS, systemKeys, notificationSettings, type SystemNotificationKey, type NotificationSettings } from "./notificationSettings";
 
 export const ALERT_STORAGE_KEY = "deck-companion-alerts-v1";
@@ -35,6 +36,18 @@ export const METRICS = {
     label: "Current player number (player list order)",
     read: (g: Game) =>
       g.guide && !g.guide.paused ? g.guide.player + 1 : undefined,
+  },
+  actionsSpent: {
+    label:"Actions spent this turn",
+    read:(g:Game)=>actionSummary(g)?.spent??undefined,
+  },
+  actionsRemaining: {
+    label:"Actions remaining in action phase",
+    read:(g:Game)=>g.guide?.phase==="actions"?actionSummary(g)?.remaining??undefined:undefined,
+  },
+  bonusActions: {
+    label:"Bonus actions this turn",
+    read:(g:Game)=>g.guide?.actionBudget?.spent!=null?actionSummary(g)?.bonus:undefined,
   },
   playerDrawn: {
     label: "Player cards drawn since setup",

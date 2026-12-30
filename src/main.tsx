@@ -25,6 +25,8 @@ import { notificationSettings, systemKeys, SYSTEM_NOTIFICATIONS } from "./notifi
 import * as V from "./events";
 import { EventPlayDialog } from "./EventPlayDialog";
 import { Modal } from "./Modal";
+import * as T from "./actions";
+import { ActionBudgetPanel } from "./ActionBudgetPanel";
 import { defaultStartingHands } from "./configuration";
 import {
   CONFIGURATION_KEY,
@@ -237,6 +239,7 @@ function ConfigurationForm({
     rates: configuration.rates,
     initial: configuration.initialInfections,
     handLimit: configuration.handLimit,
+    actionsPerTurn: configuration.actionsPerTurn ?? T.DEFAULT_ACTIONS_PER_TURN,
     infectionMode: configuration.infectionMode ?? "digital",
     playerMode: configuration.playerMode ?? "digital",
     setupRandomization:
@@ -285,6 +288,7 @@ function ConfigurationForm({
     rates: form.rates,
     initialInfections: form.initial,
     handLimit: form.handLimit,
+    actionsPerTurn: form.actionsPerTurn,
     infectionMode: form.infectionMode,
     playerMode: form.playerMode,
     cubeSettings: form.cubeSettings,
@@ -312,6 +316,7 @@ function ConfigurationForm({
       rates: c.rates,
       initialInfections: c.initialInfections,
       handLimit: c.handLimit,
+      actionsPerTurn: c.actionsPerTurn ?? T.DEFAULT_ACTIONS_PER_TURN,
       infectionMode: c.infectionMode ?? "digital",
       playerMode: c.playerMode ?? "digital",
       setupRandomization: c.setupRandomization ?? defaultSetupRandomization(),
@@ -487,6 +492,7 @@ function ConfigurationForm({
                   }
                 />
               </label>
+              <label>Actions per turn<input type="number" min={0} max={T.MAX_ACTION_COUNT} value={form.actionsPerTurn} onChange={e=>setForm(f=>({...f,actionsPerTurn:Number(e.target.value)}))}/></label>
             </div>
             <h3>Starting cards per player</h3>
             <div className="configuration-rule-numbers">
@@ -3048,6 +3054,7 @@ function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()
   }, [t?.player, t?.number]);
   const needsAlignment = !t || t.paused || adjusting;
   const phase = t?.phase ?? "actions";
+  const budget = T.actionSummary(g);
   const phaseIndex = TURN_STEPS.findIndex((s) => s.phase === phase);
   const player = g.config.players[t?.player ?? 0];
   const excess = E.excessHands(g);
@@ -3072,7 +3079,7 @@ function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()
                 </p>
               )}
               <span className="muted">
-                Guided turn {t.number} · Hand limit {t.handLimit}
+                Guided turn {t.number} · Hand limit {t.handLimit}{phase!=="actions"&&budget?.spent!==null&&budget?.spent!==undefined? " · "+budget.spent+" / "+budget.total+" actions spent":""}
               </span>
             </div>
             <div className="actions">
@@ -3147,17 +3154,9 @@ function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()
               <InfectionDrawPanel g={g} act={act} guided />
             ) : phase === "actions" ? (
               <section className="panel action-panel">
-                <h2>Record observed actions</h2>
-                {g.cubes && (
-                  <p className="muted">
-                    Record any cube changes in Board → Cities.
-                  </p>
-                )}
-                <p className="muted">
-                  Play your physical turn. Use either player's hand to record
-                  any cards spent, transferred, or played. If no tracked card
-                  changes occurred, continue directly.
-                </p>
+                <h2>Actions</h2>
+                <ActionBudgetPanel key={t!.player+":"+t!.number} g={g} act={act}/>
+                <p className="muted">Record each physical action with the counter. Use Board and player hands to record its effects separately. You may finish with unused actions.</p>
                 <button
                   className="primary"
                   onClick={() =>

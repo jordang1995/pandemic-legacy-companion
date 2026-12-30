@@ -1935,3 +1935,23 @@ footer {
 .outbreak-choice-list { display:grid; gap:8px; margin:16px 0; }
 .outbreak-choice-list button { display:flex; align-items:center; justify-content:space-between; gap:12px; text-align:left; }
 .outbreak-choice-list button small { color:var(--muted); }
+
+/* Action budget is the future entry point for explicit tracked actions. */
+.turn-action-budget { background:#f6faf8; border:1px solid var(--border); border-radius:12px; padding:16px; display:grid; gap:14px; }
+.action-budget-overview { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+.action-budget-caption { display:block; color:var(--muted); font-size:.85rem; font-weight:600; }
+.action-budget-number { display:block; color:var(--teal); font-size:2.65rem; line-height:1.15; font-variant-numeric:tabular-nums; }
+.action-budget-number small { font-size:1.15rem; color:var(--muted); font-weight:500; }
+.action-budget-totals { display:flex; gap:14px; flex-wrap:wrap; }
+.action-budget-totals span { display:grid; gap:3px; font-size:.8rem; color:var(--muted); }
+.action-budget-totals strong { font-size:1.15rem; color:var(--ink); font-variant-numeric:tabular-nums; }
+.action-budget-meter { height:8px; border-radius:8px; overflow:hidden; background:#dce5e1; }
+.action-budget-meter span { display:block; height:100%; background:var(--teal); transition:width .15s; }
+.action-budget-buttons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.action-budget-adjust { border-top:1px solid var(--border); padding-top:10px; }
+.action-budget-adjust summary { cursor:pointer; font-size:.86rem; color:var(--muted); font-weight:600; }
+.action-budget-bonus { display:flex; align-items:center; gap:8px; margin-top:10px; }
+.action-budget-bonus span { flex:1; }
+.action-budget-bonus button { min-width:36px; }
+.action-budget-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+@media(max-width:420px) { .action-budget-buttons,.action-budget-fields { grid-template-columns:minmax(0,1fr); } }

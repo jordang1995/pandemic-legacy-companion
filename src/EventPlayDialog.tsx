@@ -53,11 +53,14 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
   const forecastCount=Math.min(6,E.infectionCount(g));
   const cityCount=g.cubes ? B.CUBE_COLORS.reduce((n,color)=>n+B.usedCubes(g,color),0):0;
   const cubeTarget=Math.min(2,cityCount);
+  const bonusTiming=g.guide&&!g.guide.paused
+    ? g.guide.phase==="actions" ? "The current player's action budget increases automatically." : "The bonus is recorded for this turn, but does not reopen a finished action phase. Verify the physical timing."
+    : "The active turn is not aligned; record the bonus manually when you align it.";
   const manualMessages: Record<string,string> = {
     "Airlift":trackedAirlift?"Choose the pawn and its new location. Match the movement on the physical board.":"Apply the pawn movement on your physical board; locations are not tracked in this save.",
     "Government Grant":trackedGrant?"Choose the permitted city for the research station. If the pool is empty, move an existing station. Match the placement on the physical board.":"Apply the permitted research station placement on the physical board. Building tracking is not enabled for this save.",
-    "Borrowed Time":"Record the additional actions on the physical turn. The companion does not count actions yet.",
-    "Flexible Aid Package":"Select the city cards spent from the event owner's hand. Apply the corresponding extra actions on the physical turn.",
+    "Borrowed Time":"Adds two bonus actions. "+bonusTiming,
+    "Flexible Aid Package":"Choose the city cards spent from the event owner's hand. Each adds one bonus action. "+bonusTiming,
     "Remote Treatment":g.cubes ? "Choose the cubes to remove and apply the same removals on the physical board." : "Apply the treatment on the physical board. Cube tracking is turned off.",
     "One Quiet Night":"Mark the next regular infection phase skipped. Epidemic resolution is unaffected.",
     "Resilient Population":"Choose a card from the observed infection discard to remove.",
@@ -98,7 +101,7 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
     {card.name==="Flexible Aid Package"&&<>
       <div className="section-head"><h3>City cards to spend</h3><span className="pill">{cityCards.length}/3</span></div>
       <div className="event-options selectable" role="group" aria-label="City cards to spend">{g.config.cities.filter(c=>g.hands[player].includes(c.id)).map(city=><button key={city.id} aria-pressed={cityCards.includes(city.id)} disabled={!cityCards.includes(city.id)&&cityCards.length===3} onClick={()=>setCityCards(prev=>prev.includes(city.id)?prev.filter(id=>id!==city.id):[...prev,city.id])}>{city.name}</button>)}</div>
-      <p className="muted">{cityCards.length} additional action{cityCards.length===1?"":"s"} to resolve physically.</p>
+      <p className="muted">{cityCards.length} additional action{cityCards.length===1?"":"s"} for the current turn.</p>
     </>}
     {card.name==="Remote Treatment"&&g.cubes&&<>
       <div className="section-head"><h3>Remove cubes</h3><span className="pill">{cubes.length}/{cubeTarget}</span></div>

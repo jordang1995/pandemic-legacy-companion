@@ -3,6 +3,7 @@ import * as E from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
 import * as R from "./boardState";
+import {DEFAULT_ACTIONS_PER_TURN} from "./actions";
 import { DEFAULT_CITIES } from "./cityCatalogue";
 import { graphDefaults } from "./connectionCatalogue";
 import type { CityConnection } from "./connections";
@@ -27,6 +28,7 @@ export type Configuration = {
   initialInfections: number;
   rates: number[];
   handLimit: number;
+  actionsPerTurn?: number;
   infectionMode?: E.Config["infectionMode"];
   playerMode?: E.Config["playerMode"];
   cubeSettings?: E.Config["cubeSettings"];
@@ -81,6 +83,7 @@ export function configurationFromGame(game?: E.Config): Configuration {
     initialInfections: 9,
     rates: game?.rates ?? [2, 2, 2, 3, 3, 4],
     handLimit: E.DEFAULT_HAND_LIMIT,
+    actionsPerTurn: game?.actionsPerTurn ?? DEFAULT_ACTIONS_PER_TURN,
     infectionMode: "digital",
     playerMode: "digital",
     setupRandomization: defaultSetupRandomization(),
@@ -152,7 +155,7 @@ export function validateConfiguration(config: Configuration): Configuration {
 export function restoreConfiguration(raw: string): Configuration {
   const prior = validateConfiguration(JSON.parse(raw));
   const withConnections = {
-    funding: 0, fixedEvents: [], startingHands: defaultStartingHands(), specialRules: "", extraSetupTasks: [], autoInfectionDraws: true, lossSettings: defaultLossSettings(),
+    actionsPerTurn: DEFAULT_ACTIONS_PER_TURN, funding: 0, fixedEvents: [], startingHands: defaultStartingHands(), specialRules: "", extraSetupTasks: [], autoInfectionDraws: true, lossSettings: defaultLossSettings(),
     ...prior,
     notifications: notificationSettings(prior.notifications),
     buildingSettings: prior.buildingSettings ?? H.defaultBuildingSettings(prior.cities),
