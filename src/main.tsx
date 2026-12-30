@@ -3647,6 +3647,7 @@ export function App({
     );
   const eventDialogVisible = !!g && (eventOpen || !!g.pendingEvent);
   const modalActive = pendingAlerts.length > 0 || eventDialogVisible;
+  const gameOver = !!g && lossReasons(g).length > 0;
   return (
     <>
       <div inert={modalActive} aria-hidden={modalActive || undefined} className="app-content">
@@ -3657,7 +3658,10 @@ export function App({
               ▱
             </span>
             <div>
-              Pamdemic
+              <div className="brand-title">
+                <span>Pamdemic</span>
+                {gameOver && <span className="header-loss-status" role="status">Game over</span>}
+              </div>
               <small>
                 {g && E.isDigitalInfection(g) && E.isDigitalPlayer(g)
                   ? "LOCAL · DIGITAL DECKS"
@@ -3675,10 +3679,9 @@ export function App({
                 <span className="save-status">
                   {persisted ? "● Saved locally" : "⚠ Not saved"}
                 </span>
-                {g.ready && <button className="header-button header-event-button" aria-label="Play event" disabled={!V.heldEvents(g).length || lossReasons(g).length > 0}
+                {g.ready && <button className="header-button header-event-button" aria-label="Play event" disabled={!V.heldEvents(g).length || gameOver}
                   title="Play an event from any player's hand"
                   onClick={() => {setError("");setEventOpen(true);}}>Play event <span className="header-event-count">{V.heldEvents(g).length}</span></button>}
-                {lossReasons(g).length > 0 && <span className="header-loss-status">Game over</span>}
                 <button
                   className="header-button"
                   disabled={!save?.history.length}

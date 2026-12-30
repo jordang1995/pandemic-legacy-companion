@@ -34,7 +34,7 @@ describe("notifications and persistent event access",()=>{
     expect(screen.queryByRole("alertdialog")).toBeNull();
     view.unmount();render(<App/>);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    click("↶ Undo");click("Cubes");click("Increase outbreak marker");
+    click("↶ Undo");expect(screen.queryByText("Game over")).toBeNull();click("Cubes");click("Increase outbreak marker");
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
   it("uses configured popup rules and message without changing game loss detection",()=>{
@@ -45,7 +45,10 @@ describe("notifications and persistent event access",()=>{
     expect(within(screen.getByRole("alertdialog",{name:"Our loss"})).getByText(/Review the board/)).toBeTruthy();
     view.unmount();g.config.notifications.loss.enabled=false;load(g);render(<App/>);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByText("Game over")).toBeTruthy();
+    const status=screen.getByText("Game over");
+    expect(status.closest(".brand")?.textContent).toContain("Pamdemic");
+    expect(status.closest(".header-actions")).toBeNull();
+    expect(button("Play event").hasAttribute("disabled")).toBe(true);
   });
   it("offers an event from a different player's hand on a manual tab and records the effect in one action",()=>{
     load(ready("One Quiet Night"));render(<App/>);click("Cubes");click("Play event");
