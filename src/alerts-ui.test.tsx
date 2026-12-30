@@ -108,7 +108,7 @@ describe("blocking alerts UI", () => {
     });
     fireEvent.click(button("Save alert"));
     expect(screen.getByRole("heading", { name: "My reminder" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Guided turn" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Game flow" })).toBeNull();
     fireEvent.click(button("Acknowledge & continue"));
     expect(saved().campaign.acknowledged).toEqual([]);
     expect(saved().custom).toHaveLength(1);

@@ -57,7 +57,7 @@ describe("cube tracking integration", () => {
       JSON.parse(localStorage.getItem(CONFIGURATION_KEY)!).cubeSettings.supply
         .Blue,
     ).toBe(30);
-    fireEvent.click(button("Guided setup"));
+    fireEvent.click(button("Game flow"));
     expect(screen.queryByLabelText("Blue cube supply")).toBeNull();
     fireEvent.click(button("Begin setup"));
     expect(stored().game.config.cubeSettings?.supply.Blue).toBe(30);
@@ -137,7 +137,7 @@ describe("cube tracking integration", () => {
     fireEvent.click(button("Cubes"));
     fireEvent.click(button("Confirm cube reconciliation"));
     expect(stored().game.cubes?.needsReview).toBe(false);
-    fireEvent.click(button("Guided turn"));
+    fireEvent.click(button("Game flow"));
     expect((button("Start Two's turn") as HTMLButtonElement).disabled).toBe(
       false,
     );

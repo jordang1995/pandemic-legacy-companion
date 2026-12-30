@@ -24,7 +24,7 @@ describe("profiles and simplified guided setup",()=>{
     click("Save as new profile");
     const saved=JSON.parse(localStorage.getItem(P.PROFILES_KEY)!) as P.ProfileStore;
     expect(P.activeProfile(saved).name).toBe("Our campaign");
-    click("Guided setup"); click("Begin setup");
+    click("Game flow"); click("Begin setup");
     const game=stored();
     expect(game.game.config.handLimit).toBe(6);
     expect(game.game.config.events).toHaveLength(4);

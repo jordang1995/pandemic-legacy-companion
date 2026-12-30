@@ -20,7 +20,7 @@ describe("campaign workflow",()=>{
     fireEvent.change(screen.getByLabelText("City"),{target:{value:"Miami"}});
     fireEvent.click(within(screen.getByRole("group",{name:"Permanent panic in Miami"})).getByRole("button",{name:"2"}));
     click("Save campaign changes");
-    click("Guided setup");click("Begin setup");
+    click("Game flow");click("Begin setup");
     expect(game().campaign?.month).toBe(1);
     const id=game().config.cities.find(c=>c.name==="Miami")!.id;
     expect(game().boardState!.panic[id]).toBe(2);
@@ -56,6 +56,7 @@ describe("campaign workflow",()=>{
     expect(screen.getByRole("alertdialog",{name:"Game over — loss detected"})).toBeTruthy();
     click("Acknowledge & continue");
     expect(screen.getByRole("heading",{name:"End-of-game review"})).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Game flow"}).getAttribute("aria-current")).toBe("page");
     expect(screen.getByText("4 → 6")).toBeTruthy();
     expect(screen.getByText("January · Attempt 2")).toBeTruthy();
     click("↶ Undo");
@@ -76,7 +77,7 @@ describe("campaign workflow",()=>{
     const s=C.createCampaign(C.freshCampaigns(),"Our campaign",configurationFromGame());
     localStorage.setItem(C.CAMPAIGN_KEY,JSON.stringify(s));render(<App/>);click("Campaign");
     fireEvent.change(screen.getByLabelText("Active campaign"),{target:{value:""}});
-    click("Guided setup");click("Begin setup");expect(game().campaign).toBeUndefined();
+    click("Game flow");click("Begin setup");expect(game().campaign).toBeUndefined();
     click("Reset");expect(stored().campaigns).toEqual(s.campaigns);
   });
   it("separates campaign alert acknowledgement across campaigns and practice",()=>{
@@ -86,7 +87,7 @@ describe("campaign workflow",()=>{
     render(<App campaignAlerts={alerts}/>);click("Begin setup");click("Acknowledge & continue");
     expect(C.activeCampaign(stored())!.alerts.acknowledged).toContain("revealed-note");
     click("Reset");click("Campaign");fireEvent.change(screen.getByLabelText("New campaign name"),{target:{value:"Second"}});click("Create campaign");
-    click("Guided setup");click("Begin setup");
+    click("Game flow");click("Begin setup");
     expect(screen.getByRole("alertdialog",{name:"Read note"})).toBeTruthy();
     expect(C.activeCampaign(stored())!.alerts.acknowledged).toEqual([]);
   });

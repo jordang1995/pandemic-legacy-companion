@@ -36,7 +36,7 @@ describe("building profile and setup UI",()=>{
     selectCity("Destination city","Miami");click("Construct building");
     expect(H.builtCount(stored().game,research)).toBe(2);
     expect(stored().game.config.buildingSettings!.initial).toHaveLength(1);
-    click("Guided setup");
+    click("Game flow");
     expect(screen.getByText("Miami",{exact:true})).toBeTruthy();
     click("Confirm board ready");
     expect(screen.getByRole("heading",{name:"Prepare players and pieces"})).toBeTruthy();
@@ -49,7 +49,7 @@ describe("building profile and setup UI",()=>{
     const profile=P.activeProfile(JSON.parse(localStorage.getItem(P.PROFILES_KEY)!));
     expect(profile.configuration.buildingSettings!.types[0].supply).toBe(4);
     expect(profile.configuration.buildingSettings!.initial).toEqual([]);
-    click("Guided setup");click("Begin setup");
+    click("Game flow");click("Begin setup");
     expect(stored().game.buildings!.placements).toEqual([]);
     expect(H.availableCount(stored().game,research)).toBe(4);
   });
@@ -65,7 +65,7 @@ describe("building profile and setup UI",()=>{
     fireEvent.change(citySelect,{target:{value:miami}});
     fireEvent.click(within(section).getByRole("button",{name:"Add placement"}));
     fireEvent.change(within(section).getByLabelText("Field clinic count in Miami"),{target:{value:2}});
-    click("Save configuration");click("Guided setup");click("Begin setup");
+    click("Save configuration");click("Game flow");click("Begin setup");
     const g=stored().game,clinic=g.config.buildingSettings!.types.find(t=>t.name==="Field clinic")!;
     expect(H.buildingCount(g,clinic.id,miami)).toBe(2);
     expect(H.availableCount(g,clinic.id)).toBe(1);

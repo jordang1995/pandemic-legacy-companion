@@ -81,7 +81,7 @@ describe("tracker UI integration", () => {
       target: { value: 1 },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
-    fireEvent.click(screen.getByRole("button", { name: "Guided setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Game flow" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Begin setup" }),
     );
@@ -116,7 +116,7 @@ describe("tracker UI integration", () => {
     });
     expect(screen.getByText("1 / 1 selected")).toBeTruthy();
     fireEvent.click(btn("Save configuration"));
-    fireEvent.click(btn("Guided setup"));
+    fireEvent.click(btn("Game flow"));
     fireEvent.click(
       screen.getByRole("button", { name: "Begin setup" }),
     );
@@ -147,7 +147,7 @@ describe("tracker UI integration", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "My revealed event" }));
     fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
-    fireEvent.click(screen.getByRole("button", { name: "Guided setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Game flow" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Begin setup" }),
     );
@@ -231,7 +231,7 @@ describe("tracker UI integration", () => {
     });
     click("Forecast");
     click("Save configuration");
-    click("Guided setup");
+    click("Game flow");
     click("Begin setup");
     expect(stored().game.config.characters).not.toContain("Medic");
     expect(stored().game.config.characters).toContain("My revealed role");
@@ -275,7 +275,7 @@ describe("tracker UI integration", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
     fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
-    fireEvent.click(screen.getByRole("button", { name: "Guided setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Game flow" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Begin setup" }),
     );
@@ -302,7 +302,7 @@ describe("tracker UI integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Player 2" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm turn order" }));
     fireEvent.click(screen.getByRole("button", { name: "Start tracking" }));
-    expect(screen.getByRole("heading", { name: "Deck tracker" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Game flow" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Player deck" }));
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search Player card" }),
@@ -324,7 +324,7 @@ describe("tracker UI integration", () => {
     expect(stored().game.layers[0].cards).toHaveLength(2);
     view.unmount();
     render(<App />);
-    expect(screen.getByRole("heading", { name: "Deck tracker" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Game flow" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
     expect(stored().game.pending).toBe(1);
     const beforeConfiguration = stored();
@@ -383,7 +383,7 @@ describe("tracker UI integration", () => {
     click("Confirm starting hands");
     expect(screen.getByRole("row", { name: "Pile 1 10 1 11" })).toBeTruthy();
     click("Confirm epidemic piles ready");
-    click("Guided setup");
+    click("Game flow");
     expect(
       screen.getByRole("heading", { name: "Prepare the board & markers" }),
     ).toBeTruthy();
@@ -406,7 +406,10 @@ describe("tracker UI integration", () => {
     click("Randomize characters");
     click("Confirm players ready");
     expect(button("Start tracking").disabled).toBe(false);
+    const sharedNav=screen.getByRole("navigation",{name:"Game sections"});
     click("Start tracking");
+    expect(screen.getByRole("navigation",{name:"Game sections"})).toBe(sharedNav);
+    expect(within(sharedNav).getByRole("button",{name:"Game flow"}).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { name: "Two's turn" })).toBeTruthy();
     expect(stored().game.piles.map((p) => p.remaining)).toEqual([
       11, 11, 10, 10, 10,
@@ -642,7 +645,7 @@ describe("tracker UI integration", () => {
     expect(screen.queryByRole("heading",{name:"Manual deck corrections"})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:"Activity / corrections"}));
     fireEvent.click(screen.getByRole("button", { name: "Skip next phase" }));
-    fireEvent.click(screen.getByRole("button",{name:"Guided turn"}));
+    fireEvent.click(screen.getByRole("button",{name:"Game flow"}));
     expect(stored().game.skip).toBe(true);
     expect(
       screen.getByText(/physical infection-rate marker has advanced/),
@@ -821,7 +824,7 @@ describe("tracker UI integration", () => {
       { target: { value: "City 02" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Blue City 02" }));
-    fireEvent.click(screen.getByRole("button", { name: "Guided turn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Game flow" }));
     expect(
       screen.getByRole("heading", { name: "Review hand sizes" }),
     ).toBeTruthy();
@@ -840,7 +843,7 @@ describe("tracker UI integration", () => {
       { target: { value: "City 04" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Blue City 04" }));
-    fireEvent.click(screen.getByRole("button", { name: "Guided turn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Game flow" }));
     expect(screen.getByRole("heading", { name: "Turn complete" })).toBeTruthy();
   });
   it("shows reminders beside each infection picker without extra confirmations, including after reload and undo", () => {
@@ -900,7 +903,7 @@ describe("tracker UI integration", () => {
       ).getByRole("button", { name: "Digital deck" }),
     );
     click("Save configuration");
-    click("Guided setup");
+    click("Game flow");
     click("Begin setup");
     const order = stored().game.digitalInfection!.order;
     click("Infection deck");
@@ -936,7 +939,7 @@ describe("tracker UI integration", () => {
     ).toBe("true");
     fireEvent.click(mode().getByRole("button", { name: "Physical deck" }));
     click("Save configuration");
-    click("Guided setup");
+    click("Game flow");
     click("Begin setup");
     expect(stored().game.digitalInfection).toBeUndefined();
   });
@@ -962,7 +965,7 @@ describe("tracker UI integration", () => {
         "Record both player cards before resolving any epidemic.",
       ),
     ).toBeTruthy();
-    click("Guided turn");
+    click("Game flow");
     click("Blue City 01");
     const bottom = stored().game.digitalInfection!.order.at(-1)!;
     click("Draw epidemic bottom card");
@@ -984,7 +987,7 @@ describe("tracker UI integration", () => {
     // If the drawn city is also held as a player card, target the discard picker.
     fireEvent.click(results.at(-1)!);
     expect(stored().game.infectionRemoved).toContain(bottom);
-    click("Guided turn");
+    click("Game flow");
     click("Shuffle discard onto deck");
     expect(stored().game.pending).toBe(0);
     click("Activity / corrections");
@@ -1001,7 +1004,7 @@ describe("tracker UI integration", () => {
       observed[1],
       observed[0],
     ]);
-    click("Guided turn");
+    click("Game flow");
     const before = stored();
     click("Continue to infections");
     expect(stored().game.guide?.infected).toBe(2);
@@ -1029,7 +1032,7 @@ describe("tracker UI integration", () => {
     expect(
       screen.queryByRole("button", { name: "Draw 2 infection cards" }),
     ).toBeNull();
-    click("Guided turn");
+    click("Game flow");
     assertBatch();
     view.unmount();
     render(<App />);
@@ -1043,7 +1046,7 @@ describe("tracker UI integration", () => {
       observed[1],
       observed[0],
     ]);
-    click("Guided turn");
+    click("Game flow");
     assertBatch();
     click("Start Two's turn");
     expect(
@@ -1068,7 +1071,7 @@ describe("tracker UI integration", () => {
     fireEvent.change(screen.getByLabelText("2 players"), {target:{value:2}});
     fireEvent.change(screen.getByLabelText("Default initial infection cards"), {target:{value:1}});
     click("Save configuration");
-    click("Guided setup");
+    click("Game flow");
     click("Begin setup");
     for (const name of [
       "Confirm board ready",
@@ -1177,7 +1180,7 @@ describe("tracker UI integration", () => {
     expect(stored()).toEqual(before);
     click("Draw 2 player cards");
     expect(stored()).toEqual(drawn);
-    click("Guided turn");
+    click("Game flow");
     assertPair();
     click("Draw epidemic bottom card");
     click("Shuffle discard onto deck");

@@ -29,7 +29,7 @@ describe("board state UI",()=>{
     fireEvent.change(citySelect,{target:{value:miami}});
     fireEvent.change(within(section).getByLabelText("City with starting panic"),{target:{value:miami}});
     fireEvent.change(within(section).getByLabelText("Starting panic in Miami"),{target:{value:2}});
-    click("Save configuration");click("Guided setup");click("Begin setup");
+    click("Save configuration");click("Game flow");click("Begin setup");
     const g=stored().game;
     expect(g.boardState!.locations).toEqual([miami,miami]);
     expect(g.boardState!.panic[miami]).toBe(2);

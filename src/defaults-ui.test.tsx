@@ -54,7 +54,7 @@ describe("saved automatic setup preferences", () => {
       target: { value: 4 },
     });
     fireEvent.click(button("Save configuration"));
-    fireEvent.click(button("Guided setup"));
+    fireEvent.click(button("Game flow"));
     expect(screen.queryByLabelText("Funding / selected events")).toBeNull();
     fireEvent.click(button("Begin setup"));
     const save = stored();
@@ -105,7 +105,7 @@ describe("saved automatic setup preferences", () => {
     expect(screen.getByText("0 / 1 selected")).toBeTruthy();
     fireEvent.click(button("Forecast"));
     fireEvent.click(button("Save configuration"));
-    fireEvent.click(button("Guided setup"));
+    fireEvent.click(button("Game flow"));
     fireEvent.click(button("Begin setup"));
     expect(stored().game.digitalPlayer).toBeUndefined();
     expect(stored().game.cubes).toBeUndefined();

@@ -178,7 +178,7 @@ function ExtraEventNames({
 }
 function NewGameSetup({ configuration, profileName, recentPlayers, onStart, onTab, campaign }: {
   configuration: Configuration; profileName: string; recentPlayers: string[]; campaign?: C.Campaign;
-  onStart: (c: E.Config) => void; onTab: (tab: SetupTab) => void;
+  onStart: (c: E.Config) => void; onTab: (tab: GameTab) => void;
 }) {
   const [players, setPlayers] = useState(recentPlayers);
   const [error, setError] = useState("");
@@ -753,31 +753,8 @@ function ConfigurationForm({
     </>
   );
 }
-type SetupTab =
-  | "campaign"
-  | "buildings"
-  | "cubes"
-  | "alerts"
-  | "configuration"
-  | "guided"
-  | "board"
-  | "infection"
-  | "player"
-  | "review";
-const SETUP_TABS: { id: SetupTab; label: string }[] = [
-  { id: "guided", label: "Guided setup" },
-  { id: "board", label: "Board & players" },
-  { id: "infection", label: "Infection deck" },
-  { id: "player", label: "Player deck" },
-  { id: "cubes", label: "Cubes" },
-  { id: "buildings", label: "Buildings" },
-  { id: "review", label: "Review & start" },
-  { id: "alerts", label: "Alerts" },
-  { id: "campaign", label: "Campaign" },
-  { id: "configuration", label: "Configuration" },
-];
-const TRACKER_TABS = [
-  { id: "turn", label: "Guided turn" },
+const GAME_TABS = [
+  { id: "flow", label: "Game flow" },
   { id: "board", label: "Board & players" },
   { id: "infection", label: "Infection deck" },
   { id: "player", label: "Player deck" },
@@ -788,7 +765,8 @@ const TRACKER_TABS = [
   { id: "campaign", label: "Campaign" },
   { id: "configuration", label: "Configuration" },
 ] as const;
-type TrackerTab = (typeof TRACKER_TABS)[number]["id"];
+type GameTab = (typeof GAME_TABS)[number]["id"];
+type SetupFocus = E.SetupStep | "review" | null;
 
 // One navigation component for setup and play. It stays outside the page
 // content, so switching sections never duplicates or scrolls away the menu.
@@ -810,20 +788,15 @@ function SectionNavigation<T extends string>({ label, items, tab, onTab, enabled
     <div className={"section-links" + (expanded ? " expanded" : "")} id={menuId}>
       {items.map(({id,label}) => <button type="button" key={id} aria-pressed={tab === id} aria-current={tab === id ? "page" : undefined} disabled={!enabled(id)} onClick={() => {
         setExpanded(false);
-        if (id !== tab) {
-          onTab(id);
-          if (window.scrollY > 0) window.scrollTo(0,0);
-        }
+        onTab(id);
+        if (id !== tab && window.scrollY > 0) window.scrollTo(0,0);
       }}>{label}</button>)}
     </div>
   </nav>;
 }
-function SetupNavigation({tab,onTab,configured=true}: {tab:SetupTab;onTab:(tab:SetupTab)=>void;configured?:boolean}) {
-  return <SectionNavigation label="Setup sections" items={SETUP_TABS} tab={tab} onTab={onTab} enabled={id=>configured||["configuration","campaign","guided","alerts"].includes(id)}/>;
-}
 const SETUP_INFO: Record<
   E.SetupStep,
-  { title: string; tab: SetupTab; confirm: string }
+  { title: string; tab: GameTab; confirm: string }
 > = {
   board: {
     title: "Prepare the board & markers",
@@ -872,7 +845,7 @@ const SETUP_INFO: Record<
   },
   "turn-order": {
     title: "Choose turn order",
-    tab: "review",
+    tab: "flow",
     confirm: "Confirm turn order",
   },
 };
@@ -1642,11 +1615,13 @@ function SetupStepCard({
 function SetupChecklist({
   g,
   current,
-  onTab,
+  focus,
+  onSelect,
 }: {
   g: E.Game;
   current?: E.SetupStep;
-  onTab: (tab: SetupTab) => void;
+  focus: SetupFocus;
+  onSelect: (step: SetupFocus) => void;
 }) {
   const steps = E.visibleSetupSteps(g);
   const confirmed = steps.filter(step => E.visibleSetupConfirmed(g, step));
@@ -1665,7 +1640,7 @@ function SetupChecklist({
               className={
                 "setup-checklist-step " + (step === current ? "current" : "")
               }
-              onClick={() => onTab(SETUP_INFO[step].tab)}
+              onClick={() => onSelect(step==="turn-order"?"review":step)}
             >
               <span className="step-indicator">
                 {confirmed.includes(step) ? "✓" : i + 1}
@@ -1678,6 +1653,7 @@ function SetupChecklist({
           </li>
         ))}
       </ol>
+      <button className="secondary" aria-pressed={focus==="review"} onClick={()=>onSelect("review")}>Review &amp; start</button>
     </section>
   );
 }
@@ -1733,24 +1709,24 @@ function Starting({
   g,
   act,
   tab,
-  onTab,
+  focus,
+  onSelect,
   onFinish,
 }: {
   g: E.Game;
   act: Action;
-  tab: SetupTab;
-  onTab: (tab: SetupTab) => void;
+  tab: GameTab;
+  focus: SetupFocus;
+  onSelect: (step: SetupFocus) => void;
   onFinish: () => void;
 }) {
   const steps = E.visibleSetupSteps(g);
   const confirmed = steps.filter(step => E.visibleSetupConfirmed(g, step));
   const current = steps.find((step) => !confirmed.includes(step));
-  const visibleSteps =
-    tab === "guided"
-      ? current
-        ? [current]
-        : []
-      : steps.filter((step) => SETUP_INFO[step].tab === tab);
+  const selected = focus==="review" ? "turn-order" : focus??current;
+  const visibleSteps = tab==="flow"
+    ? selected&&steps.includes(selected)?[selected]:[]
+    : steps.filter(step=>SETUP_INFO[step].tab===tab);
   return (
     <main>
       <section className="game-heading">
@@ -1762,20 +1738,20 @@ function Starting({
       {tab==="board"&&<><BoardStatePanel g={g} act={act}/><h2 className="board-setup-heading">Setup tasks</h2></>}
       <div className="setup-guide-layout">
         <div className="column">
-          {tab === "guided" && current && (
+          {tab === "flow" && selected && (
             <div className="setup-step-progress" role="status">
-              Step {steps.indexOf(current) + 1} of{" "}
+              Step {steps.indexOf(selected) + 1} of{" "}
               {steps.length} · {confirmed.length} confirmed
             </div>
           )}
           {visibleSteps.map((step) => (
             <SetupStepCard key={step} g={g} act={act} step={step} showBoardState={tab!=="board"}/>
           ))}
-          {(tab === "review" || (tab === "guided" && !current)) && (
+          {tab==="flow" && (focus==="review"||!current) && (
             <SetupReview g={g} onFinish={onFinish} />
           )}
         </div>
-        <SetupChecklist g={g} current={current} onTab={onTab} />
+        <SetupChecklist g={g} current={current} focus={focus} onSelect={onSelect} />
       </div>
     </main>
   );
@@ -3437,10 +3413,8 @@ export function App({
   const [save, setSave] = useState<E.Save | null>(initial.save),
     [error, setError] = useState(initial.error),
     [blocked, setBlocked] = useState(!!initial.error),
-    [tab, setTab] = useState<TrackerTab>("turn"),
-    [setupTab, setSetupTab] = useState<SetupTab>(
-      "guided",
-    ),
+    [tab, setTab] = useState<GameTab>("flow"),
+    [setupFocus,setSetupFocus]=useState<SetupFocus>(null),
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
   const [eventOpen, setEventOpen] = useState(false);
@@ -3454,7 +3428,7 @@ export function App({
   const lossReviewId=gameOver&&save?.game.ready&&linkedCampaign&&!finalized?save.game.campaign?.sessionId:undefined;
   useEffect(()=>{
     if(lossReviewId){
-      setTab("turn");
+      setTab("flow");
       setReviewRequested(false);
       if(window.scrollY>0)window.scrollTo(0,0);
     }
@@ -3462,7 +3436,7 @@ export function App({
   const showCampaignReview=!!save?.game.ready&&!!linkedCampaign&&!finalized&&(gameOver||reviewRequested);
   const requestReview=()=>{
     setReviewRequested(!gameOver);
-    setTab("turn");
+    setTab("flow");
     if(window.scrollY>0)window.scrollTo(0,0);
   };
   const alertStore=currentCampaign?{...baseAlertStore,campaign:currentCampaign.alerts}:baseAlertStore;
@@ -3537,7 +3511,7 @@ export function App({
     const first = E.SETUP_STEPS.find(step => !confirmed.includes(step));
     const hidden = !game.ready && E.SETUP_STEPS.find(step =>
       !confirmed.includes(step) && E.automaticSetupStep(game,step) && E.canConfirmSetup(game,step) &&
-      (step === first || (step === "infection-deck" && setupTab === "infection") || (step === "player-deck" && setupTab === "player")));
+      (step === first || (step === "infection-deck" && (tab === "infection" || setupFocus==="initial-infections")) || (step === "player-deck" && (tab === "player" || setupFocus==="starting-hands"))));
     const next = E.pendingDigitalSetup(game);
     const autoDraw = game.ready && game.config.autoInfectionDraws !== false && E.isDigitalInfection(game) &&
       game.guide?.phase === "infection" && !game.guide.paused && !game.cubes?.needsReview &&
@@ -3567,12 +3541,13 @@ export function App({
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [save, blocked, alertBlocked, pendingAlerts.length, setupTab, eventOpen, finalized, campaignMissing, reviewRequested]);
+  }, [save, blocked, alertBlocked, pendingAlerts.length, tab, setupFocus, eventOpen, finalized, campaignMissing, reviewRequested]);
   const act = (label: string, fn: (game: E.Game) => void): boolean => {
     if (!save || finalized || campaignMissing || alertBlocked || pendingAlerts.length) return false;
     try {
       suppressAutomaticSetup.current = false;
       setSave(E.commit(save, label, fn));
+      if(label.startsWith("Setup confirmed: ")&&setupFocus!=="review")setSetupFocus(null);
       setError("");
       return true;
     } catch (e) {
@@ -3593,7 +3568,9 @@ export function App({
       }
     }
     suppressAutomaticSetup.current = true;
-    setSave(E.rewind(save, target));
+    const rewound=E.rewind(save,target);
+    if(save.game.ready&&!rewound.game.ready){setTab("flow");setSetupFocus(null);}
+    setSave(rewound);
     setError("");
   };
   const start = (c: E.Config) => {
@@ -3609,8 +3586,8 @@ export function App({
     setRecentPlayers(c.players);
     setBlocked(false);
     setError("");
-    setTab("turn");
-    setSetupTab("guided");
+    setTab("flow");
+    setSetupFocus(null);
   };
   const g = save?.game;
   const alertCityNames = [
@@ -3645,8 +3622,8 @@ export function App({
         setSave(null);
         setReviewRequested(false);
         setEventOpen(false);
-        setSetupTab("guided");
-        setTab("turn");
+        setSetupFocus(null);
+        setTab("flow");
         setError("");
       } catch {
         setError("Could not clear the saved game.");
@@ -3767,10 +3744,11 @@ export function App({
           </p>
         </div>
       )}
-      <div className={"app-layout" + (blocked || finalized || campaignMissing ? " without-navigation" : "")}>
-      {!blocked && !finalized && !campaignMissing && (g?.ready
-        ? <SectionNavigation key="tracker" label="Tracker sections" items={TRACKER_TABS} tab={tab} onTab={setTab}/>
-        : <SetupNavigation tab={setupTab} onTab={setSetupTab} configured={!!g}/>)}
+      <div className={"app-layout" + (blocked || campaignMissing ? " without-navigation" : "")}>
+      {!blocked && !campaignMissing && <SectionNavigation label="Game sections" items={GAME_TABS} tab={tab}
+        onTab={next=>{setSetupFocus(null);setTab(next);}}
+        enabled={id=>finalized?["flow","campaign"].includes(id):["flow","configuration","campaign","alerts"].includes(id)||!!g&&(id!=="history"||g.ready)}/>}
+
       {blocked ? (
         <main>
           <section className="panel">
@@ -3783,7 +3761,7 @@ export function App({
                   try {
                     localStorage.removeItem(E.STORAGE_KEY);
                     setBlocked(false);
-                    setSetupTab("guided");
+                    setTab("flow");setSetupFocus(null);
                     setError("");
                   } catch {
                     setError("Could not clear browser storage.");
@@ -3796,12 +3774,12 @@ export function App({
           </section>
         </main>
       ) : finalized || campaignMissing ? (
-        <main className="setup-main"><section className="game-heading"><h1>Campaign</h1></section>{campaignPanel}</main>
-      ) : (!g || !g.ready) && setupTab === "campaign" ? (
+        <main className="setup-main"><section className="game-heading"><h1>{finalized&&tab==="flow"?"Game flow":"Campaign"}</h1></section>{campaignPanel}</main>
+      ) : (!g || !g.ready) && tab === "campaign" ? (
         <main className="setup-main"><section className="game-heading"><h1>Campaign</h1></section>
           {campaignPanel}
         </main>
-      ) : (!g || !g.ready) && setupTab === "alerts" ? (
+      ) : (!g || !g.ready) && tab === "alerts" ? (
         <main className="setup-main">
           <section className="game-heading">
             <h1>Alerts</h1>
@@ -3810,14 +3788,14 @@ export function App({
             store={alertStore}
             campaign={campaignAlerts}
             game={g} settings={g ? g.config.notifications : configuration.notifications}
-            onConfigure={() => setSetupTab("configuration")}
+            onConfigure={() => setTab("configuration")}
             onSave={saveAlertData}
             cardNames={alertCardNames}
             cityNames={alertCityNames}
             buildingNames={alertBuildingNames}
           />
         </main>
-      ) : (!g || !g.ready) && setupTab === "configuration" ? (
+      ) : (!g || !g.ready) && tab === "configuration" ? (
         <main className="setup-main">
           <section className="game-heading">
             <div>
@@ -3829,12 +3807,12 @@ export function App({
             onSave={saveConfiguration}
           />
         </main>
-      ) : g && !g.ready && setupTab === "buildings" ? (
+      ) : g && !g.ready && tab === "buildings" ? (
         <main className="setup-main">
           <section className="game-heading"><h1>Buildings</h1></section>
           <BuildingPanel g={g} act={act} savedReference={configuration}/>
         </main>
-      ) : g && !g.ready && setupTab === "cubes" ? (
+      ) : g && !g.ready && tab === "cubes" ? (
         <main className="setup-main">
           <section className="game-heading">
             <h1>Cubes</h1>
@@ -3842,27 +3820,27 @@ export function App({
           <CubePanel g={g} act={act} savedReference={configuration} />
         </main>
       ) : !g ? (
-        <NewGameSetup key={profile.id+":"+(selectedCampaign?.id??"practice")} profileName={profile.name} configuration={configuration} campaign={selectedCampaign} recentPlayers={recentPlayers} onStart={start} onTab={setSetupTab} />
+        <NewGameSetup key={profile.id+":"+(selectedCampaign?.id??"practice")} profileName={profile.name} configuration={configuration} campaign={selectedCampaign} recentPlayers={recentPlayers} onStart={start} onTab={setTab} />
       ) : !g.ready ? (
         <Starting
           g={g}
           act={act}
-          tab={setupTab}
-          onTab={setSetupTab}
+          tab={tab}
+          focus={setupFocus}
+          onSelect={focus=>{setSetupFocus(focus);setTab("flow");if(window.scrollY>0)window.scrollTo(0,0);}}
           onFinish={() => {
-            act("Complete setup", E.finishGuidedSetup);
-            setTab("turn");
+            if(act("Complete setup", E.finishGuidedSetup)){setSetupFocus(null);setTab("flow");}
           }}
         />
       ) : (
         <main>
           <section className="game-heading">
             <div>
-              {!(tab==="turn"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
+              {!(tab==="flow"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
                 <span className="eyebrow">ACTIVE GAME</span>
               )}
               <h1>
-                {tab==="turn"&&showCampaignReview ? "Campaign game result" : tab==="board" ? "Board & players" : tab === "campaign" ? "Campaign" : tab === "configuration"
+                {tab==="flow" ? (showCampaignReview?"Campaign game result":"Game flow") : tab==="board" ? "Board & players" : tab === "campaign" ? "Campaign" : tab === "configuration"
                   ? "Configuration"
                   : tab === "alerts"
                     ? "Alerts"
@@ -3873,13 +3851,13 @@ export function App({
                       : "Deck tracker"}
               </h1>
             </div>
-            {!(tab==="turn"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
+            {!(tab==="flow"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
               <span className="status">
-                {tab === "turn" ? "Guided tracking" : "Manual tracking"}
+                {tab === "flow" ? "Guided tracking" : "Manual tracking"}
               </span>
             )}
           </section>
-          {!(tab==="turn"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
+          {!(tab==="flow"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
             <div className={"stats" + (g.cubes ? " stats-with-outbreaks" : "")}>
               <div>
                 <span>Player deck</span>
@@ -3925,7 +3903,7 @@ export function App({
             </div>
           )}
           {g.pending > 0 &&
-            tab !== "turn" &&
+            tab !== "flow" &&
             tab !== "configuration" &&
             tab !== "alerts" && (
               <div className="notice pending">
@@ -3939,12 +3917,12 @@ export function App({
                 </button>
               </div>
             )}
-          {tab === "turn" ? (
+          {tab === "flow" ? (
             showCampaignReview && linkedCampaign ? <FinishReview
               key={g.campaign!.sessionId+":"+JSON.stringify([lossReasons(g),g.boardState?.panic])}
               campaign={linkedCampaign} game={g}
               config={{...configuration,cities:g.config.cities,boardSettings:g.config.boardSettings}}
-              onFinish={review=>updateCampaigns(C.finishCampaignGame(campaignStore,g,review))}
+              onFinish={review=>{const ok=updateCampaigns(C.finishCampaignGame(campaignStore,g,review));if(ok)setTab("flow");return ok;}}
               onCancel={()=>setReviewRequested(false)}
               onCorrect={()=>{setTab("board");if(window.scrollY>0)window.scrollTo(0,0);}}
             /> : <GuidedTurn g={g} act={act} onFinish={linkedCampaign?requestReview:undefined}/>
