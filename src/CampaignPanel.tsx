@@ -121,5 +121,13 @@ export function CampaignPanel({store,config,game,error,onSave,onNext,onReview}:{
       {!game&&!error&&<details><summary>Import campaign backup</summary><p className="muted">Imports as a separate campaign; existing campaigns are not overwritten.</p><label>Paste backup JSON<textarea value={importText} onChange={e=>setImportText(e.target.value)}/></label><button className="secondary" disabled={!importText.trim()} onClick={()=>{if(save(()=>C.importCampaign(store,importText))){setImportText("");setBackup("");}}}>Import campaign</button></details>}
       <p className="muted">Copy exported JSON somewhere safe. Backups include permanent progress and campaign alert acknowledgements, not the live game.</p>
     </section>
+    {c&&<section className="panel campaign-delete" aria-label="Delete campaign">
+      <div><h2>Delete campaign</h2><p className="muted">{game?.campaign?.campaignId===c.id?"Close or reset the linked game before deleting this campaign.":"Permanently removes this campaign's history, progress and campaign alert acknowledgements. Other campaigns and profiles are unaffected."}</p></div>
+      <button type="button" className="secondary danger-text" disabled={!!error||game?.campaign?.campaignId===c.id} onClick={()=>{
+        if(confirm('Permanently delete "'+c.name+'"? Its game history, permanent changes and campaign alert acknowledgements will be lost. Export a backup first if you want to keep them. This cannot be undone.')){
+          if(save(()=>C.deleteCampaign(store,c.id,game)))setBackup("");
+        }
+      }}>Delete campaign</button>
+    </section>}
   </div>;
 }

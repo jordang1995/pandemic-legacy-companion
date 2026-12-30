@@ -78,6 +78,8 @@ Deck modes, cube quantities, building types, building pools and starting buildin
 - Export campaign JSON and copy it somewhere safe. Import adds a new independent copy, never overwrites an existing campaign, and includes game history and alert progress. It does not include the live game or general configuration profiles. Manual permanent state corrections are possible from Campaign before the next game. All campaign data is stored locally; no sharing or synchronization.
 - This first version does not yet automatically persist character upgrades, permanent buildings, objectives, or other newly revealed campaign mechanics.
 
+- To permanently delete a campaign, select it in **Campaign** and use **Delete campaign** below the backup controls. Export a backup first if needed. Close or reset any linked game before deleting. Deleting the active campaign returns to practice mode without changing other campaigns or profiles.
+
 ## Game flow: setup
 
 Choose the players and select **Begin setup**. Game flow shows one relevant step at a time. Prepare the physical board, configured starting buildings and starting markers together with a single acknowledgement, select/confirm characters and pieces, review configured special rules and complete extra tasks if present, apply initial infections, review starting hands and choose the full player order. Physical deck modes retain preparation and pile acknowledgements; digital deck preparation and empty special-rule steps are skipped automatically. The underlying setup-step identifiers remain intact for existing campaign alert definitions.

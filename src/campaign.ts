@@ -60,6 +60,13 @@ export function putCampaign(s:CampaignStore,c:Campaign):CampaignStore {
   requireValid(s.campaigns.some(x=>x.id===c.id),"Campaign not found.");
   return {...s,campaigns:s.campaigns.map(x=>x.id===c.id?structuredClone(c):x)};
 }
+/** Delete only the selected campaign's permanent data. A linked save must
+ * be closed or reset first, even if its result has already been recorded. */
+export function deleteCampaign(s:CampaignStore,id:string,game?:Game):CampaignStore {
+  requireValid(s.campaigns.some(c=>c.id===id),"Campaign not found.");
+  requireValid(game?.campaign?.campaignId!==id,"Close or reset the linked game before deleting this campaign.");
+  return {...s,activeId:s.activeId===id?null:s.activeId,campaigns:s.campaigns.filter(c=>c.id!==id)};
+}
 export function createCampaign(s:CampaignStore,name:string,config:Configuration):CampaignStore {
   requireValid(nonempty(name),"Enter a campaign name.");
   requireValid(!s.campaigns.some(c=>cityKey(c.name)===cityKey(name)),"A campaign with that name already exists.");

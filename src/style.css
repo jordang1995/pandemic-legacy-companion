@@ -2100,3 +2100,8 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .movement-card-owner { color:var(--teal);font-size:.7rem;font-weight:600;white-space:normal;overflow-wrap:anywhere; }
 
 .cure-progress strong { text-transform:capitalize;overflow-wrap:anywhere; }
+
+.campaign-delete { display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap; }
+.campaign-delete > div { flex:1;min-width:min(240px,100%); }
+.campaign-delete > button { flex:none; }
+.campaign-delete .secondary.danger-text { color:var(--danger); }

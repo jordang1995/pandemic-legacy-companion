@@ -97,3 +97,25 @@ describe("campaign persistence",()=>{
     expect(C.nextProgress(12,2,"win").completed).toBe(true);
   });
 });
+
+describe("campaign deletion",()=>{
+  it("removes only the selected campaign and clears the active selection when needed",()=>{
+    const first=C.createCampaign(C.freshCampaigns(),"Keep",cfg()),keep=C.activeCampaign(first)!;
+    const s=C.createCampaign(first,"Delete",cfg()),remove=C.activeCampaign(s)!;
+    remove.alerts.acknowledged.push("old");
+    const result=C.deleteCampaign(s,remove.id);
+    expect(result.activeId).toBeNull();
+    expect(result.campaigns).toEqual([keep]);
+    expect(s.campaigns).toHaveLength(2);
+    expect(C.restoreCampaigns(JSON.stringify(result))).toEqual(result);
+    expect(C.deleteCampaign(s,keep.id).activeId).toBe(remove.id);
+    expect(()=>C.deleteCampaign(s,"missing")).toThrow(/not found/);
+  });
+  it("refuses to delete a campaign with a linked game, including after recording its result",()=>{
+    const s=C.createCampaign(C.freshCampaigns(),"Linked",cfg()),c=C.activeCampaign(s)!,g=start(s);
+    expect(()=>C.deleteCampaign(s,c.id,g)).toThrow(/linked game/);
+    const done=C.finishCampaignGame(s,g,review(s,g));
+    expect(()=>C.deleteCampaign(done,c.id,g)).toThrow(/linked game/);
+    expect(C.deleteCampaign(done,c.id).campaigns).toEqual([]);
+  });
+});

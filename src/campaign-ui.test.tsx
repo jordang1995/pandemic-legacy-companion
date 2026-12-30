@@ -92,3 +92,33 @@ describe("campaign workflow",()=>{
     expect(C.activeCampaign(stored())!.alerts.acknowledged).toEqual([]);
   });
 });
+
+it("asks before deleting a campaign, preserves the other campaign and persists practice mode",()=>{
+  const first=C.createCampaign(C.freshCampaigns(),"Keep campaign",configurationFromGame());
+  const s=C.createCampaign(first,"Delete campaign example",configurationFromGame());
+  localStorage.setItem(C.CAMPAIGN_KEY,JSON.stringify(s));
+  const view=render(<App/>);click("Campaign");
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  click("Delete campaign");expect(stored()).toEqual(s);
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('"Delete campaign example"'));
+  click("Delete campaign");
+  expect(stored().activeId).toBeNull();
+  expect(stored().campaigns).toEqual(first.campaigns);
+  expect(screen.getByRole("heading",{name:"Practice mode"})).toBeTruthy();
+  view.unmount();render(<App/>);click("Campaign");
+  expect((screen.getByLabelText("Active campaign") as HTMLSelectElement).value).toBe("");
+  expect(screen.queryByRole("option",{name:"Delete campaign example"})).toBeNull();
+  expect(screen.getByRole("option",{name:"Keep campaign"})).toBeTruthy();
+});
+
+it("disables deletion while a game is linked to the campaign",()=>{
+  const s=C.createCampaign(C.freshCampaigns(),"Linked",configurationFromGame());
+  const g=E.init({...newGameConfig(C.campaignConfiguration(configurationFromGame(),C.activeCampaign(s)!)),initialInfections:0,handSize:0,cubeSettings:B.defaultCubeSettings(0)});
+  C.linkGame(g,C.activeCampaign(s)!);
+  localStorage.setItem(C.CAMPAIGN_KEY,JSON.stringify(s));
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);click("Campaign");
+  expect((screen.getByRole("button",{name:"Delete campaign"}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText("Close or reset the linked game before deleting this campaign.")).toBeTruthy();
+  expect(stored()).toEqual(s);
+});
