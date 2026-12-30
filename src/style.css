@@ -1986,10 +1986,20 @@ button.movement-destination[aria-pressed="true"] { border-color:var(--teal);back
 .movement-receipt span { font-size:.9rem; }
 .movement-payment { display:grid;gap:12px;padding:12px;border:1px solid var(--border);border-radius:9px; }
 
-.movement-charter { display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #c2dfd2;background:#f1f8f4;border-radius:10px;padding:12px; }
-.movement-charter>div { display:grid;gap:6px;min-width:0; }
+button.movement-charter { display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #b3d4cb;background:#eaf5ef;border-radius:10px;padding:12px;text-align:left; }
+button.movement-charter:not(:disabled):hover { background:#dcefe5; }
+.movement-charter-detail,.movement-charter-controls { display:grid;gap:5px;min-width:0; }
 .movement-charter-controls { justify-items:end; }
-.movement-charter-controls button { white-space:normal; }
+.charter-choose-label { font-size:.85rem;color:var(--teal); }
+.charter-picker { display:grid;gap:14px;padding:clamp(16px,3vw,24px); }
+.charter-picker-payment { display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#eaf5ef;border:1px solid #c2dfd2;border-radius:9px;padding:10px; }
+.charter-picker-payment .movement-route-cost { margin-left:auto; }
+.charter-picker-list { display:grid;gap:6px;max-height:55dvh;overflow:auto;padding:2px; }
+button.charter-picker-city { display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;text-align:left;min-height:44px;padding:9px 11px; }
+button.charter-picker-city.cheaper-movement { border-color:#b3d4cb;background:#f3faf6; }
+.charter-picker-name { display:flex;align-items:center;gap:8px; }
+.charter-picker-alternate { display:grid;gap:3px;justify-items:end;font-size:.82rem; }
+.charter-picker-alternate .movement-route-cost { font-weight:500; }
 .movement-sort-hint { font-size:.8rem;margin:0; }
 .movement-card-cost { display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-weight:500; }
 .movement-card-cost small { flex:none;color:var(--muted); }

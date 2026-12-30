@@ -3,6 +3,7 @@ import {COLORS,type Game} from "./engine";
 import * as B from "./cubes";
 import * as M from "./movement";
 import * as T from "./actions";
+import {Modal} from "./Modal";
 
 type Action=(label:string,fn:(g:Game)=>void)=>void;
 const name=(g:Game,id:string)=>g.config.cities.find(c=>c.id===id)?.name??id;
@@ -34,12 +35,39 @@ function destinationOrder(g:Game,destinations:Map<string,M.MovementOption[]>){
     return x.actions-y.actions||x.cards-y.cards||y.peak-x.peak||y.total-x.total||cityOrder.get(a)!-cityOrder.get(b)!;
   });
 }
+// A city reached through this picker uses a cheaper legal move when possible.
+// Equal-cost alternatives remain selectable on the normal destination card.
+function CharterPicker({g,charter,destinations,initialQuery,canMove,remaining,onClose,onMove}:{g:Game;charter:M.MovementOption[];destinations:Map<string,M.MovementOption[]>;initialQuery:string;canMove:boolean;remaining:number;onClose:()=>void;onMove:(o:M.MovementOption,payment:string[])=>void}){
+  const [query,setQuery]=useState(initialQuery);
+  const choices=new Map<string,M.MovementOption[]>();
+  for(const flight of charter){
+    const cheaper=(destinations.get(flight.to)??[]).find(o=>o.cost<flight.cost||(o.cost===flight.cost&&o.cardCount<flight.cardCount));
+    choices.set(flight.to,[cheaper??flight]);
+  }
+  const visible=destinationOrder(g,choices).filter(id=>searchKey(name(g,id)).includes(searchKey(query.trim())));
+  return <Modal labelId="charter-picker-title" onClose={onClose} className="charter-picker">
+    <div className="section-head"><h2 id="charter-picker-title">Choose destination</h2><button type="button" className="secondary small" onClick={onClose}>Cancel</button></div>
+    <div className="charter-picker-payment"><strong>Charter flight</strong><PaymentCost g={g} option={charter[0]}/><span className="movement-route-cost">{costs(charter[0])}</span></div>
+    <label>Search cities<input type="search" value={query} placeholder="Search city name" onChange={e=>setQuery(e.target.value)}/></label>
+    {visible.length===0?<p className="muted">No matching eligible cities.</p>:<div className="charter-picker-list" role="group" aria-label="Eligible charter destinations">
+      {visible.map(id=>{
+        const option=choices.get(id)![0],alternate=option.method!=="charter";
+        return <button key={id} type="button" className={"secondary charter-picker-city"+(alternate?" cheaper-movement":"")} disabled={!canMove||remaining<option.cost}
+          aria-label={name(g,id)+" · "+(alternate?M.MOVEMENT_LABELS[option.method]+" · "+costs(option)+(paymentLabel(g,option)?" · "+paymentLabel(g,option):""):"Charter flight")}
+          onClick={()=>onMove(option,option.eligibleCards)}>
+          <span className="charter-picker-name"><span className={"dot "+g.config.cities.find(c=>c.id===id)!.color.toLowerCase()}/><strong>{name(g,id)}</strong></span>
+          {alternate&&<span className="charter-picker-alternate"><strong>{M.MOVEMENT_LABELS[option.method]}</strong><span className="movement-route-cost no-card-cost">{costs(option)}</span><PaymentCost g={g} option={option}/></span>}
+        </button>;
+      })}
+    </div>}
+  </Modal>;
+}
 export function MovementPanel({g,act}:{g:Game;act:Action}){
   const actor=g.guide!.player;
   const [pawn,setPawn]=useState(actor);
   const player=M.movablePlayers(g).includes(pawn)?pawn:actor;
   const [query,setQuery]=useState("");
-  const [showAll,setShowAll]=useState(false);
+  const [charterOpen,setCharterOpen]=useState(false);
   const [permission,setPermission]=useState(false);
   const [selected,setSelected]=useState<M.MovementOption|null>(null);
   const [cards,setCards]=useState<string[]>([]);
@@ -49,21 +77,22 @@ export function MovementPanel({g,act}:{g:Game;act:Action}){
   const options=M.movementOptions(g,player);
   const destinations=new Map<string,M.MovementOption[]>();
   for(const option of options){
+    if(option.method==="charter")continue;
     const routes=destinations.get(option.to)??[];
     routes.push(option);destinations.set(option.to,routes);
   }
   const available=destinationOrder(g,destinations);
   const charter=options.filter(o=>o.method==="charter");
-  const charterOnly=available.filter(id=>destinations.get(id)!.every(o=>o.method==="charter"));
   const searching=!!query.trim();
-  const visible=available.filter(id=>(searching||showAll||!charterOnly.includes(id))&&searchKey(name(g,id)).includes(searchKey(query.trim())));
+  const charterMatches=charter.filter(o=>searchKey(name(g,o.to)).includes(searchKey(query.trim())));
+  const visible=available.filter(id=>searchKey(name(g,id)).includes(searchKey(query.trim())));
   const current=selected&&options.find(o=>o.method===selected.method&&o.to===selected.to&&o.from===selected.from&&o.player===selected.player);
   const currentCards=current?cards.filter(c=>current.eligibleCards.includes(c)):[];
   const canMove=enabled&&(player===actor||permission);
   const reset=()=>{setSelected(null);setCards([]);};
   const move=(o:M.MovementOption,payment:string[])=>{
     act(M.MOVEMENT_LABELS[o.method]+": "+g.config.players[o.player]+" · "+name(g,o.from)+" → "+name(g,o.to),n=>M.applyMovement(n,o,payment,permission));
-    reset();setQuery("");setShowAll(false);setPermission(false);
+    reset();setQuery("");setCharterOpen(false);setPermission(false);
   };
   const last=g.guide?.lastMovement;
   return <section className="movement-section" aria-label="Legal movement">
@@ -75,25 +104,22 @@ export function MovementPanel({g,act}:{g:Game;act:Action}){
       {last.checkMedic&&<span>Check the physical board for any additional cured-disease cube removals.</span>}
     </div>}
     {!g.boardState?<p className="muted">Enable board state tracking in Board to use legal movement.</p>:<>
-      {M.canDirectPawns(g)&&<div className="selectable movement-methods" role="group" aria-label="Pawn to move">{g.config.players.map((n,i)=><button type="button" aria-pressed={player===i} key={i} onClick={()=>{setPawn(i);setPermission(false);reset();setQuery("");setShowAll(false);}}>{n}</button>)}</div>}
+      {M.canDirectPawns(g)&&<div className="selectable movement-methods" role="group" aria-label="Pawn to move">{g.config.players.map((n,i)=><button type="button" aria-pressed={player===i} key={i} onClick={()=>{setPawn(i);setPermission(false);reset();setQuery("");setCharterOpen(false);}}>{n}</button>)}</div>}
       <div className="movement-origin"><span>Current location</span><strong>{from?name(g,from):"Unknown"}</strong></div>
       {!from?<p className="notice">Record this pawn’s current city in Player locations before moving.</p>:<>
         {player!==actor&&<label className="check"><input type="checkbox" checked={permission} onChange={e=>setPermission(e.target.checked)}/> {g.config.players[player]} agrees to move their pawn</label>}
         {!enabled&&<p className="muted">{summary?.remaining===0?"No actions remaining.":summary?.remaining===null?"Record the current action budget first.":"Movement is currently unavailable."}</p>}
         <label className="movement-search">Search destinations<input type="search" value={query} placeholder="Search city name" onChange={e=>{setQuery(e.target.value);reset();}}/></label>
-        {charterOnly.length>0&&<div className="movement-charter">
-          <div>
-            <strong>Charter flight · {charter.length} eligible cities</strong>
-            <PaymentCost g={g} option={charter[0]}/>
-          </div>
-          <div className="movement-charter-controls">
-            <span className="movement-route-cost">{costs(charter[0])}</span>
-            {!searching&&<button type="button" className="secondary small" aria-expanded={showAll} onClick={()=>{setShowAll(v=>!v);reset();}}>{showAll?"Hide charter-only cities":"Show all charter destinations"}</button>}
-          </div>
-        </div>}
-        {available.length===0?<p className="muted">No legal destinations with the recorded routes, panic, buildings and cards.</p>:visible.length===0?<p className="muted">{searching?"No matching destinations.":"Search or show all charter destinations to choose a city."}</p>:<>
-        <p className="muted movement-sort-hint">Lowest action and card cost first{B.reliableCubes(g)?", then highest cube load":""}.</p>
+        {(visible.length>0||charter.length>0)&&<p className="muted movement-sort-hint">Lowest action and card cost first{B.reliableCubes(g)?", then highest cube load":""}.</p>}
+        {options.length===0?<p className="muted">No legal destinations with the recorded routes, panic, buildings and cards.</p>:<>
+        {visible.length===0&&(!charter.length||searching&&!charterMatches.length)&&<p className="muted">No matching destinations.</p>}
         <div className="movement-destinations" role="list" aria-label="Possible destination cities">
+          {charter.length>0&&<div role="listitem">
+            <button type="button" className="movement-charter" aria-haspopup="dialog" disabled={!canMove} onClick={()=>{reset();setCharterOpen(true);}}>
+              <span className="movement-charter-detail"><strong>Charter flight · {searching?charterMatches.length+" matching "+(charterMatches.length===1?"city":"cities"):charter.length+" eligible "+(charter.length===1?"city":"cities")}</strong><PaymentCost g={g} option={charter[0]}/></span>
+              <span className="movement-charter-controls"><span className="movement-route-cost">{costs(charter[0])}</span><span className="charter-choose-label">Choose destination →</span></span>
+            </button>
+          </div>}
           {visible.map(id=>{
             const routes=destinations.get(id)!;
             return <div className="movement-city" key={id} role="listitem">
@@ -112,6 +138,7 @@ export function MovementPanel({g,act}:{g:Game;act:Action}){
             </div>;
           })}
         </div></>}
+        {charterOpen&&charter.length>0&&<CharterPicker g={g} charter={charter} destinations={destinations} initialQuery={query} canMove={canMove} remaining={summary?.remaining??0} onClose={()=>setCharterOpen(false)} onMove={move}/>}
       </>}
     </>}
   </section>;
