@@ -500,11 +500,12 @@ function ConfigurationForm({
               <label>Actions per turn<input type="number" min={0} max={T.MAX_ACTION_COUNT} value={form.actionsPerTurn} onChange={e=>setForm(f=>({...f,actionsPerTurn:Number(e.target.value)}))}/></label>
             </div>
             <details className="advanced-options">
-              <summary>Movement rules</summary>
+              <summary>Movement and construction rules</summary>
               <p className="muted">Panic thresholds: 0 disables that restriction.</p>
               <div className="configuration-rule-numbers">
-                {([["flightBlockAt","Block flights at panic"],["roadCardAt","First road card at panic"],["roadSecondCardAt","Second road card at panic"]] as const).map(([key,label])=><label key={key}>{label}<input type="number" min={0} max={99} value={form.movementSettings[key]} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,[key]:Number(e.target.value)}}))}/></label>)}
+                {([["flightBlockAt","Block flights at panic"],["roadCardAt","First road card at panic"],["roadSecondCardAt","Second road card at panic"],["buildBlockAt","Block construction at panic"]] as const).map(([key,label])=><label key={key}>{label}<input type="number" min={0} max={99} value={form.movementSettings[key]??2} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,[key]:Number(e.target.value)}}))}/></label>)}
               </div>
+              <label className="check"><input type="checkbox" checked={form.movementSettings.buildRequiresCityCard!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,buildRequiresCityCard:e.target.checked}}))}/> Construction requires the current city card</label>
               <label className="check"><input type="checkbox" checked={form.movementSettings.dispatcher} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,dispatcher:e.target.checked}}))}/> Enable Dispatcher movement options</label>
               <label className="check"><input type="checkbox" checked={form.movementSettings.medicArrival} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,medicArrival:e.target.checked}}))}/> Track automatic Medic cube removal on movement</label>
             </details>

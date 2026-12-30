@@ -185,3 +185,83 @@ describe("multi-action route planning",()=>{
     expect(E.restore(JSON.stringify(next))).toEqual(next);
   });
 });
+
+describe("explicit research station construction",()=>{
+  it("spends the current city card and one action, saves and undoes the station",()=>{
+    const g=setup(),chicago=city(g,"Chicago");
+    R.setPlayerLocation(g,0,chicago);
+    const option=M.buildOptions(g,0)[0];
+    expect(option).toMatchObject({from:chicago,to:chicago,cost:1,eligibleCards:[chicago]});
+    expect(M.buildOptions(g,1)).toEqual([]);
+    const next=E.commit(save(g),"Build",n=>M.applyBuild(n,option,[chicago]));
+    expect(H.buildingCount(next.game,H.RESEARCH_STATION,chicago)).toBe(1);
+    expect(T.actionSummary(next.game)?.remaining).toBe(3);
+    expect(next.game.playerDiscard).toEqual([chicago]);
+    expect(next.game.guide!.lastMovement?.method).toBe("build");
+    expect(E.restore(JSON.stringify(next))).toEqual(next);
+    expect(E.rewind(next,0).game).toEqual(g);
+    expect(M.buildOptions(next.game,0)).toEqual([]);
+  });
+  it("validates panic, matching payment, pool, and the active pawn; supports configurable free construction",()=>{
+    const g=setup("Dispatcher"),chicago=city(g,"Chicago");
+    R.setPlayerLocation(g,0,chicago);R.setPlayerLocation(g,1,chicago);
+    const option=M.buildOptions(g,0)[0];
+    expect(()=>M.applyBuild(g,{...option,player:1},[chicago])).toThrow(/no longer legal/);
+    expect(()=>M.applyBuild(g,option,[city(g,"Paris")])).toThrow(/required city card/);
+    R.setPanic(g,chicago,2);
+    expect(M.buildOptions(g,0)).toEqual([]);
+    R.setPanic(g,chicago,null);
+    expect(M.buildOptions(g,0)).toEqual([]);
+    g.config.movementSettings={...M.defaultMovementSettings(),buildBlockAt:0,buildRequiresCityCard:false};
+    expect(M.buildOptions(g,0)[0].eligibleCards).toEqual([]);
+    expect(T.actionSummary(g)?.spent).toBe(0);
+    M.applyBuild(g,M.buildOptions(g,0)[0],[]);
+    expect(g.playerDiscard).toEqual([]);
+  });
+  it("requires explicit relocation if the pool is exhausted",()=>{
+    const g=setup(),chicago=city(g,"Chicago"),atlanta=city(g,"Atlanta");
+    R.setPlayerLocation(g,0,chicago);
+    g.config.buildingSettings!.types.find(t=>t.id===H.RESEARCH_STATION)!.supply=1;
+    const options=M.buildOptions(g,0);
+    expect(options).toHaveLength(1);
+    expect(options[0].relocateFrom).toBe(atlanta);
+    expect(()=>M.applyBuild(g,{...options[0],relocateFrom:undefined},[chicago])).toThrow(/no longer legal/);
+    M.applyBuild(g,options[0],[chicago]);
+    expect(H.buildingCount(g,H.RESEARCH_STATION,atlanta)).toBe(0);
+    expect(H.buildingCount(g,H.RESEARCH_STATION,chicago)).toBe(1);
+  });
+  it("plans build-then-shuttle with the hand and station inventory, including valid relocation choices",()=>{
+    const g=setup(),chicago=city(g,"Chicago"),atlanta=city(g,"Atlanta"),paris=city(g,"Paris");
+    R.setPlayerLocation(g,0,chicago);g.config.connections=[];
+    H.constructBuilding(g,H.RESEARCH_STATION,paris);
+    g.config.buildingSettings!.types.find(t=>t.id===H.RESEARCH_STATION)!.supply=2;
+    const routes=M.journeyOptions(g,0).destinations.get(paris)!;
+    const route=routes.find(r=>r.cost===2&&r.steps[0].method==="build")!;
+    expect(route.steps.map(s=>s.method)).toEqual(["build","shuttle"]);
+    expect(route.cards).toEqual([chicago]);
+    expect(route.steps[0].relocateFrom).toBe(atlanta);
+    expect(routes.some(r=>r.cost===2&&r.steps[0].method==="build"&&r.steps[0].relocateFrom===paris)).toBe(false);
+    const next=E.commit(save(g),"Build and travel",n=>M.applyJourney(n,route.steps));
+    expect(next.history).toHaveLength(1);
+    expect(next.game.boardState!.locations[0]).toBe(paris);
+    expect(H.buildingCount(next.game,H.RESEARCH_STATION,chicago)).toBe(1);
+    expect(H.buildingCount(next.game,H.RESEARCH_STATION,atlanta)).toBe(0);
+    expect(next.game.playerDiscard).toEqual([chicago]);
+    expect(next.game.guide!.lastJourney?.map(s=>s.method)).toEqual(["build","shuttle"]);
+    expect(E.restore(JSON.stringify(next))).toEqual(next);
+    expect(E.rewind(next,0).game).toEqual(g);
+    // A notification after construction must pause before the shuttle.
+    const paused=E.commit(save(g),"Build and travel",n=>M.applyJourney(n,route.steps,false,state=>H.buildingCount(state,H.RESEARCH_STATION,chicago)>0));
+    expect(paused.game.boardState!.locations[0]).toBe(chicago);
+    expect(paused.game.guide!.journeyInterrupted).toBe(true);
+    expect(T.actionSummary(paused.game)?.spent).toBe(1);
+  });
+  it("can discover a journey that first moves to a stationless city then constructs and shuttles",()=>{
+    const g=setup(),chicago=city(g,"Chicago"),montreal=city(g,"Montreal"),paris=city(g,"Paris");
+    R.setPlayerLocation(g,0,montreal);g.config.connections=[[montreal,chicago]];
+    H.constructBuilding(g,H.RESEARCH_STATION,paris);
+    const route=M.journeyOptions(g,0).destinations.get(paris)!.find(r=>r.steps.map(s=>s.method).join(",")==="road,build,shuttle")!;
+    expect(route).toMatchObject({cost:3,cards:[chicago]});
+    expect(M.simulateJourney(g,route.steps).game.boardState!.locations[0]).toBe(paris);
+  });
+});

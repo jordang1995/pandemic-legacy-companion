@@ -9,23 +9,25 @@ import {neighbors} from "./connections";
 
 export const MOVEMENT_METHODS = ["road","direct","charter","shuttle","rendezvous"] as const;
 export type MovementMethod = typeof MOVEMENT_METHODS[number];
-export const MOVEMENT_LABELS:Record<MovementMethod,string>={
-  road:"Drive / ferry",direct:"Direct flight",charter:"Charter flight",shuttle:"Shuttle flight",rendezvous:"Meet another pawn",
+export type TravelMethod=MovementMethod|"build";
+export const MOVEMENT_LABELS:Record<TravelMethod,string>={
+  road:"Drive / ferry",direct:"Direct flight",charter:"Charter flight",shuttle:"Shuttle flight",rendezvous:"Meet another pawn",build:"Build research station",
 };
 export type MovementSettings = {
   flightBlockAt:number; roadCardAt:number; roadSecondCardAt:number;
   dispatcher:boolean; medicArrival:boolean;
+  buildBlockAt?:number; buildRequiresCityCard?:boolean;
 };
-export const defaultMovementSettings=():MovementSettings=>({flightBlockAt:2,roadCardAt:4,roadSecondCardAt:5,dispatcher:true,medicArrival:true});
-export function movementSettings(g:E.Game):MovementSettings { return g.config.movementSettings??defaultMovementSettings(); }
+export const defaultMovementSettings=():MovementSettings=>({flightBlockAt:2,roadCardAt:4,roadSecondCardAt:5,dispatcher:true,medicArrival:true,buildBlockAt:2,buildRequiresCityCard:true});
+export function movementSettings(g:E.Game):MovementSettings { return {...defaultMovementSettings(),...g.config.movementSettings}; }
 export function validateMovementSettings(s:MovementSettings|undefined){
   if(s===undefined)return;
-  E.assert(s&&[s.flightBlockAt,s.roadCardAt,s.roadSecondCardAt].every(n=>Number.isInteger(n)&&n>=0&&n<=99)&&
-    (!s.roadCardAt||!s.roadSecondCardAt||s.roadSecondCardAt>=s.roadCardAt)&&typeof s.dispatcher==="boolean"&&typeof s.medicArrival==="boolean",
+  E.assert(s&&[s.flightBlockAt,s.roadCardAt,s.roadSecondCardAt,s.buildBlockAt??2].every(n=>Number.isInteger(n)&&n>=0&&n<=99)&&
+    (!s.roadCardAt||!s.roadSecondCardAt||s.roadSecondCardAt>=s.roadCardAt)&&typeof s.dispatcher==="boolean"&&typeof s.medicArrival==="boolean"&&(s.buildRequiresCityCard===undefined||typeof s.buildRequiresCityCard==="boolean"),
     "Invalid movement rules. Panic thresholds must be 0–99; the second road-card threshold cannot be lower than the first.");
 }
 export type MovementOption={method:MovementMethod;player:number;from:string;to:string;cost:1;cardCount:number;eligibleCards:string[]};
-export type MovementResult={method:MovementMethod;player:number;from:string;to:string;cards:string[];removed:{color:E.Color;count:number}[];checkMedic:boolean};
+export type MovementResult={method:TravelMethod;relocateFrom?:string;player:number;from:string;to:string;cards:string[];removed:{color:E.Color;count:number}[];checkMedic:boolean};
 const role=(g:E.Game,p:number,name:string)=>E.getCharacterAssignments(g)[p]?.trim().toLowerCase()===name;
 export function canDirectPawns(g:E.Game){return !!g.guide&&movementSettings(g).dispatcher&&role(g,g.guide.player,"dispatcher");}
 export function movablePlayers(g:E.Game):number[]{
@@ -90,7 +92,35 @@ export function applyMovement(g:E.Game,choice:Pick<MovementOption,"method"|"play
     next.guide!.lastMovement={method:option.method,player:option.player,from:option.from,to:option.to,cards:[...cards],removed,checkMedic};
   });
 }
-export type MovementStep=Pick<MovementOption,"method"|"player"|"from"|"to">&{cards:string[]};
+/** Ordinary construction uses the active pawn and the recorded station pool.
+ * Other building types remain manual until their actual rules are supplied. */
+export type BuildOption={method:"build";player:number;from:string;to:string;cost:1;cardCount:number;eligibleCards:string[];relocateFrom?:string};
+export function buildOptions(g:E.Game,player:number):BuildOption[]{
+  if(g.guide?.player!==player)return [];
+  const city=g.boardState?.locations[player];
+  if(!city||!H.canReceiveBuilding(g,H.RESEARCH_STATION,city))return [];
+  const settings=movementSettings(g),panic=g.boardState!.panic[city];
+  const threshold=settings.buildBlockAt??2;
+  if(threshold!==0&&(panic===null||panic===undefined||panic>=threshold))return [];
+  const cards=settings.buildRequiresCityCard!==false?[city]:[];
+  if(cards.some(id=>!g.hands[player].includes(id)))return [];
+  const option:BuildOption={method:"build",player,from:city,to:city,cost:1,cardCount:cards.length,eligibleCards:cards};
+  return H.availableCount(g,H.RESEARCH_STATION)>0?[option]:H.buildingOrigins(g,H.RESEARCH_STATION,city).map(relocateFrom=>({...option,relocateFrom}));
+}
+export function applyBuild(g:E.Game,choice:Pick<BuildOption,"player"|"from"|"to"|"relocateFrom">,cards:string[]){
+  E.assert(T.canRecordActions(g),"Construction requires an active action phase.");
+  const option=buildOptions(g,choice.player).find(o=>o.from===choice.from&&o.to===choice.to&&o.relocateFrom===choice.relocateFrom);
+  E.assert(option,"That construction is no longer legal on the recorded board.");
+  E.assert(cards.length===option.cardCount&&cards.every((id,i)=>id===option.eligibleCards[i]),"Discard the required city card.");
+  T.performAction(g,1,next=>{
+    H.placeBuilding(next,H.RESEARCH_STATION,option.to,option.relocateFrom);
+    for(const id of cards)E.moveHand(next,option.player,id,"discard");
+    delete next.guide!.lastJourney;
+    delete next.guide!.journeyInterrupted;
+    next.guide!.lastMovement={method:"build",player:option.player,from:option.from,to:option.to,cards:[...cards],removed:[],checkMedic:false,...(option.relocateFrom?{relocateFrom:option.relocateFrom}:{})};
+  });
+}
+export type MovementStep={method:TravelMethod;player:number;from:string;to:string;cards:string[];relocateFrom?:string};
 export type Journey={player:number;from:string;to:string;steps:MovementStep[];cost:number;cards:string[]};
 export type JourneySearch={destinations:Map<string,Journey[]>;limited:boolean};
 export const JOURNEY_SEARCH_LIMIT=12000;
@@ -99,7 +129,8 @@ function* payments(cards:string[],count:number,start=0,chosen:string[]=[]):Gener
   if(count===0){yield chosen;return;}
   for(let i=start;i<=cards.length-count;i++)yield* payments(cards,count-1,i+1,[...chosen,cards[i]]);
 }
-type RouteState={city:string;spent:Set<string>;cleared:Set<string>;steps:MovementStep[];active:boolean};
+type RouteState={city:string;spent:Set<string>;cleared:Set<string>;steps:MovementStep[];active:boolean;buildings:E.Game["buildings"];stationKey:string};
+const stationKey=(buildings:E.Game["buildings"])=>JSON.stringify(buildings?.placements.filter(p=>p.type===H.RESEARCH_STATION).map(p=>[p.city,p.count]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))??[]);
 const subset=(a:Set<string>,b:Set<string>)=>[...a].every(c=>b.has(c));
 
 /** Breadth-first search over the recorded pawn location and still-held cards.
@@ -115,34 +146,50 @@ export function journeyOptions(g:E.Game,player:number):JourneySearch{
   if(movementSettings(g).medicArrival&&role(g,player,"medic")&&B.reliableCubes(g)){
     for(const c of g.config.cities)if(E.COLORS.some(color=>g.boardState!.diseases[color]==="cured"&&B.cubeCount(g,c.id,color)>0))medicSites.add(c.id);
   }
-  const initial:RouteState={city:origin,spent:new Set(),cleared:new Set(),steps:[],active:true};
+  const initial:RouteState={city:origin,spent:new Set(),cleared:new Set(),steps:[],active:true,buildings:g.buildings,stationKey:stationKey(g.buildings)};
   const byCity=new Map<string,RouteState[]>([[origin,[initial]]]);
-  const queue=[initial];
+  const queue:RouteState[][]=[[initial]];
   let attempts=0,limited=false;
-  search: for(let i=0;i<queue.length;i++){
-    const state=queue[i];
-    if(!state.active||state.steps.length>=remaining)continue;
-    // Only location and the active hand affect future movement legality.
-    // Cube/disease consequences are simulated when previewing/executing a route.
-    const view:E.Game={...g,hands:g.hands.map((hand,p)=>p===actor?hand.filter(id=>!state.spent.has(id)):hand),
-      boardState:{...g.boardState!,locations:g.boardState!.locations.map((id,p)=>p===player?state.city:id)}};
-    for(const option of movementOptions(view,player)){
-      for(const cards of payments(option.eligibleCards,option.cardCount)){
-        if(++attempts>JOURNEY_SEARCH_LIMIT){limited=true;break search;}
-        const spent=new Set([...state.spent,...cards]),cost=state.steps.length+1;
-        const cleared=new Set(state.cleared);
-        if(medicSites.has(option.to))cleared.add(option.to);
-        const previous=byCity.get(option.to)??[];
-        if(previous.some(p=>p.active&&p.steps.length<=cost&&subset(p.spent,spent)&&subset(cleared,p.cleared)))continue;
-        const step:MovementStep={method:option.method,player,from:state.city,to:option.to,cards};
-        const next:RouteState={city:option.to,spent,cleared,steps:[...state.steps,step],active:true};
-        for(const p of previous)if(p.active&&cost<=p.steps.length&&subset(spent,p.spent)&&subset(p.cleared,cleared))p.active=false;
-        byCity.set(option.to,[...previous.filter(p=>p.active),next]);
-        queue.push(next);
+  const add=(state:RouteState,steps:MovementStep[],buildings=state.buildings)=>{
+    if(++attempts>JOURNEY_SEARCH_LIMIT){limited=true;return;}
+    const cost=state.steps.length+steps.length,city=steps.at(-1)!.to;
+    const spent=new Set([...state.spent,...steps.flatMap(s=>s.cards)]),cleared=new Set(state.cleared),key=buildings===state.buildings?state.stationKey:stationKey(buildings);
+    for(const step of steps)if(step.method!=="build"&&medicSites.has(step.to))cleared.add(step.to);
+    const previous=byCity.get(city)??[];
+    if(previous.some(p=>p.active&&p.stationKey===key&&p.steps.length<=cost&&subset(p.spent,spent)&&subset(cleared,p.cleared)))return;
+    const next:RouteState={city,spent,cleared,steps:[...state.steps,...steps],active:true,buildings,stationKey:key};
+    for(const p of previous)if(p.active&&p.stationKey===key&&cost<=p.steps.length&&subset(spent,p.spent)&&subset(p.cleared,cleared))p.active=false;
+    byCity.set(city,[...previous.filter(p=>p.active),next]);
+    (queue[cost]??=[]).push(next);
+  };
+  search: for(let depth=0;depth<remaining&&depth<queue.length;depth++){
+    for(const state of queue[depth]??[]){
+      if(!state.active)continue;
+      const view:E.Game={...g,buildings:state.buildings,hands:g.hands.map((hand,p)=>p===actor?hand.filter(id=>!state.spent.has(id)):hand),
+        boardState:{...g.boardState!,locations:g.boardState!.locations.map((id,p)=>p===player?state.city:id)}};
+      for(const option of movementOptions(view,player)){
+        for(const cards of payments(option.eligibleCards,option.cardCount)){
+          add(state,[{method:option.method,player,from:state.city,to:option.to,cards}]);
+          if(limited)break search;
+        }
+      }
+      // A station is useful for travel when followed by a shuttle. Expand that
+      // pair together, not arbitrary construction detours with no travel benefit.
+      if(depth+2>remaining||H.buildingCount(view,H.RESEARCH_STATION,state.city)>0)continue;
+      for(const option of buildOptions(view,player)){
+        const buildings=structuredClone(view.buildings!);
+        const after:E.Game={...view,buildings,hands:view.hands.map((hand,p)=>p===actor?hand.filter(id=>!option.eligibleCards.includes(id)):hand)};
+        H.placeBuilding(after,H.RESEARCH_STATION,option.to,option.relocateFrom);
+        for(const shuttle of movementOptions(after,player).filter(o=>o.method==="shuttle"&&o.to!==origin&&!state.steps.some(s=>s.to===o.to))){
+          const build:MovementStep={method:"build",player,from:state.city,to:state.city,cards:option.eligibleCards,...(option.relocateFrom?{relocateFrom:option.relocateFrom}:{})};
+          add(state,[build,{method:"shuttle",player,from:state.city,to:shuttle.to,cards:[]}],buildings);
+          if(limited)break search;
+        }
       }
     }
   }
   for(const [city,states] of byCity){
+    if(city===origin)continue;
     const routes=states.filter(s=>s.active&&s.steps.length>=2).map(s=>({player,from:origin,to:city,steps:s.steps,cost:s.steps.length,cards:s.steps.flatMap(step=>step.cards)}));
     routes.sort((a,b)=>a.cost-b.cost||a.cards.length-b.cards.length);
     if(routes.length)destinations.set(city,routes);
@@ -159,7 +206,8 @@ export function simulateJourney(g:E.Game,steps:MovementStep[],permission=false,i
   E.assert(steps.every((s,i)=>s.player===steps[0].player&&(i===0||s.from===steps[i-1].to)),"A journey must move one pawn along consecutive cities.");
   const game=structuredClone(g),results:MovementResult[]=[];
   for(const step of steps){
-    applyMovement(game,step,step.cards,permission);
+    if(step.method==="build")applyBuild(game,step,step.cards);
+    else applyMovement(game,{...step,method:step.method},step.cards,permission);
     results.push(game.guide!.lastMovement!);
     if(results.length<steps.length&&interrupt?.(game)){
       game.guide!.journeyInterrupted=true;
@@ -175,7 +223,8 @@ export function applyJourney(g:E.Game,steps:MovementStep[],permission=false,inte
 export function validateLastMovement(g:E.Game){
   const m=g.guide?.lastMovement,journey=g.guide?.lastJourney;
   const ids=new Set(g.config.cities.map(c=>c.id));
-  const valid=(m:MovementResult)=>m&&MOVEMENT_METHODS.includes(m.method)&&Number.isInteger(m.player)&&m.player>=0&&m.player<g.config.players.length&&ids.has(m.from)&&ids.has(m.to)&&m.from!==m.to&&
+  const valid=(m:MovementResult)=>m&&(m.method==="build"||MOVEMENT_METHODS.includes(m.method))&&Number.isInteger(m.player)&&m.player>=0&&m.player<g.config.players.length&&ids.has(m.from)&&ids.has(m.to)&&(m.method==="build"?m.from===m.to:m.from!==m.to)&&
+    (m.relocateFrom===undefined||(m.method==="build"&&ids.has(m.relocateFrom)&&m.relocateFrom!==m.to))&&
     Array.isArray(m.cards)&&m.cards.every(c=>ids.has(c))&&new Set(m.cards).size===m.cards.length&&Array.isArray(m.removed)&&m.removed.every(r=>r&&E.COLORS.includes(r.color)&&Number.isInteger(r.count)&&r.count>0)&&typeof m.checkMedic==="boolean";
   if(m!==undefined)E.assert(valid(m),"Invalid recorded movement.");
   E.assert(g.guide?.journeyInterrupted===undefined||(g.guide.journeyInterrupted===true&&journey!==undefined),"Invalid journey interruption.");

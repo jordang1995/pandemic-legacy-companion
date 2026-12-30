@@ -2045,3 +2045,14 @@ button.journey-choice[aria-pressed="true"] { border-color:var(--teal);background
 .journey-steps li > span,.journey-steps li > strong { display:block; }
 .journey-steps li > .movement-card-cost { display:flex;margin-top:4px; }
 .journey-removal { font-size:.86rem;color:var(--teal); }
+
+.charter-city-card { display:grid;gap:4px;border:1px solid var(--border);border-radius:9px;flex:0 0 auto;min-width:0;overflow:hidden;background:#fff; }
+.charter-city-card > button.charter-picker-city { width:100%;border:0;border-radius:0; }
+.charter-alternative-routes { display:grid;gap:5px;padding:6px 9px 9px;border-top:1px solid var(--border); }
+button.charter-route-choice { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;text-align:left;white-space:normal;font-size:.82rem; }
+.charter-route-choice > span { display:grid;gap:3px;min-width:0;overflow-wrap:anywhere; }
+.charter-route-choice small { font-weight:400;color:var(--muted); }
+.charter-city-heading { display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px; }
+.movement-unreachable { opacity:.75;background:#f3f6f5;align-items:center; }
+.movement-unreachable > span { font-size:.85rem; }
+.movement-build { display:grid;gap:6px;padding:10px;border-radius:9px;background:#eaf5ef;border:1px solid #c2dfd2; }
