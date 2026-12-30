@@ -2095,3 +2095,6 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 
 .share-current-rule { display:grid;gap:4px;padding:10px;border:1px solid var(--border);border-radius:8px;background:#f5f8f7; }
 .share-current-rule small { color:var(--muted); }
+
+.shared-card-cost { flex-wrap:wrap;border-color:#b8d7cd;background:#eaf5ef; }
+.movement-card-owner { color:var(--teal);font-size:.7rem;font-weight:600;white-space:normal;overflow-wrap:anywhere; }

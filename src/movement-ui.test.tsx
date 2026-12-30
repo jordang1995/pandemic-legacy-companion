@@ -431,7 +431,9 @@ it("previews the received card before spending it for a build",()=>{
   render(<App/>);
   fireEvent.click(within(screen.getByRole("region",{name:"Legal movement"})).getByRole("button",{name:"Build"}));
   const build=within(screen.getByRole("region",{name:"Build research station"}));
-  fireEvent.click(build.getByRole("button",{name:/Build in Chicago · 3 actions · 1 card · Discard Chicago/}));
+  const buildRoute=build.getByRole("button",{name:/Build in Chicago · 3 actions · 1 card · Discard Chicago \(from Player 2\)/});
+  expect(within(buildRoute).getByText("from Player 2")).toBeTruthy();
+  fireEvent.click(buildRoute);
   const preview=within(screen.getByRole("dialog",{name:"Build in Chicago"}));
   expect(preview.getByText("Share Chicago in Atlanta")).toBeTruthy();
   expect(preview.getByText("Build research station in Chicago")).toBeTruthy();
@@ -473,4 +475,29 @@ it("explains no remaining actions even when the Researcher could otherwise share
   const share=within(screen.getByRole("region",{name:"Share cards"}));
   expect(share.getByText("No actions remaining. Sharing costs 1 action.")).toBeTruthy();
   expect(share.getByText("1 eligible city card to give")).toBeTruthy();
+});
+
+
+it("labels the original owner on a shared travel payment, preview and recorded receipt",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:1,playerMode:"physical" as const,cubeSettings:B.defaultCubeSettings(0)};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  E.setupHand(g,0,city("Tehran"));E.setupHand(g,1,city("Paris"));
+  E.setCharacterAssignments(g,["Researcher","Scientist"]);
+  E.finishSetup(g);E.alignGuide(g,1,"actions",0,0,7);g.guide!.actionBudget={spent:0,bonus:0};
+  g.config.connections=[];
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  const region=within(screen.getByRole("region",{name:"Legal movement"}));
+  const own=region.getByRole("button",{name:/Paris · Direct flight · 1 action · 1 card · Discard Paris/});
+  expect(own.querySelector(".movement-card-owner")).toBeNull();
+  const borrowed=region.getByRole("button",{name:/Tehran · Multi-action travel · 2 actions · 1 card · Discard Tehran \(from Player 1\)/});
+  expect(within(borrowed).getByText("from Player 1")).toBeTruthy();
+  fireEvent.click(borrowed);
+  const preview=within(screen.getByRole("dialog",{name:"Travel to Tehran"}));
+  expect(preview.getAllByText("from Player 1")).toHaveLength(2);
+  fireEvent.click(preview.getByRole("button",{name:"Confirm travel · 2 actions"}));
+  expect(region.getByText("from Player 1")).toBeTruthy();
+  const next=E.restore(localStorage.getItem(E.STORAGE_KEY)!);
+  expect(next.game.playerDiscard).toEqual([city("Tehran")]);
+  expect(next.game.guide!.lastJourney?.[0].share?.giver).toBe(0);
 });
