@@ -1985,3 +1985,13 @@ button.movement-destination[aria-pressed="true"] { border-color:var(--teal);back
 .movement-receipt { background:#e1f2eb;border:1px solid #c2dfd2;border-radius:9px;padding:11px 13px;display:grid;gap:4px; }
 .movement-receipt span { font-size:.9rem; }
 .movement-payment { display:grid;gap:12px;padding:12px;border:1px solid var(--border);border-radius:9px; }
+
+.movement-charter { display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #c2dfd2;background:#f1f8f4;border-radius:10px;padding:12px; }
+.movement-charter>div { display:grid;gap:6px;min-width:0; }
+.movement-charter-controls { justify-items:end; }
+.movement-charter-controls button { white-space:normal; }
+.movement-sort-hint { font-size:.8rem;margin:0; }
+.movement-card-cost { display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-weight:500; }
+.movement-card-cost small { flex:none;color:var(--muted); }
+.movement-card-chip { display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 6px;border-radius:5px;border:1px solid var(--border);background:#f3f6f5;font-size:.79rem;color:var(--ink);overflow-wrap:anywhere; }
+.movement-card-chip .dot { flex:none;width:8px;height:8px; }
