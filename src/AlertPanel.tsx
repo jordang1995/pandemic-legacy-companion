@@ -1,6 +1,9 @@
 import React, { useState } from "react";
 import * as A from "./alerts";
 import { CUBE_COLORS } from "./cubes";
+import { Modal } from "./Modal";
+import { SYSTEM_NOTIFICATIONS, systemKeys, notificationSettings, type NotificationSettings, type SystemNotificationKey } from "./notificationSettings";
+import type { Game } from "./engine";
 
 type SaveAlerts = (next: A.AlertStore) => boolean;
 
@@ -43,9 +46,11 @@ const CONDITION_TYPES = [
   ["metric", "Tracked count / value"],
   ["card", "Card location"],
   ["city-cubes", "City cube count"],
+  ["fact", "Game condition"],
 ] as const;
 function initialCondition(kind: A.Condition["kind"]): A.Condition {
   switch (kind) {
+    case "fact": return {kind,value:"loss"};
     case "stage":
       return { kind, value: "setup" };
     case "phase":
@@ -85,7 +90,9 @@ function ConditionEditor({
         value={c.kind}
         onChange={(kind) => onChange(initialCondition(kind))}
       />
-      {c.kind === "stage" ? (
+      {c.kind === "fact" ? (
+        <Choices label="Game condition" options={systemKeys.map(key => [key,SYSTEM_NOTIFICATIONS[key].label] as const)} value={c.value} onChange={value => onChange({...c,value})} />
+      ) : c.kind === "stage" ? (
         <Choices
           label="Game stage"
           options={A.LIFECYCLE_OPTIONS}
@@ -404,8 +411,12 @@ export function AlertPanel({
   onSave,
   cardNames,
   cityNames,
+  game, settings, onConfigure,
 }: {
   store: A.AlertStore;
+  game?: Game;
+  settings?: NotificationSettings;
+  onConfigure?: () => void;
   campaign: readonly A.AlertDefinition[];
   onSave: SaveAlerts;
   cardNames: readonly string[];
@@ -488,8 +499,24 @@ export function AlertPanel({
       </article>
     );
   }
+  const preferences = notificationSettings(settings);
   return (
     <div className="alert-panels">
+      <section className="panel system-notification-panel">
+        <div className="section-head"><h2>Built-in notifications</h2><button className="secondary small" onClick={onConfigure}>Configure notifications</button></div>
+        <p className="muted">These use the same acknowledgement queue as campaign and custom alerts. Built-in preferences belong to the game configuration; a condition re-arms after it clears.</p>
+        {A.systemDefinitions(preferences,game).map(alert => {
+          const key = alert.definition.id as SystemNotificationKey;
+          const enabled = preferences[key].enabled;
+          const matching = game && A.systemFact(key,game);
+          const done = A.acknowledged(store,alert);
+          return <article className="alert-entry" key={key}>
+            <div className="section-head"><h3>{alert.definition.title}</h3><span className="status">{!enabled ? "Off" : matching ? done ? "Acknowledged" : "Active" : "Armed"}</span></div>
+            <p className="muted">{SYSTEM_NOTIFICATIONS[key].label}</p>
+            {enabled && matching && done && <button className="secondary small" onClick={() => onSave(A.rearmAlert(store,alert))}>Re-arm notification</button>}
+          </article>;
+        })}
+      </section>
       <section className="panel">
         <div className="section-head">
           <h2>Campaign alerts</h2>
@@ -557,17 +584,10 @@ export function AlertInterruption({
   error: string;
 }) {
   return (
-    <main className="alert-interruption">
-      <section
-        className="panel alert-dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="alert-title"
-        aria-describedby="alert-message"
-      >
+    <Modal labelId="alert-title" descriptionId="alert-message" role="alertdialog" className="alert-dialog">
         <div className="section-head">
           <span className="alert-category">
-            {alert.source === "campaign" ? "Campaign alert" : "Custom alert"}
+            {alert.source === "campaign" ? "Campaign alert" : alert.source === "system" ? "Game notification" : "Custom alert"}
           </span>
           {count > 1 && <span className="status">{count} pending</span>}
         </div>
@@ -575,7 +595,7 @@ export function AlertInterruption({
         <p id="alert-message" className="alert-message">
           {alert.definition.message}
         </p>
-        <p className="muted">Acknowledge this alert before continuing.</p>
+        <p className="muted">Acknowledge this notification before continuing.</p>
         {error && (
           <p role="alert" className="error">
             {error}
@@ -584,7 +604,6 @@ export function AlertInterruption({
         <button className="primary" autoFocus onClick={onAcknowledge}>
           Acknowledge &amp; continue
         </button>
-      </section>
-    </main>
+    </Modal>
   );
 }

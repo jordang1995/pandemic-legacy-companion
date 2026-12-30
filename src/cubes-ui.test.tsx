@@ -129,11 +129,12 @@ describe("cube tracking integration", () => {
       JSON.stringify({ version: 1, game, history: [] }),
     );
     render(<App />);
+    fireEvent.click(button("Acknowledge & continue"));
     expect(screen.getByText(/city limit/)).toBeTruthy();
     expect((button("Start Two's turn") as HTMLButtonElement).disabled).toBe(
       true,
     );
-    fireEvent.click(button("Go to Cubes"));
+    fireEvent.click(button("Cubes"));
     fireEvent.click(button("Confirm cube reconciliation"));
     expect(stored().game.cubes?.needsReview).toBe(false);
     fireEvent.click(button("Guided turn"));
@@ -157,6 +158,7 @@ describe("cube tracking integration", () => {
       JSON.stringify({ version: 1, game, history: [] }),
     );
     render(<App />);
+    fireEvent.click(button("Acknowledge & continue"));
     expect(
       screen.getByRole("heading", { name: "Resolve remaining infections" }),
     ).toBeTruthy();

@@ -281,7 +281,6 @@ describe("tracker UI integration", () => {
     );
     for (const name of [
       "Confirm board ready",
-      "Confirm markers ready",
       "Randomize characters",
       "Confirm players ready",
       "Confirm infection deck ready",
@@ -355,7 +354,7 @@ describe("tracker UI integration", () => {
       screen.getByRole("button", { name }) as HTMLButtonElement;
     const click = (name: string) => fireEvent.click(button(name));
     expect(
-      screen.getByRole("heading", { name: "Prepare the board" }),
+      screen.getByRole("heading", { name: "Prepare the board & markers" }),
     ).toBeTruthy();
     expect(
       screen.queryByRole("heading", { name: "Set starting markers" }),
@@ -386,25 +385,24 @@ describe("tracker UI integration", () => {
     click("Confirm epidemic piles ready");
     click("Guided setup");
     expect(
-      screen.getByRole("heading", { name: "Prepare the board" }),
+      screen.getByRole("heading", { name: "Prepare the board & markers" }),
     ).toBeTruthy();
     click("Confirm board ready");
     expect(
-      screen.getByRole("heading", { name: "Set starting markers" }),
+      screen.getByRole("heading", { name: "Prepare players and pieces" }),
     ).toBeTruthy();
     view.unmount();
     render(<App />);
     expect(
-      screen.getByRole("heading", { name: "Set starting markers" }),
+      screen.getByRole("heading", { name: "Prepare players and pieces" }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
     expect(
-      screen.getByRole("heading", { name: "Prepare the board" }),
+      screen.getByRole("heading", { name: "Prepare the board & markers" }),
     ).toBeTruthy();
     expect(stored().game.hands).toEqual([["c1"], ["c2"]]);
     expect(stored().game.infectionDiscard).toEqual(["c0"]);
     click("Confirm board ready");
-    click("Confirm markers ready");
     click("Randomize characters");
     click("Confirm players ready");
     expect(button("Start tracking").disabled).toBe(false);
@@ -480,7 +478,6 @@ describe("tracker UI integration", () => {
     expect(roles).not.toContain("Generalist");
     click("Confirm players ready");
     click("Confirm board ready");
-    click("Confirm markers ready");
     click("Player deck setup");
     expect(screen.queryByLabelText("Funding / selected events")).toBeNull();
     expect(stored().game.config.events).toHaveLength(2);
@@ -530,7 +527,7 @@ describe("tracker UI integration", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Player deck" }));
     const discard = screen.getByRole("button", {
-      name: "Discard / play / spend",
+      name: "Discard / spend",
     }) as HTMLButtonElement;
     const remove = screen.getByRole("button", {
       name: "Remove from game",
@@ -584,7 +581,7 @@ describe("tracker UI integration", () => {
     expect(stored().history).toHaveLength(1);
     choose(3, 4);
     fireEvent.click(
-      screen.getByRole("button", { name: "Discard / play / spend" }),
+      screen.getByRole("button", { name: "Discard / spend" }),
     );
     expect(stored().game.playerDiscard).toEqual(["c3", "c4"]);
     choose(5, 6);
@@ -640,7 +637,7 @@ describe("tracker UI integration", () => {
       screen.getByRole("button", { name: "Event One Quiet Night" }),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Discard / play / spend" }),
+      screen.getByRole("button", { name: "Discard / spend" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Skip next phase" }));
     expect(stored().game.skip).toBe(true);
@@ -674,7 +671,7 @@ describe("tracker UI integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "One 2" }));
     fireEvent.click(screen.getByRole("button", { name: "Blue City 00" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Discard / play / spend" }),
+      screen.getByRole("button", { name: "Discard / spend" }),
     );
     expect(proceed.disabled).toBe(false);
     fireEvent.click(proceed);
@@ -1067,7 +1064,6 @@ describe("tracker UI integration", () => {
     click("Begin setup");
     for (const name of [
       "Confirm board ready",
-      "Confirm markers ready",
       "Randomize characters",
       "Confirm players ready",
     ])

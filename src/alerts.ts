@@ -2,11 +2,13 @@
 // Definitions and acknowledgement progress are separate from deck undo snapshots.
 import type { Color, Game, SetupStep, TurnPhase } from "./engine";
 import * as B from "./cubes";
+import { lossReasons } from "./loss";
+import { SYSTEM_NOTIFICATIONS, systemKeys, notificationSettings, type SystemNotificationKey, type NotificationSettings } from "./notificationSettings";
 
 export const ALERT_STORAGE_KEY = "deck-companion-alerts-v1";
 
 export const LIFECYCLE_OPTIONS = [
-  ["before-setup", "Before game details are confirmed"],
+  ["before-setup", "Before setup begins"],
   ["setup", "During setup"],
   ["playing", "Game started"],
 ] as const;
@@ -28,7 +30,7 @@ export const METRICS = {
       g.guide && !g.guide.paused ? g.guide.number : undefined,
   },
   player: {
-    label: "Current player number (game details order)",
+    label: "Current player number (player list order)",
     read: (g: Game) =>
       g.guide && !g.guide.paused ? g.guide.player + 1 : undefined,
   },
@@ -177,6 +179,7 @@ export const COMPARISONS = [
   ["atMost", "At most"],
 ] as const;
 export type Condition =
+  | { kind: "fact"; value: SystemNotificationKey }
   | { kind: "stage"; value: (typeof LIFECYCLE_OPTIONS)[number][0] }
   | { kind: "phase"; value: TurnPhase | "epidemic" | "intensify" | "paused" }
   | { kind: "setup"; step: SetupStep; status: "next" | "confirmed" }
@@ -210,9 +213,10 @@ export type AlertStore = {
   campaign: Progress;
   custom: CustomAlert[];
   personal: Progress;
+  system?: Progress;
 };
 export type ActiveAlert = {
-  source: "campaign" | "custom";
+  source: "campaign" | "custom" | "system";
   definition: AlertDefinition;
 };
 
@@ -222,6 +226,7 @@ export const freshAlerts = (): AlertStore => ({
   campaign: emptyProgress(),
   custom: [],
   personal: emptyProgress(),
+  system: emptyProgress(),
 });
 
 function requireValid(ok: unknown): asserts ok {
@@ -230,6 +235,8 @@ function requireValid(ok: unknown): asserts ok {
 function validCondition(c: Condition): boolean {
   if (!c || typeof c !== "object") return false;
   switch (c.kind) {
+    case "fact":
+      return systemKeys.includes(c.value);
     case "stage":
       return LIFECYCLE_OPTIONS.some(([key]) => key === c.value);
     case "phase":
@@ -302,6 +309,7 @@ export function restoreAlerts(raw: string): AlertStore {
       store.version === 1 &&
       validProgress(store.campaign) &&
       validProgress(store.personal) &&
+      (store.system === undefined || validProgress(store.system)) &&
       Array.isArray(store.custom),
   );
   for (const d of store.custom) {
@@ -316,20 +324,24 @@ export function restoreAlerts(raw: string): AlertStore {
       store.custom.some((d) => d.id === id),
     ),
   );
+  store.system ??= emptyProgress();
   return store;
 }
 export function matchesCondition(c: Condition, g?: Game): boolean {
   if (c.kind === "stage")
     return c.value === (!g ? "before-setup" : g.ready ? "playing" : "setup");
   if (!g) return false;
+  if (c.kind === "fact") return systemFact(c.value, g);
   if (c.kind === "setup") {
     if (g.ready) return false;
     const confirmed = g.setup?.confirmed ?? [];
-    return c.status === "confirmed"
-      ? confirmed.includes(c.step)
-      : Object.keys(ALERT_SETUP_STEPS).find(
-          (step) => !confirmed.includes(step as SetupStep),
-        ) === c.step;
+    if (c.status === "confirmed") return confirmed.includes(c.step);
+    const first = Object.keys(ALERT_SETUP_STEPS).find(step => !confirmed.includes(step as SetupStep));
+    // Markers are now part of the board step. Preserve old campaign
+    // "next" conditions at the combined board/marker preparation boundary.
+    if (c.step === "markers" && !confirmed.includes("markers") && !confirmed.includes("board")) return true;
+    if (c.step === "markers" && !confirmed.includes("markers") && first === "special-rules") return true;
+    return first === c.step;
   }
   if (c.kind === "phase") {
     if (!g.ready) return false;
@@ -377,12 +389,56 @@ function progressFor(
   store: AlertStore,
   source: ActiveAlert["source"],
 ): Progress {
-  return source === "campaign" ? store.campaign : store.personal;
+  return source === "campaign" ? store.campaign : source === "system" ? (store.system ?? emptyProgress()) : store.personal;
 }
 export function acknowledged(store: AlertStore, alert: ActiveAlert): boolean {
   return progressFor(store, alert.source).acknowledged.includes(
     alert.definition.id,
   );
+}
+export function systemFact(key: SystemNotificationKey, g: Game): boolean {
+  switch (key) {
+    case "loss": return lossReasons(g).length > 0;
+    case "reconciliation": return !!g.cubes?.needsReview;
+    case "epidemic": return g.ready && g.pending > 0;
+    case "hand": return g.ready && (g.guide?.phase === "hand" || !!g.guide?.paused) && (METRICS.excessHands.read(g) ?? 0) > 0;
+    case "paused": return g.ready && !!g.guide?.paused;
+  }
+}
+export function systemDefinitions(settings?: NotificationSettings, g?: Game): ActiveAlert[] {
+  const preferences = notificationSettings(settings);
+  return systemKeys.map(key => {
+    const pref = preferences[key];
+    const details = key === "loss" && g ? lossReasons(g).join("\n") : "";
+    return {
+      source: "system",
+      definition: {
+        id: key,
+        title: pref.title,
+        message: [details, pref.message].filter(Boolean).join("\n\n"),
+        trigger: { kind: "all", conditions: [{kind:"fact",value:key}] },
+      },
+    };
+  });
+}
+function enabledSystemAlerts(g?: Game): ActiveAlert[] {
+  if (!g) return [];
+  const settings = notificationSettings(g.config.notifications);
+  return systemDefinitions(settings, g).filter(a => {
+    const key = a.definition.id as SystemNotificationKey;
+    // A loss notification already explains why play must stop. Avoid a second
+    // acknowledgement for reconciliation caused by the same loss.
+    return settings[key].enabled && !(key === "reconciliation" && settings.loss.enabled && systemFact("loss",g));
+  });
+}
+/** System acknowledgements last for one uninterrupted occurrence. The
+ * campaign and custom progress are deliberately not rewound with the game. */
+export function syncSystemAlerts(store: AlertStore, g?: Game): AlertStore {
+  const active = new Set(enabledSystemAlerts(g).filter(a => systemFact(a.definition.id as SystemNotificationKey,g!)).map(a => a.definition.id));
+  const old = store.system ?? emptyProgress();
+  const acknowledged = old.acknowledged.filter(id => active.has(id));
+  if (acknowledged.length === old.acknowledged.length && !old.manual.length) return store;
+  return {...store,system:{manual:[],acknowledged}};
 }
 export function pendingAlerts(
   store: AlertStore,
@@ -398,6 +454,7 @@ export function pendingAlerts(
       source: "custom" as const,
       definition,
     })),
+    ...enabledSystemAlerts(g),
   ];
   return all.filter((alert) => {
     if (acknowledged(store, alert)) return false;
@@ -414,6 +471,7 @@ export function acknowledgeAlert(
   alert: ActiveAlert,
 ): AlertStore {
   const next = structuredClone(store);
+  if (alert.source === "system") next.system ??= emptyProgress();
   const p = progressFor(next, alert.source);
   if (!p.acknowledged.includes(alert.definition.id))
     p.acknowledged.push(alert.definition.id);
@@ -424,6 +482,7 @@ export function triggerAlert(
   alert: ActiveAlert,
 ): AlertStore {
   const next = structuredClone(store);
+  if (alert.source === "system") next.system ??= emptyProgress();
   const p = progressFor(next, alert.source);
   if (
     !p.acknowledged.includes(alert.definition.id) &&
@@ -434,6 +493,7 @@ export function triggerAlert(
 }
 export function rearmAlert(store: AlertStore, alert: ActiveAlert): AlertStore {
   const next = structuredClone(store);
+  if (alert.source === "system") next.system ??= emptyProgress();
   const p = progressFor(next, alert.source);
   p.acknowledged = p.acknowledged.filter((id) => id !== alert.definition.id);
   p.manual = p.manual.filter((id) => id !== alert.definition.id);
@@ -466,10 +526,12 @@ export function resetGameAlerts(store: AlertStore): AlertStore {
     ...structuredClone(store),
     custom: store.custom.filter((d) => d.lifetime === "reusable"),
     personal: emptyProgress(),
+    system: emptyProgress(),
   };
 }
 export function describeCondition(c: Condition): string {
   switch (c.kind) {
+    case "fact": return SYSTEM_NOTIFICATIONS[c.value].label;
     case "stage":
       return LIFECYCLE_OPTIONS.find(([key]) => key === c.value)![1];
     case "phase":

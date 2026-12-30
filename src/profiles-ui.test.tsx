@@ -42,7 +42,7 @@ describe("profiles and simplified guided setup",()=>{
   it("automatically prepares digital decks and draws infections without redundant steps",()=>{
     render(<App/>);click("Begin setup");
     expect(screen.queryByRole("button",{name:"Game details"})).toBeNull();
-    click("Confirm board ready");click("Confirm markers ready");click("Confirm players ready");
+    click("Confirm board ready");click("Confirm players ready");
     expect(stored().game.initialDrawn).toBe(9);
     expect(screen.queryByRole("button",{name:"Confirm infection deck ready"})).toBeNull();
     click("Confirm initial infections");
@@ -59,6 +59,6 @@ describe("profiles and simplified guided setup",()=>{
     localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game,history:[]}));
     render(<App/>);click("Cubes");click("Increase outbreak marker");
     expect(screen.getByRole("heading",{name:"Game over — loss detected"})).toBeTruthy();
-    click("↶ Undo");expect(screen.queryByRole("heading",{name:"Game over — loss detected"})).toBeNull();
+    click("Acknowledge & continue");click("↶ Undo");expect(screen.queryByRole("heading",{name:"Game over — loss detected"})).toBeNull();
   });
 });

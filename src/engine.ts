@@ -1,6 +1,7 @@
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import * as B from "./cubes";
 import type { LossSettings } from "./loss";
+import { validNotificationSettings, type NotificationSettings } from "./notificationSettings";
 import { validateConnections, type CityConnection } from "./connections";
 
 export const COLORS = ["Blue", "Yellow", "Black", "Red"] as const;
@@ -32,6 +33,7 @@ export type Config = {
   setupRandomization?: SetupRandomization;
   autoInfectionDraws?: boolean;
   lossSettings?: LossSettings;
+  notifications?: NotificationSettings;
 };
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
@@ -112,6 +114,7 @@ export type Game = {
   setup?: SetupGuide;
   turnOrder?: number[];
   characterAssignments?: (string | null)[];
+  pendingEvent?: { kind: "forecast"; player: number; card: string; observed: string[] };
 };
 export type History = { label: string; game: Game }[];
 export type Save = { version: 1; game: Game; history: History };
@@ -146,6 +149,7 @@ export function makePiles(n: number): Pile[] {
   }));
 }
 export function validateConfig(c: Config): void {
+  assert(c.notifications === undefined || validNotificationSettings(c.notifications), "Invalid notification settings.");
   assert(c.autoInfectionDraws === undefined || typeof c.autoInfectionDraws === "boolean", "Invalid automatic infection setting.");
   const loss = c.lossSettings;
   assert(loss === undefined || (loss !== null && typeof loss.cubeSupply === "boolean" && typeof loss.playerDeck === "boolean" && (loss.outbreakLimit === null || (Number.isSafeInteger(loss.outbreakLimit) && loss.outbreakLimit > 0))), "Invalid loss conditions.");
@@ -688,7 +692,24 @@ export function automaticSetupStep(g: Game, step: SetupStep): boolean {
     (step === "special-rules" && !g.config.specialRules?.trim() && !g.config.extraSetupTasks?.length);
 }
 export function visibleSetupSteps(g: Game): SetupStep[] {
-  return SETUP_STEPS.filter(step => !automaticSetupStep(g, step));
+  return SETUP_STEPS.filter(step => step !== "markers" && !automaticSetupStep(g, step));
+}
+// A single visible board step acknowledges both legacy IDs. Keep them in the
+// stored checklist so older saves and campaign conditions stay compatible.
+export function visibleSetupConfirmed(g: Game, step: SetupStep): boolean {
+  const confirmed = setupProgress(g).confirmed;
+  return confirmed.includes(step) && (step !== "board" || confirmed.includes("markers"));
+}
+export function confirmVisibleSetupStep(g: Game, step: SetupStep) {
+  if (step !== "board") return confirmSetupStep(g, step);
+  assert(!g.ready && !visibleSetupConfirmed(g, step), "Board setup is already confirmed.");
+  for (const id of ["board", "markers"] as const)
+    if (!setupProgress(g).confirmed.includes(id)) confirmSetupStep(g,id);
+}
+export function reopenVisibleSetupStep(g: Game, step: SetupStep) {
+  if (step !== "board") return reopenSetupStep(g,step);
+  for (const id of ["board","markers"] as const)
+    if (setupProgress(g).confirmed.includes(id)) reopenSetupStep(g,id);
 }
 export function setupComplete(g: Game): boolean {
   return (
@@ -1345,6 +1366,14 @@ export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
 }
 export function check(g: Game) {
   B.validateCubeTracker(g);
+  if (g.pendingEvent) {
+    const e = g.pendingEvent;
+    assert(g.ready && e.kind === "forecast" && Number.isInteger(e.player) && !!g.hands[e.player] &&
+      g.config.events.some(c => c.id === e.card && c.name === "Forecast") && g.playerDiscard.includes(e.card) &&
+      !!g.digitalInfection && Array.isArray(e.observed) && e.observed.length > 0 && e.observed.length <= 6 &&
+      new Set(e.observed).size === e.observed.length && e.observed.every((id,i) => g.digitalInfection!.order[i] === id) &&
+      !!g.layers[0]?.known && e.observed.every((id,i) => g.layers[0].cards[i] === id), "Invalid pending event resolution.");
+  }
   // Every ordinary player card must be in precisely one location.
   const all = playerCards(g.config).map((c) => c.id);
   const observed = [
@@ -1597,6 +1626,7 @@ export function commit(
 ): Save {
   const game = structuredClone(save.game);
   action(game);
+  assert(!save.game.pendingEvent || !game.pendingEvent, "Finish the pending event before recording another action.");
   if (
     game.cubes &&
     game.cubes.placements.length > (save.game.cubes?.placements.length ?? 0)

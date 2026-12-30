@@ -14,6 +14,9 @@ import { STARTING_CHARACTERS } from "./characterCatalogue";
 import "./style.css";
 import * as P from "./profiles";
 import { defaultLossSettings, lossReasons } from "./loss";
+import { notificationSettings, systemKeys, SYSTEM_NOTIFICATIONS } from "./notificationSettings";
+import * as V from "./events";
+import { EventPlayDialog } from "./EventPlayDialog";
 import { defaultStartingHands } from "./configuration";
 import {
   CONFIGURATION_KEY,
@@ -239,6 +242,7 @@ function ConfigurationForm({
     extraSetupTasks: (configuration.extraSetupTasks ?? []).join("\n"),
     autoInfectionDraws: configuration.autoInfectionDraws !== false,
     lossSettings: configuration.lossSettings ?? defaultLossSettings(),
+    notifications: notificationSettings(configuration.notifications),
   }));
   const [profileName, setProfileName] = useState("");
   const currentProfile = P.activeProfile(profiles);
@@ -274,6 +278,7 @@ function ConfigurationForm({
     startingHands: form.startingHands,
     specialRules: form.specialRules.trim(), extraSetupTasks: form.extraSetupTasks.split("\n").map(task => task.trim()).filter(Boolean),
     autoInfectionDraws: form.autoInfectionDraws, lossSettings: form.lossSettings,
+    notifications: form.notifications,
   };
   // Comparison uses city names/colors (rather than regenerated card IDs).
   const comparable = (c: Configuration) =>
@@ -298,6 +303,7 @@ function ConfigurationForm({
       startingHands: c.startingHands ?? defaultStartingHands(),
       specialRules: c.specialRules ?? "", extraSetupTasks: c.extraSetupTasks ?? [],
       autoInfectionDraws: c.autoInfectionDraws !== false, lossSettings: c.lossSettings ?? defaultLossSettings(),
+      notifications: notificationSettings(c.notifications),
     });
   const dirty = comparable(config) !== comparable(configuration);
   const submit = (e: React.FormEvent) => {
@@ -508,6 +514,24 @@ function ConfigurationForm({
             <label>Maximum outbreaks (0 disables)<input type="number" min={0} value={form.lossSettings.outbreakLimit ?? 0} onChange={e => setForm(f => ({...f,lossSettings:{...f.lossSettings,outbreakLimit:Number(e.target.value) || null}}))} /></label>
           </section>
         </div>
+        <section className="panel notification-settings">
+          <div className="section-head"><h2>Notification settings</h2><span className="pill">Acknowledgement required</span></div>
+          <p className="muted">Choose which built-in conditions open a popup and customize their wording. Loss rules above still determine the outcome. These preferences apply to new games using this profile.</p>
+          <div className="notification-settings-grid">
+            {systemKeys.map(key=>{
+              const setting=form.notifications[key];
+              const update=(field:Partial<typeof setting>)=>setForm(f=>({...f,notifications:{...f.notifications,[key]:{...f.notifications[key],...field}}}));
+              return <div className="notification-setting" key={key}>
+                <label className="check"><input type="checkbox" checked={setting.enabled} onChange={e=>update({enabled:e.target.checked})}/>{SYSTEM_NOTIFICATIONS[key].label}</label>
+                <details className="advanced-options"><summary>Customize message</summary>
+                  <label>Title<input aria-label={SYSTEM_NOTIFICATIONS[key].label+" notification title"} value={setting.title} onChange={e=>update({title:e.target.value})}/></label>
+                  <label>Message<textarea aria-label={SYSTEM_NOTIFICATIONS[key].label+" notification message"} rows={3} value={setting.message} onChange={e=>update({message:e.target.value})}/></label>
+                  <button type="button" className="secondary small" onClick={()=>update({title:SYSTEM_NOTIFICATIONS[key].title,message:SYSTEM_NOTIFICATIONS[key].message})}>Restore wording</button>
+                </details>
+              </div>;
+            })}
+          </div>
+        </section>
         <section className="panel configuration-cubes">
           <h2>Cube tracking</h2>
           <CubeSettingsEditor
@@ -754,7 +778,7 @@ const SETUP_INFO: Record<
   { title: string; tab: SetupTab; confirm: string }
 > = {
   board: {
-    title: "Prepare the board",
+    title: "Prepare the board & markers",
     tab: "board",
     confirm: "Confirm board ready",
   },
@@ -1409,8 +1433,7 @@ function SetupStepCard({
   step: E.SetupStep;
 }) {
   const info = SETUP_INFO[step];
-  const setup = E.setupProgress(g);
-  const confirmed = setup.confirmed.includes(step);
+  const confirmed = E.visibleSetupConfirmed(g,step);
   return (
     <section className="panel action-panel">
       <div className="section-head">
@@ -1424,20 +1447,13 @@ function SetupStepCard({
           items={[
             "Lay out the physical board and the components needed for this game.",
             "Check the setup instructions you have already unlocked, including any changes that apply to this game.",
+            "Set the outbreak marker to its starting position.",
+            "Set the infection-rate marker to the beginning of the track (" + g.config.rates[0] + ").",
+            "Prepare the remaining markers and supplies according to your physical instructions.",
           ]}
         />
       ) : step === "special-rules" ? (
         <SpecialSetup g={g} act={act} />
-      ) : step === "markers" ? (
-        <PhysicalReminders
-          items={[
-            "Set the outbreak marker to its starting position.",
-            "Set the infection-rate marker to the beginning of the track (" +
-              g.config.rates[0] +
-              ").",
-            "Prepare the remaining markers and supplies according to your physical instructions.",
-          ]}
-        />
       ) : step === "players" ? (
         <>
           <CharacterSetup g={g} act={act} />
@@ -1543,7 +1559,7 @@ function SetupStepCard({
           className="secondary"
           onClick={() =>
             act("Reopen setup: " + info.title, (g) =>
-              E.reopenSetupStep(g, step),
+              E.reopenVisibleSetupStep(g, step),
             )
           }
         >
@@ -1558,7 +1574,7 @@ function SetupStepCard({
           }
           onClick={() =>
             act("Setup confirmed: " + info.title, (g) =>
-              E.confirmSetupStep(g, step),
+              E.confirmVisibleSetupStep(g, step),
             )
           }
         >
@@ -1578,7 +1594,7 @@ function SetupChecklist({
   onTab: (tab: SetupTab) => void;
 }) {
   const steps = E.visibleSetupSteps(g);
-  const confirmed = E.setupProgress(g).confirmed.filter(step => steps.includes(step));
+  const confirmed = steps.filter(step => E.visibleSetupConfirmed(g, step));
   return (
     <section className="panel">
       <div className="section-head">
@@ -1672,7 +1688,7 @@ function Starting({
   onFinish: () => void;
 }) {
   const steps = E.visibleSetupSteps(g);
-  const confirmed = E.setupProgress(g).confirmed.filter(step => steps.includes(step));
+  const confirmed = steps.filter(step => E.visibleSetupConfirmed(g, step));
   const current = steps.find((step) => !confirmed.includes(step));
   const visibleSteps =
     tab === "guided"
@@ -2664,7 +2680,7 @@ function HandPanel({
           disabled={!hasSelection}
           onClick={() => moveSelected("discard")}
         >
-          Discard / play / spend
+          Discard / spend
         </button>
         <button
           disabled={!hasSelection}
@@ -3373,6 +3389,7 @@ export function App({
     ),
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
+  const [eventOpen, setEventOpen] = useState(false);
   useEffect(() => {
     if (save && !blocked) {
       try {
@@ -3413,6 +3430,11 @@ export function App({
       return false;
     }
   };
+  useEffect(() => {
+    if (blocked || alertBlocked) return;
+    const next = A.syncSystemAlerts(alertStore,save?.game);
+    if (next !== alertStore) saveAlertData(next);
+  }, [save,alertStore,blocked,alertBlocked]);
   const pendingAlerts =
     !blocked && !alertBlocked
       ? A.pendingAlerts(alertStore, campaignAlerts, save?.game)
@@ -3424,6 +3446,7 @@ export function App({
       blocked ||
       alertBlocked ||
       pendingAlerts.length ||
+      eventOpen || save.game.pendingEvent ||
       suppressAutomaticSetup.current
     )
       return;
@@ -3463,15 +3486,17 @@ export function App({
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [save, blocked, alertBlocked, pendingAlerts.length, setupTab]);
-  const act: Action = (label, fn) => {
-    if (!save || alertBlocked || pendingAlerts.length) return;
+  }, [save, blocked, alertBlocked, pendingAlerts.length, setupTab, eventOpen]);
+  const act = (label: string, fn: (game: E.Game) => void): boolean => {
+    if (!save || alertBlocked || pendingAlerts.length) return false;
     try {
       suppressAutomaticSetup.current = false;
       setSave(E.commit(save, label, fn));
       setError("");
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     }
   };
   const undo = (index?: number) => {
@@ -3528,6 +3553,7 @@ export function App({
         localStorage.removeItem(E.STORAGE_KEY);
         setRecentPlayers(g.config.players);
         setSave(null);
+        setEventOpen(false);
         setSetupTab("guided");
         setTab("turn");
         setError("");
@@ -3580,19 +3606,11 @@ export function App({
         </section>
       </main>
     );
-  if (pendingAlerts.length)
-    return (
-      <AlertInterruption
-        alert={pendingAlerts[0]}
-        count={pendingAlerts.length}
-        onAcknowledge={() =>
-          saveAlertData(A.acknowledgeAlert(alertStore, pendingAlerts[0]))
-        }
-        error={error}
-      />
-    );
+  const eventDialogVisible = !!g && (eventOpen || !!g.pendingEvent);
+  const modalActive = pendingAlerts.length > 0 || eventDialogVisible;
   return (
     <>
+      <div inert={modalActive} aria-hidden={modalActive || undefined} className="app-content">
       <header className="header">
         <div className="header-inner">
           <div className="brand">
@@ -3618,6 +3636,10 @@ export function App({
                 <span className="save-status">
                   {persisted ? "● Saved locally" : "⚠ Not saved"}
                 </span>
+                {g.ready && <button className="header-button header-event-button" aria-label="Play event" disabled={!V.heldEvents(g).length || lossReasons(g).length > 0}
+                  title="Play an event from any player's hand"
+                  onClick={() => {setError("");setEventOpen(true);}}>Play event <span className="header-event-count">{V.heldEvents(g).length}</span></button>}
+                {lossReasons(g).length > 0 && <span className="header-loss-status">Game over</span>}
                 <button
                   className="header-button"
                   disabled={!save?.history.length}
@@ -3641,24 +3663,6 @@ export function App({
               Dismiss
             </button>
           </p>
-        </div>
-      )}
-      {g && lossReasons(g).length > 0 && <div className="alert-wrap"><section className="loss-banner" role="alert">
-        <h2>Game over — loss detected</h2>
-        <ul>{lossReasons(g).map(reason => <li key={reason}>{reason}</li>)}</ul>
-        <p>Automatic draws have stopped. Undo or correct an inaccurate observation; reset when finished.</p>
-      </section></div>}
-      {g?.cubes?.needsReview && (
-        <div className="alert-wrap">
-          <div className="notice pending">
-            Cube reconciliation required before continuing.{" "}
-            <button
-              className="secondary small"
-              onClick={() => (g.ready ? setTab("cubes") : setSetupTab("cubes"))}
-            >
-              Go to Cubes
-            </button>
-          </div>
         </div>
       )}
       {!persisted && (
@@ -3702,6 +3706,8 @@ export function App({
           <AlertPanel
             store={alertStore}
             campaign={campaignAlerts}
+            game={g} settings={g ? g.config.notifications : configuration.notifications}
+            onConfigure={() => setSetupTab("configuration")}
             onSave={saveAlertData}
             cardNames={alertCardNames}
             cityNames={alertCityNames}
@@ -3873,6 +3879,8 @@ export function App({
             <AlertPanel
               store={alertStore}
               campaign={campaignAlerts}
+              game={g} settings={g.config.notifications}
+              onConfigure={() => setTab("configuration")}
               onSave={saveAlertData}
               cardNames={alertCardNames}
               cityNames={alertCityNames}
@@ -3930,6 +3938,14 @@ export function App({
           : "No hidden information"}{" "}
         · No strategic recommendations
       </footer>
+      </div>
+      {pendingAlerts.length > 0 ? (
+        <AlertInterruption key={pendingAlerts[0].source + ":" + pendingAlerts[0].definition.id}
+          alert={pendingAlerts[0]} count={pendingAlerts.length} error={error}
+          onAcknowledge={() => saveAlertData(A.acknowledgeAlert(alertStore,pendingAlerts[0]))}/>
+      ) : eventDialogVisible && g ? (
+        <EventPlayDialog g={g} commit={act} error={error} onClose={() => {setEventOpen(false);setError("");}}/>
+      ) : null}
     </>
   );
 }

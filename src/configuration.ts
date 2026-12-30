@@ -6,6 +6,7 @@ import { graphDefaults } from "./connectionCatalogue";
 import type { CityConnection } from "./connections";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 import { defaultLossSettings, type LossSettings } from "./loss";
+import { defaultNotifications, notificationSettings, type NotificationSettings } from "./notificationSettings";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 
 export const CONFIGURATION_KEY = "deck-companion-configuration-v1";
@@ -35,6 +36,7 @@ export type Configuration = {
   extraSetupTasks?: string[];
   autoInfectionDraws?: boolean;
   lossSettings?: LossSettings;
+  notifications?: NotificationSettings;
 };
 const unique = (names: readonly string[]) =>
   names.filter(
@@ -86,6 +88,7 @@ export function configurationFromGame(game?: E.Config): Configuration {
     extraSetupTasks: game?.extraSetupTasks ?? [],
     autoInfectionDraws: true,
     lossSettings: defaultLossSettings(),
+    notifications: defaultNotifications(),
   };
 }
 
@@ -143,6 +146,7 @@ export function restoreConfiguration(raw: string): Configuration {
   const withConnections = {
     funding: 0, fixedEvents: [], startingHands: defaultStartingHands(), specialRules: "", extraSetupTasks: [], autoInfectionDraws: true, lossSettings: defaultLossSettings(),
     ...prior,
+    notifications: notificationSettings(prior.notifications),
     connections: prior.connections ?? graphDefaults(prior.cities) ?? [],
     cubeSettings: prior.cubeSettings
       ? {
