@@ -37,41 +37,64 @@ function CampaignEdit({campaign,config,onSave}:{campaign:C.Campaign;config:Confi
     <h2>Campaign progress</h2>
     <label>Campaign name<input value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
     <ProgressFields {...draft} onChange={fields=>setDraft({...draft,...fields})}/>
+    <details><summary>Campaign progression rules</summary>
+      <div className="campaign-fields">{([
+        ["attemptsPerMonth","Attempts per month",1,99],
+        ["winFundingChange","Funding change on win",-999,999],
+        ["lossFundingChange","Funding change on loss",-999,999],
+        ["minFunding","Minimum funding",0,999],
+        ["maxFunding","Maximum funding",0,999],
+      ] as const).map(([key,caption,min,max])=><label key={key}>{caption}<input type="number" min={min} max={max} value={C.campaignRules(draft)[key]} onChange={e=>setDraft({...draft,rules:{...C.campaignRules(draft),[key]:e.target.valueAsNumber}})}/></label>)}</div>
+      <p className="muted">Funding is also capped by available events. Fixed event preferences are kept first when the funding amount changes.</p>
+    </details>
     <PanicEditor config={config} panic={draft.panic} onChange={panic=>setDraft({...draft,panic})}/>
     {error&&<p className="error" role="alert">{error}</p>}
     <button className="primary" disabled={!dirty} onClick={()=>{try{C.validateCampaign(draft);if(onSave(draft))setError("");}catch(e){setError((e as Error).message);}}}>Save campaign changes</button>
   </section>;
 }
-function FinishReview({campaign,game,config,onFinish}:{campaign:C.Campaign;game:Game;config:Configuration;onFinish:(r:C.Review)=>boolean}) {
-  const [outcome,setOutcome]=useState<C.Outcome|"">(lossReasons(game).length?"loss":"");
-  const [draft,setDraft]=useState<C.Review>(()=>({outcome:"loss",...(lossReasons(game).length?C.nextProgress(campaign.month,campaign.attempt,"loss"):{month:campaign.month,attempt:campaign.attempt,completed:false}),funding:campaign.funding,panic:C.mergePanic(campaign,game),notes:""}));
-  const [confirmed,setConfirmed]=useState(false);
+export function FinishReview({campaign,game,config,onFinish,onCancel,onCorrect}:{campaign:C.Campaign;game:Game;config:Configuration;onFinish:(r:C.Review)=>boolean;onCancel:()=>void;onCorrect:()=>void}) {
+  const reasons=lossReasons(game),detectedLoss=reasons.length>0;
+  const suggest=(outcome:C.Outcome)=>C.suggestedReview(campaign,game,outcome,config.eventCatalogue.length);
+  const [draft,setDraft]=useState<C.Review|null>(()=>detectedLoss?suggest("loss"):null);
   const [error,setError]=useState("");
-  const affected=draft.panic.filter(p=>p.level!==(campaign.panic.find(x=>x.city===p.city)?.level??0));
+  const choose=(outcome:C.Outcome)=>{setDraft(suggest(outcome));setError("");};
+  const affected=draft?.panic.filter(p=>p.level!==(campaign.panic.find(x=>x.city===p.city)?.level??0))??[];
+  const unknownPanic=!game.boardState||Object.values(game.boardState.panic).some(n=>n===null)||game.config.boardSettings?.autoPanic===false;
+  const unresolvedCities=[...new Set(game.cubes?.needsReview?game.cubes.placements.slice(game.cubes.lastBatchStart).filter(p=>["supply","limit","deferred"].includes(p.result)).map(p=>game.config.cities.find(c=>c.id===p.city)?.name??p.city):[])];
+  const outcomeButtons=<div className="selectable board-state-choices" role="group" aria-label="Game outcome">{(["win","loss"] as const).map(o=><button type="button" key={o} aria-pressed={draft?.outcome===o} onClick={()=>choose(o)}>{o==="win"?"Win":"Loss"}</button>)}</div>;
   return <section className="panel campaign-review">
-    <h2>End-of-game review</h2>
-    <p>{label(game.campaign!.month,game.campaign!.attempt)} · {game.config.players.join(" & ")}</p>
-    <p className="muted">Choose the actual physical outcome. Review and confirm the permanent changes before recording this game.</p>
-    <div className="selectable board-state-choices" role="group" aria-label="Game outcome">{(["win","loss"] as const).map(o=><button type="button" key={o} aria-pressed={outcome===o} onClick={()=>{setOutcome(o);setDraft({...draft,outcome:o,...C.nextProgress(campaign.month,campaign.attempt,o)});setConfirmed(false);}}>{o==="win"?"Win":"Loss"}</button>)}</div>
-    {game.cubes?.needsReview&&<p className="notice">Cube reconciliation is pending. Verify the physical panic stickers before saving campaign progress.</p>}
-    {(!game.boardState||Object.values(game.boardState.panic).some(n=>n===null))&&<p className="notice">Some live panic values are unknown. Existing campaign values were retained for those cities; correct them from the physical board below.</p>}
-    <h3>Next game</h3>
-    <ProgressFields {...draft} onChange={fields=>{setDraft({...draft,...fields});setConfirmed(false);}}/>
-    <p className="muted">The next month and attempt are suggestions. Match the physical campaign record, including funding.</p>
-    {!!affected.length&&<div className="campaign-changes"><strong>Panic changes</strong>{affected.map(p=><div key={p.city}>{p.city}: {campaign.panic.find(x=>x.city===p.city)?.level??0} → {p.level}</div>)}</div>}
-    <PanicEditor config={config} panic={draft.panic} onChange={panic=>{setDraft({...draft,panic});setConfirmed(false);}}/>
-    <label>Game notes (optional)<textarea value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></label>
-    <label className="check"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Outcome, progression, funding and permanent panic match the physical campaign.</label>
-    {error&&<p className="error" role="alert">{error}</p>}
-    <button type="button" className="primary" disabled={!outcome||!confirmed||!!game.pendingEvent} onClick={()=>{try{if(onFinish({...draft,outcome:outcome as C.Outcome}))setError("");}catch(e){setError((e as Error).message);}}}>Record game &amp; save campaign</button>
+    <div className="section-head"><h2>End-of-game review</h2><span className="pill">{campaign.name}</span></div>
+    <p className="muted">{label(game.campaign!.month,game.campaign!.attempt)} · {game.config.players.join(" & ")}</p>
+    {detectedLoss&&<div className="notice"><strong>Loss detected</strong><ul>{reasons.map(reason=><li key={reason}>{reason}</li>)}</ul><button className="secondary small" onClick={onCorrect}>Review board state</button></div>}
+    {!draft?<><p>How did the physical game end?</p>{outcomeButtons}<button className="secondary" onClick={onCancel}>Return to game</button></>:<>
+      <div className="campaign-summary">
+        <span>Result<strong>{draft.outcome==="win"?"Win":"Loss"}</strong></span>
+        <span>Funding<strong>{campaign.funding} → {draft.funding}</strong></span>
+        <span>Next game<strong>{draft.completed?"Campaign complete":label(draft.month,draft.attempt)}</strong></span>
+        <span>Cities with panic changes<strong>{affected.length}</strong></span>
+      </div>
+      {game.cubes?.needsReview&&<p className="notice">Some placements were not resolved automatically{unresolvedCities.length?": "+unresolvedCities.join(", "):""}. Verify permanent panic against the physical board{detectedLoss?"; do not continue infections after a loss":""}.</p>}
+      {unknownPanic&&<p className="notice">Panic tracking is incomplete or manual. Verify permanent city panic before recording.</p>}
+      <div className="campaign-changes"><strong>Panic changes</strong>{affected.length?affected.map(p=><div key={p.city}>{p.city}: {campaign.panic.find(x=>x.city===p.city)?.level??0} → {p.level}</div>):<div>No recorded changes</div>}</div>
+      <details className="campaign-corrections"><summary>Edit result or permanent changes</summary>
+        {detectedLoss&&<p className="muted">Only override the detected loss if the physical result differs.</p>}
+        {outcomeButtons}
+        <ProgressFields {...draft} onChange={fields=>setDraft({...draft,...fields})}/>
+        <PanicEditor config={config} panic={draft.panic} onChange={panic=>setDraft({...draft,panic})}/>
+        <label>Game notes (optional)<textarea value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></label>
+        <button className="secondary small" onClick={()=>choose(draft.outcome)}>Restore calculated changes</button>
+      </details>
+      {error&&<p className="error" role="alert">{error}</p>}
+      <p className="muted">Confirm that the result and permanent changes match your physical campaign.</p>
+      <div className="button-row"><button type="button" className="primary" disabled={!!game.pendingEvent} onClick={()=>{try{if(onFinish(draft))setError("");}catch(e){setError((e as Error).message);}}}>Record game &amp; save campaign</button>{!detectedLoss&&<button className="secondary" onClick={onCancel}>Return to game</button>}</div>
+    </>}
   </section>;
 }
-export function CampaignPanel({store,config,game,error,onSave,onNext}:{store:C.CampaignStore;config:Configuration;game?:Game;error:string;onSave:Update;onNext:()=>void}) {
+export function CampaignPanel({store,config,game,error,onSave,onNext,onReview}:{store:C.CampaignStore;config:Configuration;game?:Game;error:string;onSave:Update;onNext:()=>void;onReview:()=>void}) {
   const [name,setName]=useState("");
   const [localError,setLocalError]=useState("");
   const [backup,setBackup]=useState("");
   const [importText,setImportText]=useState("");
-  const [review,setReview]=useState(false);
   const c=game?.campaign?store.campaigns.find(c=>c.id===game.campaign!.campaignId):C.activeCampaign(store);
   const recorded=C.recordedGame(c,game);
   const save=(fn:()=>C.CampaignStore)=>{try{const ok=onSave(fn());if(ok)setLocalError("");return ok;}catch(e){setLocalError((e as Error).message);return false;}};
@@ -82,17 +105,16 @@ export function CampaignPanel({store,config,game,error,onSave,onNext}:{store:C.C
       {game?.campaign&&!c&&<p className="notice">The linked campaign is missing. Do not overwrite its records. Reset only if you intend to abandon this tracked game.</p>}
       {game&&!game.campaign&&<p className="muted">This game is not linked to a campaign and will not change campaign progress.</p>}
       {!game&&<>
-        <label>Active campaign<select value={store.activeId??""} disabled={!!error} onChange={e=>{setBackup("");setReview(false);save(()=>({...store,activeId:e.target.value||null}));}}><option value="">Practice game (no campaign)</option>{store.campaigns.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>Active campaign<select value={store.activeId??""} disabled={!!error} onChange={e=>{setBackup("");save(()=>({...store,activeId:e.target.value||null}));}}><option value="">Practice game (no campaign)</option>{store.campaigns.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <div className="campaign-create"><label>New campaign name<input value={name} onChange={e=>setName(e.target.value)} placeholder="Our campaign"/></label><button className="secondary" disabled={!!error||!name.trim()} onClick={()=>{if(save(()=>C.createCampaign(store,name,config))){setName("");setBackup("");}}}>Create campaign</button></div>
         <p className="muted">A new campaign starts in January, attempt 1, with funding and city panic copied once from the selected profile.</p>
       </>}
       {c&&<div className="campaign-summary"><span>Funding <strong>{c.funding}</strong></span><span>Games <strong>{c.history.length}</strong></span><span>Wins <strong>{c.history.filter(h=>h.outcome==="win").length}</strong></span><span>Losses <strong>{c.history.filter(h=>h.outcome==="loss").length}</strong></span></div>}
-      {game?.campaign&&c&&!recorded&&<><p className="muted">Linked game: {label(game.campaign.month,game.campaign.attempt)}. Campaign selection is locked until the game is recorded or reset.</p>{game.ready&&!review&&<button className="primary" disabled={!!error||!!game.pendingEvent} onClick={()=>setReview(true)}>Finish campaign game</button>}</>}
+      {game?.campaign&&c&&!recorded&&<><p className="muted">Linked game: {label(game.campaign.month,game.campaign.attempt)}. Campaign selection is locked until the game is recorded or reset.</p>{game.ready&&<button className="primary" disabled={!!error||!!game.pendingEvent} onClick={onReview}>Finish campaign game</button>}</>}
       {recorded&&<div className="notice"><strong>Game saved · {recorded.outcome==="win"?"Win":"Loss"}</strong><p>The permanent changes were recorded once. This game is closed.</p><button className="primary" onClick={onNext}>{c?.completed?"Return to setup":"Start next game"}</button></div>}
       {localError&&<p role="alert" className="error">{localError}</p>}
     </section>
-    {c&&!game&&!error&&<CampaignEdit key={c.id+JSON.stringify([c.month,c.attempt,c.completed,c.funding,c.panic,c.name])} campaign={c} config={config} onSave={draft=>save(()=>C.putCampaign(store,{...draft,history:c.history,alerts:c.alerts}))}/>}
-    {c&&game?.campaign&&game.ready&&!recorded&&review&&!error&&<FinishReview campaign={c} game={game} config={{...config,cities:game.config.cities,boardSettings:game.config.boardSettings}} onFinish={r=>save(()=>C.finishCampaignGame(store,game,r))}/>}
+    {c&&!game&&!error&&<CampaignEdit key={c.id+JSON.stringify([c.month,c.attempt,c.completed,c.funding,c.panic,c.name,c.rules])} campaign={c} config={config} onSave={draft=>save(()=>C.putCampaign(store,{...draft,history:c.history,alerts:c.alerts}))}/>}
     {c&&<section className="panel"><h2>Game history</h2>{!c.history.length?<p className="muted">No finished games yet.</p>:<ol className="campaign-history">{[...c.history].reverse().map(h=><li key={h.sessionId}><div className="section-head"><strong>{label(h.month,h.attempt)}</strong><span className={"pill "+(h.outcome==="loss"?"danger-text":"")}>{h.outcome==="win"?"Win":"Loss"}</span></div><small>{h.players.join(" & ")} · {new Date(h.finishedAt).toLocaleDateString()}</small>{h.notes&&<p>{h.notes}</p>}<details><summary>Permanent state after game</summary><p>Funding: {h.funding}</p><p>{h.panic.filter(p=>p.level>0).map(p=>p.city+" "+p.level).join(" · ")||"No nonzero panic"}</p></details></li>)}</ol>}</section>}
     <section className="panel"><h2>Campaign backup</h2>
       {c&&<><button className="secondary" onClick={()=>setBackup(C.exportCampaign(c))}>Export campaign</button>{backup&&<label>Campaign backup JSON<textarea rows={6} readOnly value={backup} onFocus={e=>e.target.select()}/></label>}</>}

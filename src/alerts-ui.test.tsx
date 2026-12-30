@@ -154,7 +154,7 @@ describe("blocking alerts UI", () => {
       },
     };
     render(<App campaignAlerts={[alert]} />);
-    fireEvent.click(button("Infection setup"));
+    fireEvent.click(button("Infection deck"));
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(
       E.restore(localStorage.getItem(E.STORAGE_KEY)!).game.initialDrawn,

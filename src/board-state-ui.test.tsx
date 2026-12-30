@@ -33,7 +33,7 @@ describe("board state UI",()=>{
     const g=stored().game;
     expect(g.boardState!.locations).toEqual([miami,miami]);
     expect(g.boardState!.panic[miami]).toBe(2);
-    click("Board state");
+    click("Board & players");
     fireEvent.click(screen.getByRole("button",{name:/Player 2 Miami/}));
     fireEvent.click(within(screen.getByRole("group",{name:"Location for Player 2"})).getByRole("button",{name:"Atlanta"}));
     click("Set starting location");
@@ -41,13 +41,13 @@ describe("board state UI",()=>{
     expect(stored().game.config.boardSettings!.startCity).toBe(miami);
   });
   it("records panic and disease state, persists reload, and undoes a correction",()=>{
-    const g=ready();const view=render(<App/>);click("Board state");
+    const g=ready();const view=render(<App/>);click("Board & players");
     fireEvent.click(within(screen.getByRole("group",{name:"Cities and panic levels"})).getByRole("button",{name:/Miami/}));
     fireEvent.click(within(screen.getByRole("group",{name:"Panic level in Miami"})).getByRole("button",{name:"3"}));
     fireEvent.click(within(screen.getByRole("group",{name:"Blue disease state"})).getByRole("button",{name:"Cured"}));
     expect(stored().game.boardState!.diseases.Blue).toBe("eradicated");
     expect(stored().game.boardState!.panic[id(g,"Miami")]).toBe(3);
-    view.unmount();render(<App/>);click("Board state");
+    view.unmount();render(<App/>);click("Board & players");
     expect(within(screen.getByRole("group",{name:"Blue disease state"})).getByRole("button",{name:"Eradicated"}).getAttribute("aria-pressed")).toBe("true");
     click("↶ Undo");
     expect(stored().game.boardState!.diseases.Blue).toBe("uncured");
@@ -61,7 +61,7 @@ describe("board state UI",()=>{
     expect(stored().game.playerDiscard).toContain("air");
   });
   it("does not assume old pawn positions or city panic",()=>{
-    ready(false,true);render(<App/>);click("Board state");click("Enable board state tracking");
+    ready(false,true);render(<App/>);click("Board & players");click("Enable board state tracking");
     expect(stored().game.boardState!.locations).toEqual([null,null]);
     expect(screen.getByText(/48 cities have unknown panic/)).toBeTruthy();
     click("Set unrecorded cities to zero");

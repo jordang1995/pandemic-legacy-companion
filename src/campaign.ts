@@ -9,13 +9,19 @@ export const MONTHS = ["January","February","March","April","May","June","July",
 export type CampaignLink = {campaignId:string; sessionId:string; month:number; attempt:number};
 export type PanicEntry = {city:string; level:number};
 export type Outcome = "win"|"loss";
+export type CampaignRules = {attemptsPerMonth:number;winFundingChange:number;lossFundingChange:number;minFunding:number;maxFunding:number};
+export const defaultCampaignRules=():CampaignRules=>({attemptsPerMonth:2,winFundingChange:-2,lossFundingChange:2,minFunding:0,maxFunding:10});
+export const campaignRules=(c:Campaign):CampaignRules=>c.rules??defaultCampaignRules();
+function validRules(r:CampaignRules) {
+  return r&&validNumber(r.attemptsPerMonth,1,99)&&validNumber(r.winFundingChange,-999,999)&&validNumber(r.lossFundingChange,-999,999)&&validNumber(r.minFunding,0,999)&&validNumber(r.maxFunding,r.minFunding,999);
+}
 export type CampaignGame = {
   sessionId:string; month:number; attempt:number; outcome:Outcome; finishedAt:string;
   players:string[]; notes:string; panic:PanicEntry[]; funding:number;
 };
 export type Campaign = {
   id:string; name:string; month:number; attempt:number; completed:boolean; funding:number;
-  panic:PanicEntry[]; history:CampaignGame[]; alerts:AlertStore["campaign"];
+  rules?:CampaignRules; panic:PanicEntry[]; history:CampaignGame[]; alerts:AlertStore["campaign"];
 };
 export type CampaignStore = {version:1; activeId:string|null; campaigns:Campaign[]};
 const validNumber=(n:unknown,min:number,max:number)=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -33,6 +39,7 @@ export function validateLink(l:CampaignLink) {
 }
 export function validateCampaign(c:Campaign) {
   requireValid(c&&nonempty(c.id)&&nonempty(c.name)&&validNumber(c.month,1,12)&&validNumber(c.attempt,1,99)&&typeof c.completed==="boolean"&&validNumber(c.funding,0,999)&&validPanic(c.panic)&&validProgress(c.alerts)&&Array.isArray(c.history));
+  requireValid(c.rules===undefined||validRules(c.rules),"Invalid campaign progression rules.");
   for(const h of c.history) {
     requireValid(h&&nonempty(h.sessionId)&&validNumber(h.month,1,12)&&validNumber(h.attempt,1,99)&&["win","loss"].includes(h.outcome)&&typeof h.finishedAt==="string"&&Number.isFinite(Date.parse(h.finishedAt))&&Array.isArray(h.players)&&h.players.every(nonempty)&&typeof h.notes==="string"&&validPanic(h.panic)&&validNumber(h.funding,0,999));
   }
@@ -56,7 +63,7 @@ export function createCampaign(s:CampaignStore,name:string,config:Configuration)
   requireValid(nonempty(name),"Enter a campaign name.");
   requireValid(!s.campaigns.some(c=>cityKey(c.name)===cityKey(name)),"A campaign with that name already exists.");
   const c:Campaign={id:crypto.randomUUID(),name:name.trim(),month:1,attempt:1,completed:false,funding:config.funding??0,
-    panic:config.cities.map(city=>({city:city.name,level:config.boardSettings?.initialPanic[city.id]??0})),history:[],alerts:{manual:[],acknowledged:[]}};
+    rules:defaultCampaignRules(),panic:config.cities.map(city=>({city:city.name,level:config.boardSettings?.initialPanic[city.id]??0})),history:[],alerts:{manual:[],acknowledged:[]}};
   validateCampaign(c);
   return {...s,activeId:c.id,campaigns:[...s.campaigns,c]};
 }
@@ -71,8 +78,12 @@ export function campaignConfiguration(profile:Configuration,c:Campaign):Configur
   const initialPanic=Object.fromEntries(config.cities.map(city=>[city.id,byName.get(cityKey(city.name))??settings.initialPanic[city.id]??0]));
   requireValid(Object.values(initialPanic).every(n=>n<=settings.maxPanic),"Campaign panic exceeds the selected profile's maximum. Adjust the profile or campaign.");
   requireValid(c.funding<=config.eventCatalogue.length,"Campaign funding exceeds the selected profile's available event catalogue.");
-  requireValid(config.setupRandomization?.events!==false||config.fixedEvents?.length===c.funding,"Choose a profile with fixed events matching campaign funding, or enable random event selection.");
-  return {...config,funding:c.funding,boardSettings:{...settings,initialPanic}};
+  // Campaign funding changes between games. Keep configured fixed preferences
+  // first, then fill any additional slots from the available catalogue.
+  const fixedEvents=config.setupRandomization?.events===false
+    ? [...new Set([...(config.fixedEvents??[]).filter(name=>config.eventCatalogue.includes(name)),...config.eventCatalogue])].slice(0,c.funding)
+    : config.fixedEvents;
+  return {...config,funding:c.funding,fixedEvents,boardSettings:{...settings,initialPanic}};
 }
 export function linkGame(g:Game,c:Campaign) {
   g.campaign={campaignId:c.id,sessionId:crypto.randomUUID(),month:c.month,attempt:c.attempt};
@@ -90,11 +101,17 @@ export function mergePanic(c:Campaign,g:Game):PanicEntry[] {
   }
   return result;
 }
-export function nextProgress(month:number,attempt:number,outcome:Outcome) {
-  const advance=outcome==="win"||attempt>=2;
+export function nextProgress(month:number,attempt:number,outcome:Outcome,rules=defaultCampaignRules()) {
+  const advance=outcome==="win"||attempt>=rules.attemptsPerMonth;
   return {month:advance&&month<12?month+1:month,attempt:advance?1:attempt+1,completed:advance&&month===12};
 }
 export type Review = {outcome:Outcome; month:number; attempt:number; completed:boolean; funding:number; panic:PanicEntry[]; notes:string};
+export function suggestedReview(c:Campaign,g:Game,outcome:Outcome,availableEvents:number):Review {
+  const rules=campaignRules(c);
+  const upper=Math.min(rules.maxFunding,availableEvents),lower=Math.min(rules.minFunding,upper);
+  const funding=Math.max(lower,Math.min(upper,c.funding+(outcome==="win"?rules.winFundingChange:rules.lossFundingChange)));
+  return {outcome,...nextProgress(c.month,c.attempt,outcome,rules),funding,panic:mergePanic(c,g),notes:""};
+}
 export function finishCampaignGame(s:CampaignStore,g:Game,review:Review):CampaignStore {
   const l=g.campaign;
   requireValid(g.ready&&l,"Only a started campaign game can be recorded.");

@@ -74,7 +74,7 @@ describe("cube tracking integration", () => {
     )!;
     localStorage.setItem(E.STORAGE_KEY, JSON.stringify(save));
     render(<App />);
-    fireEvent.click(button("Infection setup"));
+    fireEvent.click(button("Infection deck"));
     const result = screen.getByLabelText("Physical cube placements");
     expect(within(result).getByText(first.name)).toBeTruthy();
     expect(within(result).getAllByText(/Place 1/)).toHaveLength(2);
@@ -99,7 +99,7 @@ describe("cube tracking integration", () => {
     E.confirmSetupStep(save.game, "infection-deck");
     localStorage.setItem(E.STORAGE_KEY, JSON.stringify(save));
     render(<App />);
-    fireEvent.click(button("Infection setup"));
+    fireEvent.click(button("Infection deck"));
     expect(stored().game.initialDrawn).toBe(9);
     const original = stored();
     expect(original.game.cubes?.placements).toHaveLength(9);

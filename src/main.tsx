@@ -18,7 +18,7 @@ import { STARTING_CHARACTERS } from "./characterCatalogue";
 import "./style.css";
 import * as P from "./profiles";
 import * as C from "./campaign";
-import { CampaignPanel } from "./CampaignPanel";
+import { CampaignPanel, FinishReview } from "./CampaignPanel";
 import { defaultLossSettings, lossReasons } from "./loss";
 import { notificationSettings, systemKeys, SYSTEM_NOTIFICATIONS } from "./notificationSettings";
 import * as V from "./events";
@@ -184,7 +184,6 @@ function NewGameSetup({ configuration, profileName, recentPlayers, onStart, onTa
   const [error, setError] = useState("");
   return <main className="setup-main">
     <section className="game-heading"><h1>Game setup</h1></section>
-    <SetupNavigation tab="guided" configured={false} onTab={onTab} />
     <form className="panel new-game-players" onSubmit={e => {
       e.preventDefault();
       try {
@@ -756,7 +755,6 @@ function ConfigurationForm({
 }
 type SetupTab =
   | "campaign"
-  | "board-state"
   | "buildings"
   | "cubes"
   | "alerts"
@@ -769,45 +767,59 @@ type SetupTab =
 const SETUP_TABS: { id: SetupTab; label: string }[] = [
   { id: "guided", label: "Guided setup" },
   { id: "board", label: "Board & players" },
-  { id: "infection", label: "Infection setup" },
+  { id: "infection", label: "Infection deck" },
+  { id: "player", label: "Player deck" },
   { id: "cubes", label: "Cubes" },
   { id: "buildings", label: "Buildings" },
-  { id: "board-state", label: "Board state" },
-  { id: "player", label: "Player deck setup" },
   { id: "review", label: "Review & start" },
   { id: "alerts", label: "Alerts" },
   { id: "campaign", label: "Campaign" },
   { id: "configuration", label: "Configuration" },
 ];
-function SetupNavigation({
-  tab,
-  onTab,
-  configured = true,
-}: {
-  tab: SetupTab;
-  onTab: (tab: SetupTab) => void;
-  configured?: boolean;
+const TRACKER_TABS = [
+  { id: "turn", label: "Guided turn" },
+  { id: "board", label: "Board & players" },
+  { id: "infection", label: "Infection deck" },
+  { id: "player", label: "Player deck" },
+  { id: "cubes", label: "Cubes" },
+  { id: "buildings", label: "Buildings" },
+  { id: "history", label: "Activity / corrections" },
+  { id: "alerts", label: "Alerts" },
+  { id: "campaign", label: "Campaign" },
+  { id: "configuration", label: "Configuration" },
+] as const;
+type TrackerTab = (typeof TRACKER_TABS)[number]["id"];
+
+// One navigation component for setup and play. It stays outside the page
+// content, so switching sections never duplicates or scrolls away the menu.
+function SectionNavigation<T extends string>({ label, items, tab, onTab, enabled = () => true }: {
+  label: string;
+  items: readonly { id: T; label: string }[];
+  tab: T;
+  onTab: (tab: T) => void;
+  enabled?: (id: T) => boolean;
 }) {
-  return (
-    <nav aria-label="Setup sections" className="tabs">
-      {SETUP_TABS.map(({ id, label }) => (
-        <button
-          key={id}
-          aria-pressed={tab === id}
-          disabled={
-            !configured &&
-            id !== "configuration" &&
-            id !== "campaign" &&
-            id !== "guided" &&
-            id !== "alerts"
-          }
-          onClick={() => onTab(id)}
-        >
-          {label}
-        </button>
-      ))}
-    </nav>
-  );
+  const [expanded, setExpanded] = useState(false);
+  const menuId = label.toLowerCase().replace(/ /g, "-") + "-links";
+  return <nav aria-label={label} className="section-navigation">
+    <button className="section-menu-toggle" type="button" aria-label={"Toggle " + label.toLowerCase()} aria-expanded={expanded} aria-controls={menuId} onClick={() => setExpanded(!expanded)}>
+      <span className="section-menu-icon" aria-hidden="true">☰</span>
+      <span>{items.find(item => item.id === tab)?.label}</span>
+      <span className="section-menu-chevron" aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+    </button>
+    <div className={"section-links" + (expanded ? " expanded" : "")} id={menuId}>
+      {items.map(({id,label}) => <button type="button" key={id} aria-pressed={tab === id} aria-current={tab === id ? "page" : undefined} disabled={!enabled(id)} onClick={() => {
+        setExpanded(false);
+        if (id !== tab) {
+          onTab(id);
+          if (window.scrollY > 0) window.scrollTo(0,0);
+        }
+      }}>{label}</button>)}
+    </div>
+  </nav>;
+}
+function SetupNavigation({tab,onTab,configured=true}: {tab:SetupTab;onTab:(tab:SetupTab)=>void;configured?:boolean}) {
+  return <SectionNavigation label="Setup sections" items={SETUP_TABS} tab={tab} onTab={onTab} enabled={id=>configured||["configuration","campaign","guided","alerts"].includes(id)}/>;
 }
 const SETUP_INFO: Record<
   E.SetupStep,
@@ -1463,10 +1475,12 @@ function SetupStepCard({
   g,
   act,
   step,
+  showBoardState = true,
 }: {
   g: E.Game;
   act: Action;
   step: E.SetupStep;
+  showBoardState?: boolean;
 }) {
   const info = SETUP_INFO[step];
   const confirmed = E.visibleSetupConfirmed(g,step);
@@ -1490,14 +1504,14 @@ function SetupStepCard({
           ]}
         />
         <StartingBuildings g={g}/>
-        <StartingBoardState g={g}/>
+        {showBoardState&&<StartingBoardState g={g}/>}
         </>
       ) : step === "special-rules" ? (
         <SpecialSetup g={g} act={act} />
       ) : step === "players" ? (
         <>
           <CharacterSetup g={g} act={act} />
-          <PlayerLocations g={g} act={act}/>
+          {showBoardState&&<PlayerLocations g={g} act={act}/>}
           <PhysicalReminders
             items={[
               "Prepare the chosen characters and their player pieces.",
@@ -1742,10 +1756,10 @@ function Starting({
       <section className="game-heading">
         <div>
           <span className="eyebrow">SETUP IN PROGRESS</span>
-          <h1>Game setup</h1>
+          <h1>{tab==="board"?"Board & players":"Game setup"}</h1>
         </div>
       </section>
-      <SetupNavigation tab={tab} onTab={onTab} />
+      {tab==="board"&&<><BoardStatePanel g={g} act={act}/><h2 className="board-setup-heading">Setup tasks</h2></>}
       <div className="setup-guide-layout">
         <div className="column">
           {tab === "guided" && current && (
@@ -1755,7 +1769,7 @@ function Starting({
             </div>
           )}
           {visibleSteps.map((step) => (
-            <SetupStepCard key={step} g={g} act={act} step={step} />
+            <SetupStepCard key={step} g={g} act={act} step={step} showBoardState={tab!=="board"}/>
           ))}
           {(tab === "review" || (tab === "guided" && !current)) && (
             <SetupReview g={g} onFinish={onFinish} />
@@ -3050,7 +3064,7 @@ function TurnAlignment({
     </section>
   );
 }
-function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
+function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()=>void }) {
   const t = g.guide;
   const [adjusting, setAdjusting] = useState(false);
   const [handPlayer, setHandPlayer] = useState(t?.player ?? 0);
@@ -3071,6 +3085,7 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
     : E.rate(g);
   return (
     <>
+      {needsAlignment&&onFinish&&<section className="panel"><button className="secondary" disabled={!!g.pendingEvent} onClick={onFinish}>Finish game</button></section>}
       {!needsAlignment && t && (
         <section className="panel guide-header">
           <div className="section-head">
@@ -3085,12 +3100,10 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
                 Guided turn {t.number} · Hand limit {t.handLimit}
               </span>
             </div>
-            <button
-              className="secondary small"
-              onClick={() => setAdjusting(true)}
-            >
-              Adjust turn
-            </button>
+            <div className="actions">
+              {onFinish&&<button className="secondary small" disabled={!!g.pendingEvent} onClick={onFinish}>Finish game</button>}
+              <button className="secondary small" onClick={() => setAdjusting(true)}>Adjust turn</button>
+            </div>
           </div>
           <p className="muted turn-order-summary">
             Turn order:{" "}
@@ -3428,29 +3441,34 @@ export function App({
   const [save, setSave] = useState<E.Save | null>(initial.save),
     [error, setError] = useState(initial.error),
     [blocked, setBlocked] = useState(!!initial.error),
-    [tab, setTab] = useState<
-      | "turn"
-      | "infection"
-      | "player"
-      | "history"
-      | "alerts"
-      | "configuration"
-      | "cubes"
-      | "buildings"
-      | "board-state"
-      | "campaign"
-    >("turn"),
+    [tab, setTab] = useState<TrackerTab>("turn"),
     [setupTab, setSetupTab] = useState<SetupTab>(
       "guided",
     ),
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
   const [eventOpen, setEventOpen] = useState(false);
+  const [reviewRequested,setReviewRequested]=useState(false);
   const selectedCampaign=C.activeCampaign(campaignStore);
   const linkedCampaign=save?.game.campaign?campaignStore.campaigns.find(c=>c.id===save.game.campaign!.campaignId):undefined;
   const currentCampaign=save?linkedCampaign:selectedCampaign;
   const finalized=!!C.recordedGame(linkedCampaign,save?.game);
   const campaignMissing=!!save?.game.campaign&&!linkedCampaign;
+  const gameOver=!!save && lossReasons(save.game).length>0;
+  const lossReviewId=gameOver&&save?.game.ready&&linkedCampaign&&!finalized?save.game.campaign?.sessionId:undefined;
+  useEffect(()=>{
+    if(lossReviewId){
+      setTab("turn");
+      setReviewRequested(false);
+      if(window.scrollY>0)window.scrollTo(0,0);
+    }
+  },[lossReviewId]);
+  const showCampaignReview=!!save?.game.ready&&!!linkedCampaign&&!finalized&&(gameOver||reviewRequested);
+  const requestReview=()=>{
+    setReviewRequested(!gameOver);
+    setTab("turn");
+    if(window.scrollY>0)window.scrollTo(0,0);
+  };
   const alertStore=currentCampaign?{...baseAlertStore,campaign:currentCampaign.alerts}:baseAlertStore;
   useEffect(() => {
     if (save && !blocked) {
@@ -3509,7 +3527,7 @@ export function App({
   useEffect(() => {
     if (
       !save ||
-      finalized || campaignMissing ||
+      finalized || campaignMissing || reviewRequested ||
       blocked ||
       alertBlocked ||
       pendingAlerts.length ||
@@ -3553,7 +3571,7 @@ export function App({
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [save, blocked, alertBlocked, pendingAlerts.length, setupTab, eventOpen, finalized, campaignMissing]);
+  }, [save, blocked, alertBlocked, pendingAlerts.length, setupTab, eventOpen, finalized, campaignMissing, reviewRequested]);
   const act = (label: string, fn: (game: E.Game) => void): boolean => {
     if (!save || finalized || campaignMissing || alertBlocked || pendingAlerts.length) return false;
     try {
@@ -3591,6 +3609,7 @@ export function App({
     try {localStorage.setItem(E.STORAGE_KEY,JSON.stringify(next));}
     catch(e){setError("Could not start game: "+(e as Error).message);return;}
     setSave(next);
+    setReviewRequested(false);
     setRecentPlayers(c.players);
     setBlocked(false);
     setError("");
@@ -3628,6 +3647,7 @@ export function App({
         localStorage.removeItem(E.STORAGE_KEY);
         setRecentPlayers(g.config.players);
         setSave(null);
+        setReviewRequested(false);
         setEventOpen(false);
         setSetupTab("guided");
         setTab("turn");
@@ -3683,8 +3703,7 @@ export function App({
     );
   const eventDialogVisible = !!g && (eventOpen || !!g.pendingEvent);
   const modalActive = pendingAlerts.length > 0 || eventDialogVisible;
-  const gameOver = !!g && lossReasons(g).length > 0;
-  const campaignPanel=<CampaignPanel key={g?.campaign?.sessionId??selectedCampaign?.id??"practice"} store={campaignStore} config={configuration} game={g} error={campaignInitial.error} onSave={updateCampaigns} onNext={()=>reset(true)}/>;
+  const campaignPanel=<CampaignPanel key={g?.campaign?.sessionId??selectedCampaign?.id??"practice"} store={campaignStore} config={configuration} game={g} error={campaignInitial.error} onSave={updateCampaigns} onNext={()=>reset(true)} onReview={requestReview}/>;
   return (
     <>
       <div inert={modalActive} aria-hidden={modalActive || undefined} className="app-content">
@@ -3713,7 +3732,6 @@ export function App({
           <div className="header-actions">
             {g && (
               <>
-                {g.campaign&&!finalized&&<button className="header-button" onClick={()=>g.ready?setTab("campaign"):setSetupTab("campaign")} title="View linked campaign and finish game">{gameOver?"Review game result":"Campaign details"}</button>}
                 <span className="save-status">
                   {persisted ? "● Saved locally" : "⚠ Not saved"}
                 </span>
@@ -3753,6 +3771,10 @@ export function App({
           </p>
         </div>
       )}
+      <div className={"app-layout" + (blocked || finalized || campaignMissing ? " without-navigation" : "")}>
+      {!blocked && !finalized && !campaignMissing && (g?.ready
+        ? <SectionNavigation key="tracker" label="Tracker sections" items={TRACKER_TABS} tab={tab} onTab={setTab}/>
+        : <SetupNavigation tab={setupTab} onTab={setSetupTab} configured={!!g}/>)}
       {blocked ? (
         <main>
           <section className="panel">
@@ -3781,14 +3803,13 @@ export function App({
         <main className="setup-main"><section className="game-heading"><h1>Campaign</h1></section>{campaignPanel}</main>
       ) : (!g || !g.ready) && setupTab === "campaign" ? (
         <main className="setup-main"><section className="game-heading"><h1>Campaign</h1></section>
-          <SetupNavigation tab="campaign" configured={!!g} onTab={setSetupTab}/>{campaignPanel}
+          {campaignPanel}
         </main>
       ) : (!g || !g.ready) && setupTab === "alerts" ? (
         <main className="setup-main">
           <section className="game-heading">
             <h1>Alerts</h1>
           </section>
-          <SetupNavigation tab="alerts" configured={!!g} onTab={setSetupTab} />
           <AlertPanel
             store={alertStore}
             campaign={campaignAlerts}
@@ -3807,26 +3828,14 @@ export function App({
               <h1>Configuration</h1>
             </div>
           </section>
-          <SetupNavigation
-            tab="configuration"
-            onTab={setSetupTab}
-            configured={!!g}
-          />
           <ConfigurationForm
             key={profile.id} configuration={configuration} profiles={profiles} onLoad={loadProfile} onDelete={deleteProfile}
             onSave={saveConfiguration}
           />
         </main>
-      ) : g && !g.ready && setupTab === "board-state" ? (
-        <main className="setup-main">
-          <section className="game-heading"><h1>Board state</h1></section>
-          <SetupNavigation tab="board-state" onTab={setSetupTab}/>
-          <BoardStatePanel g={g} act={act}/>
-        </main>
       ) : g && !g.ready && setupTab === "buildings" ? (
         <main className="setup-main">
           <section className="game-heading"><h1>Buildings</h1></section>
-          <SetupNavigation tab="buildings" onTab={setSetupTab}/>
           <BuildingPanel g={g} act={act} savedReference={configuration}/>
         </main>
       ) : g && !g.ready && setupTab === "cubes" ? (
@@ -3834,7 +3843,6 @@ export function App({
           <section className="game-heading">
             <h1>Cubes</h1>
           </section>
-          <SetupNavigation tab="cubes" onTab={setSetupTab} />
           <CubePanel g={g} act={act} savedReference={configuration} />
         </main>
       ) : !g ? (
@@ -3854,11 +3862,11 @@ export function App({
         <main>
           <section className="game-heading">
             <div>
-              {tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
+              {!(tab==="turn"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
                 <span className="eyebrow">ACTIVE GAME</span>
               )}
               <h1>
-                {tab === "campaign" ? "Campaign" : tab === "configuration"
+                {tab==="turn"&&showCampaignReview ? "Campaign game result" : tab==="board" ? "Board & players" : tab === "campaign" ? "Campaign" : tab === "configuration"
                   ? "Configuration"
                   : tab === "alerts"
                     ? "Alerts"
@@ -3869,13 +3877,13 @@ export function App({
                       : "Deck tracker"}
               </h1>
             </div>
-            {tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
+            {!(tab==="turn"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
               <span className="status">
                 {tab === "turn" ? "Guided tracking" : "Manual tracking"}
               </span>
             )}
           </section>
-          {tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
+          {!(tab==="turn"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
             <div className={"stats" + (g.cubes ? " stats-with-outbreaks" : "")}>
               <div>
                 <span>Player deck</span>
@@ -3935,53 +3943,20 @@ export function App({
                 </button>
               </div>
             )}
-          <nav aria-label="Tracker sections" className="tabs">
-            {(
-              [
-                "turn",
-                "infection",
-                "player",
-                "cubes",
-                "buildings",
-                "board-state",
-                "history",
-                "alerts",
-                "campaign",
-                "configuration",
-              ] as const
-            ).map((t) => (
-              <button
-                key={t}
-                aria-pressed={tab === t}
-                onClick={() => setTab(t)}
-              >
-                {t === "turn"
-                  ? "Guided turn"
-                  : t === "infection"
-                    ? "Infection deck"
-                    : t === "player"
-                      ? "Player deck"
-                      : t === "board-state" ? "Board state"
-                      : t === "buildings"
-                        ? "Buildings"
-                      : t === "cubes"
-                        ? "Cubes"
-                        : t === "history"
-                          ? "Activity / corrections"
-                          : t === "campaign" ? "Campaign"
-                          : t === "alerts"
-                            ? "Alerts"
-                            : "Configuration"}
-              </button>
-            ))}
-          </nav>
           {tab === "turn" ? (
-            <GuidedTurn g={g} act={act} />
+            showCampaignReview && linkedCampaign ? <FinishReview
+              key={g.campaign!.sessionId+":"+JSON.stringify([lossReasons(g),g.boardState?.panic])}
+              campaign={linkedCampaign} game={g}
+              config={{...configuration,cities:g.config.cities,boardSettings:g.config.boardSettings}}
+              onFinish={review=>updateCampaigns(C.finishCampaignGame(campaignStore,g,review))}
+              onCancel={()=>setReviewRequested(false)}
+              onCorrect={()=>{setTab("board");if(window.scrollY>0)window.scrollTo(0,0);}}
+            /> : <GuidedTurn g={g} act={act} onFinish={linkedCampaign?requestReview:undefined}/>
           ) : tab === "infection" ? (
             <Infection g={g} act={act} />
           ) : tab === "player" ? (
             <Player g={g} act={act} draws={draws} setDraws={setDraws} />
-          ) : tab === "board-state" ? (
+          ) : tab === "board" ? (
             <BoardStatePanel g={g} act={act}/>
           ) : tab === "buildings" ? (
             <BuildingPanel g={g} act={act} savedReference={configuration}/>
@@ -4046,6 +4021,7 @@ export function App({
           )}
         </main>
       )}
+      </div>
       <footer>
         Unofficial, independent deck tracker ·{" "}
         {g && (E.isDigitalInfection(g) || E.isDigitalPlayer(g))

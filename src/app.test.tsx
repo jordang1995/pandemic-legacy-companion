@@ -85,7 +85,7 @@ describe("tracker UI integration", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Begin setup" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Infection setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Infection deck" }));
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search Infection cities" }),
       { target: { value: "Sao Paulo" } },
@@ -367,13 +367,13 @@ describe("tracker UI integration", () => {
     click("One");
     click("Confirm turn order");
     expect(stored().game.setup?.order).toEqual([1, 0]);
-    click("Infection setup");
+    click("Infection deck");
     expect(button("Confirm initial infections").disabled).toBe(true);
     click("Confirm infection deck ready");
     click("Blue City 00");
     expect(button("Confirm initial infections").disabled).toBe(false);
     click("Confirm initial infections");
-    click("Player deck setup");
+    click("Player deck");
     expect(button("Confirm starting hands").disabled).toBe(true);
     expect(button("Confirm epidemic piles ready").disabled).toBe(true);
     click("Confirm player deck ready");
@@ -478,14 +478,14 @@ describe("tracker UI integration", () => {
     expect(roles).not.toContain("Generalist");
     click("Confirm players ready");
     click("Confirm board ready");
-    click("Player deck setup");
+    click("Player deck");
     expect(screen.queryByLabelText("Funding / selected events")).toBeNull();
     expect(stored().game.config.events).toHaveLength(2);
     expect(stored().game.playerDeck).toHaveLength(50);
     click("Confirm player deck ready");
     click("Confirm starting hands");
     click("Confirm epidemic piles ready");
-    click("Infection setup");
+    click("Infection deck");
     click("Confirm infection deck ready");
     click("Confirm initial infections");
     click("Review & start");
@@ -900,7 +900,7 @@ describe("tracker UI integration", () => {
     click("Guided setup");
     click("Begin setup");
     const order = stored().game.digitalInfection!.order;
-    click("Infection setup");
+    click("Infection deck");
     expect(
       screen.queryByRole("searchbox", { name: "Search Infection cities" }),
     ).toBeNull();
@@ -918,7 +918,7 @@ describe("tracker UI integration", () => {
     view.unmount();
     render(<App />);
     expect(stored()).toEqual(generated);
-    click("Infection setup");
+    click("Infection deck");
     click("↶ Undo");
     expect(stored().game.infectionDiscard).toEqual([]);
     click("Generate initial infections");

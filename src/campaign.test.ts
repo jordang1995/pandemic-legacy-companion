@@ -58,6 +58,24 @@ describe("campaign persistence",()=>{
     expect(C.activeCampaign(s)!.history).toHaveLength(1);
     expect(s.campaigns).toHaveLength(3);
   });
+  it("calculates funding and progression with configurable bounds and keeps fixed event preferences",()=>{
+    const s=C.createCampaign(C.freshCampaigns(),"Rules",cfg()),c=C.activeCampaign(s)!,g=start(s);
+    c.funding=4;
+    expect(C.suggestedReview(c,g,"win",8)).toMatchObject({funding:2,month:2,attempt:1});
+    expect(C.suggestedReview(c,g,"loss",8)).toMatchObject({funding:6,month:1,attempt:2});
+    c.rules={attemptsPerMonth:3,winFundingChange:-5,lossFundingChange:9,minFunding:1,maxFunding:7};
+    c.attempt=2;
+    expect(C.suggestedReview(c,g,"loss",5)).toMatchObject({funding:5,month:1,attempt:3});
+    expect(C.suggestedReview(c,g,"win",8)).toMatchObject({funding:1,month:2,attempt:1});
+    const profile=cfg();profile.setupRandomization!.events=false;
+    profile.fixedEvents=[profile.eventCatalogue[2]];
+    const fixed=C.campaignConfiguration(profile,c).fixedEvents!;
+    expect(fixed).toHaveLength(4);
+    expect(fixed[0]).toBe(profile.eventCatalogue[2]);
+    expect(C.restoreCampaigns(JSON.stringify(s)).campaigns[0].rules).toEqual(c.rules);
+    c.rules.attemptsPerMonth=0;
+    expect(()=>C.validateCampaign(c)).toThrow(/progression rules/);
+  });
   it("rejects invalid or incompatible data without silently changing permanent state",()=>{
     const s=C.createCampaign(C.freshCampaigns(),"First",cfg()),c=C.activeCampaign(s)!;
     c.panic[0].level=6;
