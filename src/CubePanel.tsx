@@ -504,6 +504,7 @@ export function CubePlacementList({
                             <strong>{cityName(step.city)}</strong> — place{" "}
                             {step.amount} {p.color.toLowerCase()} cube
                             {step.amount === 1 ? "" : "s"}
+                            {step.before !== undefined && step.after !== undefined && <strong className="cube-count-change"> · {step.before} → {step.after}</strong>}
                           </span>
                         )}
                       </li>
@@ -528,6 +529,7 @@ export function CubePlacementList({
                         : p.result === "supply"
                           ? `Insufficient ${p.color.toLowerCase()} supply${p.shortageCity ? " at " + cityName(p.shortageCity) : ""}`
                           : `${p.requested} ${p.color.toLowerCase()} requested · resolve manually`}
+                  {p.result === "placed" && p.before !== undefined && p.after !== undefined && <strong className="cube-count-change"> · {p.before} → {p.after}</strong>}
                 </span>
               )}
             </li>

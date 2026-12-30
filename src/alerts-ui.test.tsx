@@ -80,7 +80,7 @@ describe("blocking alerts UI", () => {
     expect(saved().campaign.acknowledged).toEqual(["fixture-1", "fixture-2"]);
     fireEvent.click(button("Reset"));
     expect(
-      screen.getByRole("button", { name: "Confirm game details" }),
+      screen.getByRole("button", { name: "Begin setup" }),
     ).toBeTruthy();
     expect(saved().campaign.acknowledged).toEqual(["fixture-1", "fixture-2"]);
     fixture();
@@ -155,7 +155,6 @@ describe("blocking alerts UI", () => {
     };
     render(<App campaignAlerts={[alert]} />);
     fireEvent.click(button("Infection setup"));
-    fireEvent.click(button("Confirm infection deck ready"));
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(
       E.restore(localStorage.getItem(E.STORAGE_KEY)!).game.initialDrawn,

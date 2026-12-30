@@ -51,17 +51,15 @@ describe("cube tracking integration", () => {
     fireEvent.change(screen.getByLabelText("Blue cube supply"), {
       target: { value: "30" },
     });
+    fireEvent.change(screen.getByLabelText("Default initial infection cards"), {target:{value:"2"}});
     fireEvent.click(button("Save configuration"));
     expect(
       JSON.parse(localStorage.getItem(CONFIGURATION_KEY)!).cubeSettings.supply
         .Blue,
     ).toBe(30);
-    fireEvent.click(button("Game details"));
+    fireEvent.click(button("Guided setup"));
     expect(screen.queryByLabelText("Blue cube supply")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Initial infection cards"), {
-      target: { value: "2" },
-    });
-    fireEvent.click(button("Confirm game details"));
+    fireEvent.click(button("Begin setup"));
     expect(stored().game.config.cubeSettings?.supply.Blue).toBe(30);
     expect(stored().game.config.cubeSettings?.initial).toEqual([3, 3]);
     expect(
@@ -77,7 +75,6 @@ describe("cube tracking integration", () => {
     localStorage.setItem(E.STORAGE_KEY, JSON.stringify(save));
     render(<App />);
     fireEvent.click(button("Infection setup"));
-    fireEvent.click(button("Confirm infection deck ready"));
     const result = screen.getByLabelText("Physical cube placements");
     expect(within(result).getByText(first.name)).toBeTruthy();
     expect(within(result).getAllByText(/Place 1/)).toHaveLength(2);
@@ -132,7 +129,6 @@ describe("cube tracking integration", () => {
       JSON.stringify({ version: 1, game, history: [] }),
     );
     render(<App />);
-    fireEvent.click(button("Draw 2 infection cards"));
     expect(screen.getByText(/city limit/)).toBeTruthy();
     expect((button("Start Two's turn") as HTMLButtonElement).disabled).toBe(
       true,
@@ -161,7 +157,6 @@ describe("cube tracking integration", () => {
       JSON.stringify({ version: 1, game, history: [] }),
     );
     render(<App />);
-    fireEvent.click(button("Draw 2 infection cards"));
     expect(
       screen.getByRole("heading", { name: "Resolve remaining infections" }),
     ).toBeTruthy();
@@ -222,7 +217,6 @@ describe("cube tracking integration", () => {
       JSON.stringify({ version: 1, game, history: [] }),
     );
     render(<App />);
-    fireEvent.click(button("Draw 2 infection cards"));
     expect(screen.getByText("1 outbreak")).toBeTruthy();
     const instructions = within(
       screen.getByRole("list", { name: "Resolution for " + source.name }),

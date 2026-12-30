@@ -1,5 +1,6 @@
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import * as B from "./cubes";
+import type { LossSettings } from "./loss";
 import { validateConnections, type CityConnection } from "./connections";
 
 export const COLORS = ["Blue", "Yellow", "Black", "Red"] as const;
@@ -29,6 +30,8 @@ export type Config = {
   playerMode?: "physical" | "digital";
   cubeSettings?: B.CubeSettings;
   setupRandomization?: SetupRandomization;
+  autoInfectionDraws?: boolean;
+  lossSettings?: LossSettings;
 };
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
@@ -143,6 +146,9 @@ export function makePiles(n: number): Pile[] {
   }));
 }
 export function validateConfig(c: Config): void {
+  assert(c.autoInfectionDraws === undefined || typeof c.autoInfectionDraws === "boolean", "Invalid automatic infection setting.");
+  const loss = c.lossSettings;
+  assert(loss === undefined || (loss !== null && typeof loss.cubeSupply === "boolean" && typeof loss.playerDeck === "boolean" && (loss.outbreakLimit === null || (Number.isSafeInteger(loss.outbreakLimit) && loss.outbreakLimit > 0))), "Invalid loss conditions.");
   assert(
     c.setupRandomization === undefined ||
       (c.setupRandomization !== null &&
@@ -676,6 +682,14 @@ export function nextPlayer(g: Game, player: number): number {
   assert(index >= 0, "Current player is missing from the turn order.");
   return order[(index + 1) % order.length];
 }
+export function automaticSetupStep(g: Game, step: SetupStep): boolean {
+  return (step === "infection-deck" && isDigitalInfection(g)) ||
+    ((step === "player-deck" || step === "epidemic-piles") && isDigitalPlayer(g)) ||
+    (step === "special-rules" && !g.config.specialRules?.trim() && !g.config.extraSetupTasks?.length);
+}
+export function visibleSetupSteps(g: Game): SetupStep[] {
+  return SETUP_STEPS.filter(step => !automaticSetupStep(g, step));
+}
 export function setupComplete(g: Game): boolean {
   return (
     !g.ready &&
@@ -1172,6 +1186,17 @@ export function regenerateDigitalInitialInfections(g: Game) {
   g.digitalInfection = createDigitalInfection(ids);
   if (g.cubes) g.cubes = B.newCubeTracker();
   drawDigitalInitialInfections(g);
+}
+
+export function regenerateDigitalSetupEvents(g: Game) {
+  assert(!g.ready && isDigitalPlayer(g) && !setupProgress(g).confirmed.includes("starting-hands") && g.config.setupRandomization?.events, "Regenerate funded events before confirming starting hands.");
+  const catalogue = g.config.eventCatalogue ?? [];
+  const names = shuffled(catalogue).slice(0, g.config.events.length);
+  g.hands = g.config.players.map(() => []);
+  setSetupEvents(g, names, catalogue);
+  g.digitalPlayer = createDigitalPlayer(g.config);
+  confirmSetupStep(g, "player-deck");
+  dealDigitalStartingHands(g);
 }
 
 export function regenerateDigitalStartingHands(g: Game) {

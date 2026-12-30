@@ -12,6 +12,9 @@ import { ConnectionEditor } from "./ConnectionEditor";
 import { INITIAL_EVENTS } from "./eventCatalogue";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import "./style.css";
+import * as P from "./profiles";
+import { defaultLossSettings, lossReasons } from "./loss";
+import { defaultStartingHands } from "./configuration";
 import {
   CONFIGURATION_KEY,
   Configuration,
@@ -105,31 +108,6 @@ function CardPicker({
     </div>
   );
 }
-const savedEventNames = (config?: E.Config) =>
-  config?.events.map(
-    ({ name }) =>
-      INITIAL_EVENTS.find(
-        (event) => event.toLowerCase() === name.trim().toLowerCase(),
-      ) ?? name,
-  ) ?? [];
-const defaults = (config?: E.Config) => ({
-  events: savedEventNames(config),
-  funding: config?.events.length ?? 0,
-  extraEvents: (config?.eventCatalogue ?? [])
-    .filter(
-      (name) =>
-        !INITIAL_EVENTS.some(
-          (event) => event.toLowerCase() === name.toLowerCase(),
-        ),
-    )
-    .join("\n"),
-  names: config?.players ?? ["Player 1", "Player 2"],
-  hand: config?.handSize ?? 4,
-  initial: config?.initialInfections ?? 9,
-  infectionMode: config?.infectionMode ?? "physical",
-  playerMode: config?.playerMode ?? "physical",
-  cubeSettings: config?.cubeSettings,
-});
 function ExtraEventNames({
   value,
   onChange,
@@ -189,345 +167,44 @@ function ExtraEventNames({
     </details>
   );
 }
-function GameDetailsForm({
-  configuration,
-  recentPlayers,
-  onStart,
-  initial,
-  onTab,
-}: {
-  onStart: (c: E.Config) => void;
-  initial?: E.Config;
-  configuration: Configuration;
-  recentPlayers: string[];
-  onTab: (tab: SetupTab) => void;
+function NewGameSetup({ configuration, profileName, recentPlayers, onStart, onTab }: {
+  configuration: Configuration; profileName: string; recentPlayers: string[];
+  onStart: (c: E.Config) => void; onTab: (tab: SetupTab) => void;
 }) {
-  const baseline = initial ?? newGameConfig(configuration, recentPlayers);
-  const [form, setForm] = useState(() => defaults(baseline)),
-    [error, setError] = useState("");
-  const dirty = JSON.stringify(form) !== JSON.stringify(defaults(baseline));
-  const allEventNames = [
-    ...INITIAL_EVENTS,
-    ...savedEventNames(baseline),
-    ...split(form.extraEvents),
-    ...form.events,
-  ];
-  const eventOptions = allEventNames.filter(
-    (name, i) =>
-      allEventNames.findIndex(
-        (other) => other.toLowerCase() === name.toLowerCase(),
-      ) === i,
-  );
-  const selectedCount = form.events.length;
-  const autoEvents = baseline.setupRandomization?.events ?? false;
-  function setFunding(count: number) {
-    const valid =
-      Number.isInteger(count) && count >= 0 && count <= eventOptions.length;
-    const events =
-      autoEvents && valid && count !== form.funding
-        ? E.shuffled(eventOptions).slice(0, count)
-        : form.events;
-    setForm((f) => ({ ...f, funding: count, events }));
-  }
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (initial && !dirty) return;
-    try {
-      const events = form.events;
-      E.assert(
-        events.length === form.funding,
-        "Select exactly as many event cards as your funding level.",
-      );
-      const config: E.Config = {
-        ...baseline,
-        events: events.map((name, i) => {
-          let id = "event-" + i;
-          while (baseline.cities.some((city) => city.id === id)) id = "_" + id;
-          return { id, name };
-        }),
-        players: form.names,
-        handSize: form.hand,
-        initialInfections: form.initial,
-        infectionMode: form.infectionMode,
-        playerMode: form.playerMode,
-        cubeSettings: form.cubeSettings,
-        eventCatalogue: eventOptions,
-      };
-      E.validateConfig(config);
-      onStart(config);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-  return (
-    <main className="setup-main">
-      <section className="game-heading">
-        <div>
-          <span className="eyebrow">
-            {initial ? "SETUP IN PROGRESS" : "NEW GAME"}
-          </span>
-          <h1>Game setup</h1>
-        </div>
-      </section>
-      <SetupNavigation tab="details" onTab={onTab} configured={!!initial} />
-      <p className="muted configuration-description">
-        Choose the players and settings for this game. Your saved configuration
-        supplies the defaults.
-      </p>
-      <form onSubmit={submit} className="setup-layout">
-        <div className="setup-side">
-          <section className="panel">
-            <h2>Players</h2>
-            <label>
-              Player count
-              <select
-                value={form.names.length}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  setForm((f) => ({
-                    ...f,
-                    names: Array.from(
-                      { length: n },
-                      (_, i) => f.names[i] ?? "Player " + (i + 1),
-                    ),
-                    hand: { 2: 4, 3: 3, 4: 2 }[n] ?? 4,
-                  }));
-                }}
-              >
-                {[2, 3, 4].map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            </label>
-            {form.names.map((name, i) => (
-              <label key={i}>
-                Player {i + 1}
-                <input
-                  required
-                  value={name}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      names: f.names.map((s, j) =>
-                        i === j ? e.target.value : s,
-                      ),
-                    }))
-                  }
-                />
-              </label>
-            ))}
-            <label>
-              Starting cards per player
-              <input
-                type="number"
-                min={0}
-                max={8}
-                value={form.hand}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, hand: Number(e.target.value) }))
-                }
-              />
-            </label>
-          </section>
-          <section className="panel">
-            <h2>Infection deck</h2>
-            <div
-              className="segmented"
-              role="group"
-              aria-label="Infection deck mode"
-            >
-              <button
-                type="button"
-                aria-pressed={form.infectionMode === "physical"}
-                onClick={() =>
-                  setForm((f) => ({ ...f, infectionMode: "physical" }))
-                }
-              >
-                Physical deck
-              </button>
-              <button
-                type="button"
-                aria-pressed={form.infectionMode === "digital"}
-                onClick={() =>
-                  setForm((f) => ({ ...f, infectionMode: "digital" }))
-                }
-              >
-                Digital deck
-              </button>
-            </div>
-            <p className="muted">
-              {form.infectionMode === "digital"
-                ? "The app shuffles and draws infection cards. Leave the physical infection deck in the box."
-                : "Use your physical infection deck and record each card you draw."}
-            </p>
-          </section>
-          <section className="panel">
-            <h2>Player deck</h2>
-            <div
-              className="segmented"
-              role="group"
-              aria-label="Player deck mode"
-            >
-              <button
-                type="button"
-                aria-pressed={form.playerMode === "physical"}
-                onClick={() =>
-                  setForm((f) => ({ ...f, playerMode: "physical" }))
-                }
-              >
-                Physical deck
-              </button>
-              <button
-                type="button"
-                aria-pressed={form.playerMode === "digital"}
-                onClick={() =>
-                  setForm((f) => ({ ...f, playerMode: "digital" }))
-                }
-              >
-                Digital deck
-              </button>
-            </div>
-            <p className="muted">
-              {form.playerMode === "digital"
-                ? "The app deals starting hands, prepares the piles and draws cards. Manage hands in the app; refer to your physical materials for card effects."
-                : "Use your physical player deck and record the cards you draw."}
-            </p>
-          </section>
-        </div>
-        <section className="panel">
-          <h2>Events & infection setup</h2>
-          <label>
-            Funding / selected events
-            <input
-              type="number"
-              min={0}
-              max={eventOptions.length}
-              value={form.funding}
-              onChange={(e) => setFunding(Number(e.target.value))}
-            />
-          </label>
-
-          <div className="section-head">
-            <h3>Funded events</h3>
-            <span
-              className={
-                "pill " + (selectedCount === form.funding ? "good" : "")
-              }
-              role="status"
-            >
-              {selectedCount} / {form.funding} selected
-            </span>
-          </div>
-          <p className="muted">
-            {autoEvents
-              ? "Set funding to randomly select that many available events. Deselect or replace choices manually, or randomize again."
-              : form.playerMode === "digital"
-                ? "Set funding, then select the event names available for this game."
-                : "Set funding, then select the corresponding event cards from your physical deck."}
-          </p>
-          <button
-            type="button"
-            className="secondary"
-            disabled={
-              !Number.isInteger(form.funding) ||
-              form.funding < 1 ||
-              form.funding > eventOptions.length
-            }
-            onClick={() => {
-              const events = E.shuffled(eventOptions).slice(0, form.funding);
-              setForm((f) => ({ ...f, events }));
-            }}
-          >
-            Randomize funded events
-          </button>
-          <div
-            className="event-options selectable"
-            role="group"
-            aria-label="Funded event choices"
-          >
-            {eventOptions.map((name) => {
-              const selected = form.events.includes(name);
-              return (
-                <button
-                  key={name}
-                  type="button"
-                  aria-pressed={selected}
-                  disabled={!selected && selectedCount >= form.funding}
-                  onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      events: f.events.includes(name)
-                        ? f.events.filter((event) => event !== name)
-                        : [...f.events, name],
-                    }))
-                  }
-                >
-                  <span className="dot event" aria-hidden="true" />
-                  {name}
-                </button>
-              );
-            })}
-          </div>
-          {selectedCount > form.funding && (
-            <p className="notice">
-              Deselect {selectedCount - form.funding} event(s) to match funding.
-            </p>
-          )}
-          <label>
-            Initial infection cards
-            <input
-              type="number"
-              min={0}
-              max={48}
-              value={form.initial}
-              onChange={(e) =>
-                setForm((f) => ({
-                  ...f,
-                  initial: Number(e.target.value),
-                  cubeSettings: B.resizeCubeSettings(
-                    baseline.cubeSettings,
-                    Number(e.target.value),
-                  ),
-                }))
-              }
-            />
-          </label>
-          <p className="muted">
-            Cube tracking: {form.cubeSettings ? "automatic placements" : "off"}{" "}
-            (saved configuration).
-            {form.cubeSettings
-              ? " Initial cube amounts: " +
-                (form.cubeSettings.initial.join(" · ") || "none") +
-                "."
-              : ""}
-          </p>
-        </section>
-        <div className="setup-submit">
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
-          {initial && dirty && (
-            <p className="notice">
-              Saving changes restarts setup. Unsaved changes are discarded if
-              you leave this tab.
-            </p>
-          )}
-          <button className="primary" disabled={!!initial && !dirty}>
-            {initial ? "Save game details" : "Confirm game details"}
-          </button>
-        </div>
-      </form>
-    </main>
-  );
+  const [players, setPlayers] = useState(recentPlayers);
+  const [error, setError] = useState("");
+  return <main className="setup-main">
+    <section className="game-heading"><h1>Game setup</h1></section>
+    <SetupNavigation tab="guided" configured={false} onTab={onTab} />
+    <form className="panel new-game-players" onSubmit={e => {
+      e.preventDefault();
+      try {
+        const config = newGameConfig(configuration, players.map(p => p.trim()), true);
+        E.validateConfig(config);
+        onStart(config);
+      } catch (e) { setError((e as Error).message); }
+    }}>
+      <div className="section-head"><h2>Choose players</h2><span className="pill">{profileName}</span></div>
+      <label>Player count<select value={players.length} onChange={e => setPlayers(Array.from({length: Number(e.target.value)}, (_, i) => players[i] ?? "Player " + (i+1)))}>
+        {[2,3,4].map(n => <option key={n} value={n}>{n}</option>)}
+      </select></label>
+      <div className="new-game-player-grid">{players.map((name,i) => <label key={i}>Player {i+1}<input value={name} onChange={e => setPlayers(p => p.map((n,j) => i===j ? e.target.value : n))} required /></label>)}</div>
+      <p className="muted">{configuration.infectionMode ?? "digital"} infection deck · {configuration.playerMode ?? "digital"} player deck · {configuration.funding ?? 0} funded events · {configuration.initialInfections} initial infections</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="primary">Begin setup</button>
+    </form>
+  </main>;
 }
 function ConfigurationForm({
   configuration,
+  profiles, onLoad, onDelete,
   onSave,
 }: {
   configuration: Configuration;
-  onSave: (config: Configuration) => void;
+  profiles: P.ProfileStore;
+  onLoad: (id: string) => void;
+  onDelete: (id: string) => void;
+  onSave: (config: Configuration, name?: string) => void;
 }) {
   const [form, setForm] = useState(() => ({
     cities: E.COLORS.map((color) =>
@@ -555,7 +232,16 @@ function ConfigurationForm({
     cubeSettings: configuration.cubeSettings,
     characters: configuration.characters,
     characterCatalogue: configuration.characterCatalogue,
+    funding: configuration.funding ?? 0,
+    fixedEvents: configuration.fixedEvents ?? [],
+    startingHands: configuration.startingHands ?? defaultStartingHands() as Record<number, number>,
+    specialRules: configuration.specialRules ?? "",
+    extraSetupTasks: (configuration.extraSetupTasks ?? []).join("\n"),
+    autoInfectionDraws: configuration.autoInfectionDraws !== false,
+    lossSettings: configuration.lossSettings ?? defaultLossSettings(),
   }));
+  const [profileName, setProfileName] = useState("");
+  const currentProfile = P.activeProfile(profiles);
   const [custom, setCustom] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -584,6 +270,10 @@ function ConfigurationForm({
     playerMode: form.playerMode,
     cubeSettings: form.cubeSettings,
     setupRandomization: form.setupRandomization,
+    funding: form.funding, fixedEvents: form.fixedEvents,
+    startingHands: form.startingHands,
+    specialRules: form.specialRules.trim(), extraSetupTasks: form.extraSetupTasks.split("\n").map(task => task.trim()).filter(Boolean),
+    autoInfectionDraws: form.autoInfectionDraws, lossSettings: form.lossSettings,
   };
   // Comparison uses city names/colors (rather than regenerated card IDs).
   const comparable = (c: Configuration) =>
@@ -604,6 +294,10 @@ function ConfigurationForm({
       playerMode: c.playerMode ?? "digital",
       setupRandomization: c.setupRandomization ?? defaultSetupRandomization(),
       cubeSettings: c.cubeSettings,
+      funding: c.funding ?? 0, fixedEvents: c.fixedEvents ?? [],
+      startingHands: c.startingHands ?? defaultStartingHands(),
+      specialRules: c.specialRules ?? "", extraSetupTasks: c.extraSetupTasks ?? [],
+      autoInfectionDraws: c.autoInfectionDraws !== false, lossSettings: c.lossSettings ?? defaultLossSettings(),
     });
   const dirty = comparable(config) !== comparable(configuration);
   const submit = (e: React.FormEvent) => {
@@ -624,6 +318,23 @@ function ConfigurationForm({
         the current game's setup, choices and observations stay unchanged.
       </p>
       <form onSubmit={submit} className="configuration-layout">
+        <section className="panel profile-panel">
+          <div className="section-head"><h2>Configuration profiles</h2><span className="pill">{currentProfile.builtin ? "Built-in" : "Custom"}</span></div>
+          <div className="profile-controls">
+            <label>Active profile<select value={currentProfile.id} onChange={e => {
+              if (!dirty || confirm("Discard unsaved configuration changes?")) onLoad(e.target.value);
+            }}>{P.allProfiles(profiles).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            <label>New profile name<input value={profileName} onChange={e => setProfileName(e.target.value)} placeholder="e.g. Practice night" /></label>
+            <button type="button" className="secondary" disabled={!profileName.trim()} onClick={() => {
+              try { onSave(validateConfiguration(config), profileName); setError(""); setProfileName(""); }
+              catch (e) { setError((e as Error).message); }
+            }}>Save as new profile</button>
+            {!currentProfile.builtin && <button type="button" className="secondary" onClick={() => {
+              if (confirm("Delete profile " + currentProfile.name + "?")) onDelete(currentProfile.id);
+            }}>Delete profile</button>}
+          </div>
+          <p className="muted">Built-in profiles stay unchanged. Editing one and saving creates a custom copy. Profiles are stored locally and apply to the next game.</p>
+        </section>
         <div className="configuration-top">
           <section className="panel configuration-behavior">
             <h2>Game defaults</h2>
@@ -683,6 +394,7 @@ function ConfigurationForm({
                 </div>
               </div>
             </div>
+            <label className="check"><input type="checkbox" checked={form.autoInfectionDraws} onChange={e => setForm(f => ({...f, autoInfectionDraws:e.target.checked}))} />Automatically draw infection cards when the infection phase begins</label>
             <h3>Automatic setup choices</h3>
             {(
               [
@@ -710,8 +422,7 @@ function ConfigurationForm({
               </label>
             ))}
             <p className="muted">
-              Random choices are made once and can be changed during setup.
-              Funding and player names are still your choices.
+              Randomized events are chosen when a new game starts. Characters and turn order can be changed during setup.
             </p>
           </section>
           <section className="panel configuration-rules">
@@ -752,6 +463,10 @@ function ConfigurationForm({
                 />
               </label>
             </div>
+            <h3>Starting cards per player</h3>
+            <div className="configuration-rule-numbers">
+              {[2,3,4].map(n => <label key={n}>{n} players<input type="number" min={0} max={24} value={form.startingHands[n]} onChange={e => setForm(f => ({...f, startingHands:{...f.startingHands,[n]:Number(e.target.value)}}))} /></label>)}
+            </div>
             <div className="rate-settings">
               <h3>Infection rate track</h3>
               <div className="rate-options">
@@ -777,6 +492,20 @@ function ConfigurationForm({
                 ))}
               </div>
             </div>
+          </section>
+        </div>
+        <div className="configuration-top">
+          <section className="panel">
+            <h2>Special rules &amp; setup reminders</h2>
+            <label>Special rules / notes<textarea rows={4} value={form.specialRules} onChange={e => setForm(f => ({...f,specialRules:e.target.value}))} /></label>
+            <label>Extra physical setup tasks (one per line)<textarea rows={3} value={form.extraSetupTasks} onChange={e => setForm(f => ({...f,extraSetupTasks:e.target.value}))} /></label>
+            <p className="muted">Notes and extra tasks are carried into every new game. Only configured tracker rules are applied automatically.</p>
+          </section>
+          <section className="panel">
+            <h2>Loss conditions</h2>
+            <label className="check"><input type="checkbox" checked={form.lossSettings.cubeSupply} onChange={e => setForm(f => ({...f,lossSettings:{...f.lossSettings,cubeSupply:e.target.checked}}))} />Not enough cubes for a required placement</label>
+            <label className="check"><input type="checkbox" checked={form.lossSettings.playerDeck} onChange={e => setForm(f => ({...f,lossSettings:{...f.lossSettings,playerDeck:e.target.checked}}))} />Not enough player cards for a required draw</label>
+            <label>Maximum outbreaks (0 disables)<input type="number" min={0} value={form.lossSettings.outbreakLimit ?? 0} onChange={e => setForm(f => ({...f,lossSettings:{...f.lossSettings,outbreakLimit:Number(e.target.value) || null}}))} /></label>
           </section>
         </div>
         <section className="panel configuration-cubes">
@@ -879,9 +608,13 @@ function ConfigurationForm({
                 setForm((f) => ({ ...f, extraEvents }))
               }
             />
-            <p className="muted">
-              Choose funded events during each game's setup.
-            </p>
+            <label>Funding / selected events<input type="number" min={0} max={config.eventCatalogue.length} value={form.funding} onChange={e => setForm(f => ({...f,funding:Number(e.target.value),fixedEvents:f.fixedEvents.slice(0,Number(e.target.value))}))} /></label>
+            {form.setupRandomization.events ? <p className="muted">A new selection of {form.funding} funded events will be randomized at the beginning of each game.</p> : <>
+              <p className="muted">{form.fixedEvents.length} / {form.funding} selected</p>
+              <div role="group" aria-label="Funded event choices" className="event-options selectable">
+                {config.eventCatalogue.map(name => <button key={name} type="button" aria-pressed={form.fixedEvents.includes(name)} disabled={!form.fixedEvents.includes(name) && form.fixedEvents.length >= form.funding} onClick={() => setForm(f => ({...f,fixedEvents:f.fixedEvents.includes(name) ? f.fixedEvents.filter(n => n !== name) : [...f.fixedEvents,name]}))}>{name}</button>)}
+              </div>
+            </>}
           </section>
           <section className="panel">
             <h2>Character catalogue</h2>
@@ -972,14 +705,12 @@ type SetupTab =
   | "cubes"
   | "alerts"
   | "configuration"
-  | "details"
   | "guided"
   | "board"
   | "infection"
   | "player"
   | "review";
 const SETUP_TABS: { id: SetupTab; label: string }[] = [
-  { id: "details", label: "Game details" },
   { id: "guided", label: "Guided setup" },
   { id: "board", label: "Board & players" },
   { id: "infection", label: "Infection setup" },
@@ -1007,7 +738,7 @@ function SetupNavigation({
           disabled={
             !configured &&
             id !== "configuration" &&
-            id !== "details" &&
+            id !== "guided" &&
             id !== "alerts"
           }
           onClick={() => onTab(id)}
@@ -1090,8 +821,14 @@ function StartingHands({ g, act }: { g: E.Game; act: Action }) {
         </div>
         <p className="muted">
           {g.config.handSize} starting cards per player are generated
-          automatically when the digital player deck is confirmed.
+          automatically for this setup step.
         </p>
+        {g.config.events.length > 0 && <div className="chips" aria-label="Funded events in this game">{g.config.events.map(e => <span key={e.id}>{e.name}</span>)}</div>}
+        {ready && g.config.setupRandomization?.events && g.config.events.length > 0 && !E.setupProgress(g).confirmed.includes("starting-hands") && (
+          <button className="secondary" onClick={() => {
+            if (confirm("Randomize the funded events again and replace all starting hands?")) act("Regenerate funded events and starting hands", E.regenerateDigitalSetupEvents);
+          }}>Regenerate events and hands</button>
+        )}
         {g.config.players.map((name, i) => (
           <div key={i} className="digital-starting-hand">
             <div className="section-head">
@@ -1142,10 +879,9 @@ function StartingHands({ g, act }: { g: E.Game; act: Action }) {
             </button>
           )}
         {!ready && !deckConfirmed && (
-          <p className="notice">
-            Confirm the player deck and funded events to generate the starting
-            hands.
-          </p>
+          <button className="secondary" onClick={() => act("Generate starting hands", next => {
+            E.confirmSetupStep(next,"player-deck");
+          })}>Generate starting hands</button>
         )}
         {ready && (
           <p className="success">
@@ -1279,7 +1015,7 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
       <PhysicalReminders
         items={[
           E.isDigitalInfection(g)
-            ? "Initial infections are generated automatically once the digital infection deck is confirmed."
+            ? "Initial infections are generated automatically for this setup step."
             : "Draw and record the initial infection cards in their observed order.",
           ...(g.cubes
             ? [
@@ -1346,9 +1082,7 @@ function InitialInfections({ g, act }: { g: E.Game; act: Action }) {
               Generate initial infections
             </button>
           ) : (
-            <p className="muted">
-              Confirm the infection deck to generate initial infections.
-            </p>
+            <button className="secondary" onClick={() => act("Prepare digital infection deck", next => E.confirmSetupStep(next,"infection-deck"))}>Generate initial infections</button>
           )
         ) : (
           <CardPicker
@@ -1488,196 +1222,6 @@ function TurnOrderPicker({ g, act }: { g: E.Game; act: Action }) {
           );
         })}
       </ol>
-    </>
-  );
-}
-function SetupEvents({
-  g,
-  act,
-  onDirty,
-}: {
-  g: E.Game;
-  act: Action;
-  onDirty: (dirty: boolean) => void;
-}) {
-  const selectedNames = g.config.events.map((event) => event.name);
-  const savedSelected = JSON.stringify(selectedNames);
-  const savedExtras = (g.config.eventCatalogue ?? [])
-    .filter(
-      (name) =>
-        !INITIAL_EVENTS.some(
-          (event) => event.toLowerCase() === name.toLowerCase(),
-        ),
-    )
-    .join("\n");
-  const [draft, setDraft] = useState(selectedNames);
-  const [funding, setFunding] = useState(selectedNames.length);
-  const [extras, setExtras] = useState(savedExtras);
-  const editable = E.canChangeSetupEvents(g);
-  useEffect(() => {
-    const selected: string[] = JSON.parse(savedSelected);
-    setDraft(selected);
-    setFunding(selected.length);
-    setExtras(savedExtras);
-    onDirty(false);
-  }, [savedSelected, savedExtras, editable, onDirty]);
-  const available = [
-    ...INITIAL_EVENTS,
-    ...split(extras),
-    ...selectedNames,
-    ...draft,
-  ].filter(
-    (name, i, list) =>
-      list.findIndex((other) => other.toLowerCase() === name.toLowerCase()) ===
-      i,
-  );
-  const dirty =
-    JSON.stringify(draft) !== savedSelected ||
-    funding !== selectedNames.length ||
-    extras !== savedExtras;
-  const change = (next: string[], count: number, custom: string) => {
-    setDraft(next);
-    setFunding(count);
-    setExtras(custom);
-    onDirty(
-      JSON.stringify(next) !== savedSelected ||
-        count !== selectedNames.length ||
-        custom !== savedExtras,
-    );
-  };
-  return (
-    <>
-      <div className="section-head">
-        <h3>Funded events</h3>
-        <span className="pill">
-          {editable ? draft.length + " / " + funding : selectedNames.length}{" "}
-          selected
-        </span>
-      </div>
-      {editable ? (
-        <>
-          <label>
-            Funding / selected events
-            <input
-              type="number"
-              min={0}
-              max={available.length}
-              value={funding}
-              onChange={(e) => {
-                const count = Number(e.target.value);
-                const valid =
-                  Number.isInteger(count) &&
-                  count >= 0 &&
-                  count <= available.length;
-                const next =
-                  g.config.setupRandomization?.events &&
-                  valid &&
-                  count !== funding
-                    ? E.shuffled(available).slice(0, count)
-                    : draft;
-                change(next, count, extras);
-              }}
-            />
-          </label>
-          <ExtraEventNames
-            value={extras}
-            onChange={(next) => change(draft, funding, next)}
-          />
-          <button
-            className="secondary"
-            disabled={
-              !Number.isInteger(funding) ||
-              funding < 1 ||
-              funding > available.length
-            }
-            onClick={() =>
-              change(E.shuffled(available).slice(0, funding), funding, extras)
-            }
-          >
-            Randomize funded events
-          </button>
-          <div
-            className="event-options selectable"
-            role="group"
-            aria-label="Funded event choices"
-          >
-            {available.map((name) => (
-              <button
-                key={name}
-                aria-pressed={draft.includes(name)}
-                disabled={!draft.includes(name) && draft.length >= funding}
-                onClick={() =>
-                  change(
-                    draft.includes(name)
-                      ? draft.filter((item) => item !== name)
-                      : [...draft, name],
-                    funding,
-                    extras,
-                  )
-                }
-              >
-                <span className="dot event" aria-hidden="true" />
-                {name}
-              </button>
-            ))}
-          </div>
-          <button
-            className="secondary"
-            disabled={
-              !dirty ||
-              draft.length !== funding ||
-              !Number.isInteger(funding) ||
-              funding < 0 ||
-              funding > available.length
-            }
-            onClick={() => {
-              const normalized = available
-                .filter(
-                  (name) =>
-                    !INITIAL_EVENTS.some(
-                      (event) => event.toLowerCase() === name.toLowerCase(),
-                    ),
-                )
-                .join("\n");
-              if (
-                JSON.stringify(draft) === savedSelected &&
-                normalized === savedExtras
-              ) {
-                change(draft, selectedNames.length, savedExtras);
-              } else {
-                act("Save funded event selection", (g) =>
-                  E.setSetupEvents(g, draft, available),
-                );
-              }
-            }}
-          >
-            Save funded events
-          </button>
-          {dirty && (
-            <p className="notice">
-              Save your selection before confirming this step.
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          {g.config.events.length ? (
-            <div className="chips">
-              {g.config.events.map((card) => (
-                <span key={card.id}>
-                  <Dot card={card} />
-                  {card.name}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="muted">No funded events selected.</p>
-          )}
-          <p className="muted">
-            Event selection is locked once starting hands have been recorded.
-          </p>
-        </>
-      )}
     </>
   );
 }
@@ -1848,131 +1392,12 @@ function CharacterSetup({ g, act }: { g: E.Game; act: Action }) {
     </>
   );
 }
-function SpecialSetup({
-  g,
-  act,
-  onDirty,
-}: {
-  g: E.Game;
-  act: Action;
-  onDirty: (dirty: boolean) => void;
-}) {
-  const savedRules = g.config.specialRules ?? "";
-  const savedTasks = (g.config.extraSetupTasks ?? []).join("\n");
-  const savedLimit = String(g.config.handLimit ?? E.DEFAULT_HAND_LIMIT);
-  const [rules, setRules] = useState(savedRules);
-  const [tasks, setTasks] = useState(savedTasks);
-  const [limit, setLimit] = useState(savedLimit);
-  useEffect(() => {
-    setRules(savedRules);
-    setTasks(savedTasks);
-    setLimit(savedLimit);
-    onDirty(false);
-  }, [savedRules, savedTasks, savedLimit, onDirty]);
-  const dirty =
-    rules !== savedRules || tasks !== savedTasks || limit !== savedLimit;
-  function change(nextRules: string, nextTasks: string, nextLimit: string) {
-    setRules(nextRules);
-    setTasks(nextTasks);
-    setLimit(nextLimit);
-    onDirty(
-      nextRules !== savedRules ||
-        nextTasks !== savedTasks ||
-        nextLimit !== savedLimit,
-    );
-  }
+function SpecialSetup({g,act}: {g:E.Game;act:Action}) {
   const confirmed = E.setupProgress(g).extraConfirmed ?? [];
-  return (
-    <>
-      <details className="advanced-options" open={!!savedRules || !!savedTasks}>
-        <summary>Custom rules and extra setup tasks</summary>
-        <p className="muted">
-          Record only rules and changes you've already revealed. Notes will be
-          visible during the guided turn; they don't alter probabilities
-          automatically.
-        </p>
-        <label>
-          Special rules / notes
-          <textarea
-            rows={4}
-            value={rules}
-            placeholder="Enter any rules, exceptions, or ongoing reminders for this game"
-            onChange={(e) => change(e.target.value, tasks, limit)}
-          />
-        </label>
-        <label>
-          Extra physical setup tasks (one per line)
-          <textarea
-            rows={3}
-            value={tasks}
-            placeholder="Add any extra setup actions you need to remember"
-            onChange={(e) => change(rules, e.target.value, limit)}
-          />
-        </label>
-      </details>
-      <label>
-        Hand limit
-        <input
-          type="number"
-          min={1}
-          max={48}
-          value={limit}
-          onChange={(e) => change(rules, tasks, e.target.value)}
-        />
-      </label>
-      <button
-        className="secondary"
-        disabled={
-          !dirty ||
-          !Number.isInteger(Number(limit)) ||
-          Number(limit) < 1 ||
-          Number(limit) > 48
-        }
-        onClick={() => {
-          const nextTasks = tasks
-            .split("\n")
-            .map((task) => task.trim())
-            .filter(Boolean);
-          if (
-            rules.trim() === savedRules &&
-            nextTasks.join("\n") === savedTasks &&
-            String(Number(limit)) === savedLimit
-          ) {
-            setRules(savedRules);
-            setTasks(savedTasks);
-            setLimit(savedLimit);
-            onDirty(false);
-          } else
-            act("Save special setup settings", (g) =>
-              E.setSpecialSetup(g, rules, nextTasks, Number(limit)),
-            );
-        }}
-      >
-        Save special settings
-      </button>
-      {(g.config.extraSetupTasks ?? []).map((task, index) => (
-        <label key={task} className="check">
-          <input
-            type="checkbox"
-            checked={confirmed.includes(index)}
-            disabled={dirty}
-            onChange={() =>
-              act(
-                (confirmed.includes(index)
-                  ? "Reopen extra task: "
-                  : "Confirm extra task: ") + task,
-                (g) => E.toggleExtraSetupTask(g, index),
-              )
-            }
-          />
-          {task}
-        </label>
-      ))}
-      {dirty && (
-        <p className="notice">Save your changes before confirming this step.</p>
-      )}
-    </>
-  );
+  return <>
+    {g.config.specialRules && <p className="special-rule-note">{g.config.specialRules}</p>}
+    {(g.config.extraSetupTasks ?? []).map((task,index) => <label className="check" key={task}><input type="checkbox" checked={confirmed.includes(index)} onChange={() => act("Toggle extra task: " + task, next => E.toggleExtraSetupTask(next,index))} />{task}</label>)}
+  </>;
 }
 function SetupStepCard({
   g,
@@ -1984,7 +1409,6 @@ function SetupStepCard({
   step: E.SetupStep;
 }) {
   const info = SETUP_INFO[step];
-  const [unsaved, setUnsaved] = useState(false);
   const setup = E.setupProgress(g);
   const confirmed = setup.confirmed.includes(step);
   return (
@@ -2003,7 +1427,7 @@ function SetupStepCard({
           ]}
         />
       ) : step === "special-rules" ? (
-        <SpecialSetup g={g} act={act} onDirty={setUnsaved} />
+        <SpecialSetup g={g} act={act} />
       ) : step === "markers" ? (
         <PhysicalReminders
           items={[
@@ -2060,7 +1484,11 @@ function SetupStepCard({
                   ]
             }
           />
-          <SetupEvents g={g} act={act} onDirty={setUnsaved} />
+          <div className="chips">{g.config.events.length ? g.config.events.map(e => <span key={e.id}>{e.name}</span>) : <span>No funded events</span>}</div>
+          {g.config.setupRandomization?.events && g.config.events.length > 0 && E.canChangeSetupEvents(g) && !confirmed && <button className="secondary" onClick={() => act("Regenerate funded events", next => {
+            const catalogue = next.config.eventCatalogue ?? [];
+            E.setSetupEvents(next, E.shuffled(catalogue).slice(0,next.config.events.length), catalogue);
+          })}>Regenerate funded events</button>}
         </>
       ) : step === "starting-hands" ? (
         <StartingHands g={g} act={act} />
@@ -2125,7 +1553,6 @@ function SetupStepCard({
         <button
           className="primary"
           disabled={
-            unsaved ||
             !E.canConfirmSetup(g, step) ||
             (step === "players" && g.config.characters === undefined)
           }
@@ -2150,17 +1577,18 @@ function SetupChecklist({
   current?: E.SetupStep;
   onTab: (tab: SetupTab) => void;
 }) {
-  const confirmed = E.setupProgress(g).confirmed;
+  const steps = E.visibleSetupSteps(g);
+  const confirmed = E.setupProgress(g).confirmed.filter(step => steps.includes(step));
   return (
     <section className="panel">
       <div className="section-head">
         <h2>Setup checklist</h2>
         <span className="pill">
-          {confirmed.length} / {E.SETUP_STEPS.length}
+          {confirmed.length} / {steps.length}
         </span>
       </div>
       <ol className="setup-checklist">
-        {E.SETUP_STEPS.map((step, i) => (
+        {steps.map((step, i) => (
           <li key={step} aria-current={step === current ? "step" : undefined}>
             <button
               className={
@@ -2243,14 +1671,15 @@ function Starting({
   onTab: (tab: SetupTab) => void;
   onFinish: () => void;
 }) {
-  const confirmed = E.setupProgress(g).confirmed;
-  const current = E.SETUP_STEPS.find((step) => !confirmed.includes(step));
+  const steps = E.visibleSetupSteps(g);
+  const confirmed = E.setupProgress(g).confirmed.filter(step => steps.includes(step));
+  const current = steps.find((step) => !confirmed.includes(step));
   const visibleSteps =
     tab === "guided"
       ? current
         ? [current]
         : []
-      : E.SETUP_STEPS.filter((step) => SETUP_INFO[step].tab === tab);
+      : steps.filter((step) => SETUP_INFO[step].tab === tab);
   return (
     <main>
       <section className="game-heading">
@@ -2264,8 +1693,8 @@ function Starting({
         <div className="column">
           {tab === "guided" && current && (
             <div className="setup-step-progress" role="status">
-              Step {E.SETUP_STEPS.indexOf(current) + 1} of{" "}
-              {E.SETUP_STEPS.length} · {confirmed.length} confirmed
+              Step {steps.indexOf(current) + 1} of{" "}
+              {steps.length} · {confirmed.length} confirmed
             </div>
           )}
           {visibleSteps.map((step) => (
@@ -2650,7 +2079,7 @@ function InfectionDrawPanel({
           {digital ? (
             <PhysicalReminders
               items={[
-                "Draw the required infection cards together, then resolve the revealed cities in the displayed order.",
+                "Resolve the revealed cities in the displayed order.",
                 g.cubes
                   ? "Apply the displayed cube placements and marker changes once in draw order."
                   : "Resolve any resulting outbreaks before starting the next turn.",
@@ -3809,7 +3238,7 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
                 )}
                 <button
                   className="primary"
-                  disabled={!!g.cubes?.needsReview}
+                  disabled={!!g.cubes?.needsReview || lossReasons(g).length > 0}
                   onClick={() =>
                     act(
                       "Start " +
@@ -3901,16 +3330,29 @@ export function App({
       };
     }
   });
-  const [configuration, setConfiguration] = useState<Configuration>(() => {
+  const [profileInitial] = useState(() => {
+    const legacyRaw = localStorage.getItem(CONFIGURATION_KEY);
+    let legacy = configurationFromGame(initial.save?.game.config);
     try {
-      const raw = localStorage.getItem(CONFIGURATION_KEY);
-      return raw
-        ? restoreConfiguration(raw)
-        : configurationFromGame(initial.save?.game.config);
-    } catch {
-      return configurationFromGame(initial.save?.game.config);
-    }
+      if (legacyRaw) {
+        const raw = JSON.parse(legacyRaw);
+        const oldGame = initial.save?.game.config;
+        if (oldGame && raw.funding === undefined) {
+          raw.funding = oldGame.events.length;
+          raw.fixedEvents = oldGame.events.map(e => e.name);
+          raw.eventCatalogue = [...new Set([...raw.eventCatalogue, ...raw.fixedEvents])];
+          raw.specialRules = oldGame.specialRules ?? "";
+          raw.extraSetupTasks = oldGame.extraSetupTasks ?? [];
+        }
+        legacy = restoreConfiguration(JSON.stringify(raw));
+      }
+    } catch {}
+    try { return {store:P.restoreProfiles(localStorage.getItem(P.PROFILES_KEY), legacy), error:""}; }
+    catch { return {store:P.restoreProfiles(null, legacy), error:"Saved profiles could not be read. Profile data has not been overwritten."}; }
   });
+  const [profiles, setProfiles] = useState(profileInitial.store);
+  const profile = P.activeProfile(profiles);
+  const configuration = profile.configuration;
   const [recentPlayers, setRecentPlayers] = useState(
     initial.save?.game.config.players ?? ["Player 1", "Player 2"],
   );
@@ -3927,7 +3369,7 @@ export function App({
       | "cubes"
     >("turn"),
     [setupTab, setSetupTab] = useState<SetupTab>(
-      initial.save ? "guided" : "details",
+      "guided",
     ),
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
@@ -3942,32 +3384,21 @@ export function App({
     }
   }, [save, blocked]);
   useEffect(() => {
-    // Persist the one-time requested default upgrade, independently of game data.
+    if (profileInitial.error) { setError(profileInitial.error); return; }
     try {
-      const raw = localStorage.getItem(CONFIGURATION_KEY);
-      if (raw === null)
-        localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(configuration));
-      else {
-        const prior = validateConfiguration(JSON.parse(raw));
-        if (
-          prior.setupRandomization === undefined ||
-          prior.connections === undefined ||
-          (prior.cubeSettings !== undefined &&
-            prior.cubeSettings.autoOutbreaks === undefined)
-        )
-          localStorage.setItem(
-            CONFIGURATION_KEY,
-            JSON.stringify(configuration),
-          );
-      }
-    } catch {
-      setPersisted(false);
-    }
-  }, [configuration]);
-  const saveConfiguration = (next: Configuration) => {
-    localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(next));
-    setConfiguration(next);
+      localStorage.setItem(P.PROFILES_KEY, JSON.stringify(profiles));
+      localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(configuration));
+    } catch { setPersisted(false); }
+  }, [profiles]);
+  const updateProfiles = (next: P.ProfileStore) => {
+    if (profileInitial.error) throw Error(profileInitial.error);
+    localStorage.setItem(P.PROFILES_KEY, JSON.stringify(next));
+    localStorage.setItem(CONFIGURATION_KEY, JSON.stringify(P.activeProfile(next).configuration));
+    setProfiles(next);
   };
+  const saveConfiguration = (next: Configuration, name?: string) => updateProfiles(P.saveProfile(profiles,next,name));
+  const loadProfile = (id: string) => { try { updateProfiles({...profiles,activeId:id}); } catch(e) { setError((e as Error).message); } };
+  const deleteProfile = (id: string) => { try { updateProfiles({activeId:"default",custom:profiles.custom.filter(p => p.id!==id)}); } catch(e) { setError((e as Error).message); } };
   const saveAlertData = (next: A.AlertStore): boolean => {
     try {
       // Acknowledgement must be durably stored before play can resume.
@@ -3996,9 +3427,22 @@ export function App({
       suppressAutomaticSetup.current
     )
       return;
-    const next = E.pendingDigitalSetup(save.game);
-    if (!next) return;
+    const game = save.game;
+    if (lossReasons(game).length) return;
+    const confirmed = E.setupProgress(game).confirmed;
+    const first = E.SETUP_STEPS.find(step => !confirmed.includes(step));
+    const hidden = !game.ready && E.SETUP_STEPS.find(step =>
+      !confirmed.includes(step) && E.automaticSetupStep(game,step) && E.canConfirmSetup(game,step) &&
+      (step === first || (step === "infection-deck" && setupTab === "infection") || (step === "player-deck" && setupTab === "player")));
+    const next = E.pendingDigitalSetup(game);
+    const autoDraw = game.ready && game.config.autoInfectionDraws !== false && E.isDigitalInfection(game) &&
+      game.guide?.phase === "infection" && !game.guide.paused && !game.cubes?.needsReview &&
+      E.digitalRegularDrawTarget(game)>0 && E.infectionCount(game)>0;
+    if (!next && !hidden && !autoDraw) return;
     try {
+      if (autoDraw) setSave(E.commit(save,"Automatically draw infection cards",E.drawDigitalInfectionPhase));
+      else if (hidden) setSave(E.commit(save,"Automatically confirm setup: " + hidden, g => E.confirmSetupStep(g,hidden)));
+      else
       if (next === "initial-infections")
         setSave(
           E.commit(
@@ -4019,7 +3463,7 @@ export function App({
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [save, blocked, alertBlocked, pendingAlerts.length]);
+  }, [save, blocked, alertBlocked, pendingAlerts.length, setupTab]);
   const act: Action = (label, fn) => {
     if (!save || alertBlocked || pendingAlerts.length) return;
     try {
@@ -4034,18 +3478,13 @@ export function App({
     if (!save || !save.history.length || alertBlocked || pendingAlerts.length)
       return;
     let target = index ?? save.history.length - 1;
-    // Undo an automatic result together with the immediately preceding deck
-    // acknowledgement, so the same saved draw is reused when reconfirmed.
-    if (index === undefined && target > 0) {
-      const label = save.history[target].label;
-      const previous = save.history[target - 1].label;
-      if (
-        (label === "Automatically generate initial infections" &&
-          previous === "Setup confirmed: Prepare the infection deck") ||
-        (label === "Automatically generate starting hands" &&
-          previous === "Setup confirmed: Prepare the player deck")
-      )
-        target--;
+    // Auto transitions belong to the user action that triggered them.
+    if (index === undefined) {
+      if (save.history[target].label.startsWith("Automatically ")) {
+        while (target > 0 && save.history[target-1].label.startsWith("Automatically ")) target--;
+        const previous = save.history[target-1]?.label;
+        if (previous?.startsWith("Setup confirmed: ") || previous === "Confirm hand sizes; begin infections") target--;
+      }
     }
     suppressAutomaticSetup.current = true;
     setSave(E.rewind(save, target));
@@ -4075,26 +3514,6 @@ export function App({
       ...(g ? E.playerCards(g.config).map((c) => c.name) : []),
     ]),
   ].sort((a, b) => a.localeCompare(b));
-  const saveGameDetails = (config: E.Config) => {
-    const setup = g && E.setupProgress(g);
-    const hasProgress =
-      !!g &&
-      (!!save?.history.length ||
-        g.hands.some((hand) => hand.length > 0) ||
-        g.initialDrawn > 0 ||
-        !!setup?.confirmed.length ||
-        !!setup?.order.length ||
-        !!setup?.extraConfirmed?.length ||
-        E.getCharacterAssignments(g).some(Boolean));
-    if (
-      hasProgress &&
-      !confirm(
-        "Saving changed game details will restart setup and clear recorded cards, setup choices, confirmations, and undo history. Continue?",
-      )
-    )
-      return;
-    start(config);
-  };
   const reset = () => {
     if (
       g &&
@@ -4109,7 +3528,7 @@ export function App({
         localStorage.removeItem(E.STORAGE_KEY);
         setRecentPlayers(g.config.players);
         setSave(null);
-        setSetupTab("details");
+        setSetupTab("guided");
         setTab("turn");
         setError("");
       } catch {
@@ -4224,6 +3643,11 @@ export function App({
           </p>
         </div>
       )}
+      {g && lossReasons(g).length > 0 && <div className="alert-wrap"><section className="loss-banner" role="alert">
+        <h2>Game over — loss detected</h2>
+        <ul>{lossReasons(g).map(reason => <li key={reason}>{reason}</li>)}</ul>
+        <p>Automatic draws have stopped. Undo or correct an inaccurate observation; reset when finished.</p>
+      </section></div>}
       {g?.cubes?.needsReview && (
         <div className="alert-wrap">
           <div className="notice pending">
@@ -4257,7 +3681,7 @@ export function App({
                   try {
                     localStorage.removeItem(E.STORAGE_KEY);
                     setBlocked(false);
-                    setSetupTab("details");
+                    setSetupTab("guided");
                     setError("");
                   } catch {
                     setError("Could not clear browser storage.");
@@ -4296,7 +3720,7 @@ export function App({
             configured={!!g}
           />
           <ConfigurationForm
-            configuration={configuration}
+            key={profile.id} configuration={configuration} profiles={profiles} onLoad={loadProfile} onDelete={deleteProfile}
             onSave={saveConfiguration}
           />
         </main>
@@ -4308,15 +3732,8 @@ export function App({
           <SetupNavigation tab="cubes" onTab={setSetupTab} />
           <CubePanel g={g} act={act} savedReference={configuration} />
         </main>
-      ) : !g || (!g.ready && setupTab === "details") ? (
-        <GameDetailsForm
-          key={g ? JSON.stringify(g.config) : JSON.stringify(configuration)}
-          initial={g?.config}
-          configuration={configuration}
-          recentPlayers={recentPlayers}
-          onStart={saveGameDetails}
-          onTab={setSetupTab}
-        />
+      ) : !g ? (
+        <NewGameSetup key={profile.id} profileName={profile.name} configuration={configuration} recentPlayers={recentPlayers} onStart={start} onTab={setSetupTab} />
       ) : !g.ready ? (
         <Starting
           g={g}
@@ -4462,7 +3879,7 @@ export function App({
             />
           ) : tab === "configuration" ? (
             <ConfigurationForm
-              configuration={configuration}
+              key={profile.id} configuration={configuration} profiles={profiles} onLoad={loadProfile} onDelete={deleteProfile}
               onSave={saveConfiguration}
             />
           ) : (

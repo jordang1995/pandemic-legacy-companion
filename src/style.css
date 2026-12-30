@@ -1700,3 +1700,16 @@ footer {
     padding: 12px;
   }
 }
+
+.profile-controls { display:grid; grid-template-columns:minmax(160px,1fr) minmax(160px,1fr) auto auto; gap:12px; align-items:end; }
+.profile-controls label { margin:0; }
+.profile-panel { grid-column:1/-1; }
+.new-game-players { max-width:760px; }
+.new-game-player-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap: 12px; }
+.cube-count-change { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.special-rule-note { white-space:pre-wrap; }
+.loss-banner { background:#fbe8e6; border:1px solid #df9c93; color:#912f28; border-radius:12px; padding:18px 22px; }
+.loss-banner h2 { margin:0 0 8px; font-size:1.35rem; }
+.loss-banner ul { margin:8px 0; padding-left:22px; }
+.loss-banner p { margin:8px 0 0; }
+@media(max-width:780px) { .profile-controls,.new-game-player-grid {grid-template-columns:1fr;} }

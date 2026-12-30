@@ -5,6 +5,7 @@ import { DEFAULT_CITIES } from "./cityCatalogue";
 import { graphDefaults } from "./connectionCatalogue";
 import type { CityConnection } from "./connections";
 import { INITIAL_EVENTS } from "./eventCatalogue";
+import { defaultLossSettings, type LossSettings } from "./loss";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 
 export const CONFIGURATION_KEY = "deck-companion-configuration-v1";
@@ -13,6 +14,7 @@ export const defaultSetupRandomization = (): E.SetupRandomization => ({
   characters: true,
   order: true,
 });
+export const defaultStartingHands = () => ({ 2: 4, 3: 3, 4: 2 });
 export type Configuration = {
   cities: E.City[];
   connections?: CityConnection[];
@@ -26,6 +28,13 @@ export type Configuration = {
   playerMode?: E.Config["playerMode"];
   cubeSettings?: E.Config["cubeSettings"];
   setupRandomization?: E.SetupRandomization;
+  funding?: number;
+  fixedEvents?: string[];
+  startingHands?: Record<number, number>;
+  specialRules?: string;
+  extraSetupTasks?: string[];
+  autoInfectionDraws?: boolean;
+  lossSettings?: LossSettings;
 };
 const unique = (names: readonly string[]) =>
   names.filter(
@@ -36,7 +45,7 @@ const unique = (names: readonly string[]) =>
   );
 
 // Older saves stored catalogues inside the game. Recover those without
-// treating the last game's event choices, roles, rules or order as defaults.
+// carrying forward configured rules and revealed catalogues, not turn order or roles.
 export function configurationFromGame(game?: E.Config): Configuration {
   const cities =
     game?.cities ??
@@ -70,13 +79,25 @@ export function configurationFromGame(game?: E.Config): Configuration {
     playerMode: "digital",
     setupRandomization: defaultSetupRandomization(),
     cubeSettings: B.defaultCubeSettings(9),
+    funding: game?.events.length ?? 0,
+    fixedEvents: game?.events.map(e => e.name) ?? [],
+    startingHands: defaultStartingHands(),
+    specialRules: game?.specialRules ?? "",
+    extraSetupTasks: game?.extraSetupTasks ?? [],
+    autoInfectionDraws: true,
+    lossSettings: defaultLossSettings(),
   };
 }
 
 export function newGameConfig(
   config: Configuration,
   players = ["Player 1", "Player 2"],
+  randomize = false,
 ): E.Config {
+  const funding = config.funding ?? 0;
+  const names = (config.setupRandomization?.events !== false
+    ? (randomize ? E.shuffled(config.eventCatalogue) : config.eventCatalogue).slice(0, funding)
+    : config.fixedEvents ?? []);
   return {
     ...structuredClone(config),
     infectionMode: config.infectionMode ?? "digital",
@@ -86,8 +107,12 @@ export function newGameConfig(
     ),
     players: [...players],
     handSize:
-      ({ 2: 4, 3: 3, 4: 2 } as Record<number, number>)[players.length] ?? 4,
-    events: [],
+      (config.startingHands ?? defaultStartingHands() as Record<number, number>)[players.length] ?? 4,
+    events: names.map((name, i) => {
+      let id = "event-" + i;
+      while (config.cities.some(city => city.id === id)) id = "_" + id;
+      return { id, name };
+    }),
   };
 }
 
@@ -103,10 +128,11 @@ export function validateConfiguration(config: Configuration): Configuration {
     config.characters.every((name) => config.characterCatalogue.includes(name)),
     "Available characters must be in the character catalogue.",
   );
-  E.validateConfig({
-    ...newGameConfig(config),
-    setupRandomization: config.setupRandomization,
-  });
+  const funding = config.funding ?? 0;
+  E.assert(Number.isInteger(funding) && funding >= 0 && funding <= config.eventCatalogue.length, "Funding must be within the event catalogue size.");
+  const fixed = config.fixedEvents ?? [];
+  E.assert(Array.isArray(fixed) && new Set(fixed).size === fixed.length && (config.setupRandomization?.events !== false || (fixed.length === funding && fixed.every(name => config.eventCatalogue.includes(name)))), "Choose exactly the configured funding number of available events.");
+  for (const count of [2, 3, 4]) E.validateConfig(newGameConfig(config, Array.from({length: count}, (_, i) => "Player " + (i+1))));
   return config;
 }
 
@@ -115,6 +141,7 @@ export function validateConfiguration(config: Configuration): Configuration {
 export function restoreConfiguration(raw: string): Configuration {
   const prior = validateConfiguration(JSON.parse(raw));
   const withConnections = {
+    funding: 0, fixedEvents: [], startingHands: defaultStartingHands(), specialRules: "", extraSetupTasks: [], autoInfectionDraws: true, lossSettings: defaultLossSettings(),
     ...prior,
     connections: prior.connections ?? graphDefaults(prior.cities) ?? [],
     cubeSettings: prior.cubeSettings

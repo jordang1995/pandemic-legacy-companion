@@ -40,13 +40,9 @@ afterEach(() => {
 describe("saved automatic setup preferences", () => {
   it("starts a new installation with automatic cube placement and both digital decks, randomly selects exact funding, roles and order", () => {
     const view = render(<App />);
-    expect(
-      mode("Infection deck mode", "Digital deck").getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(
-      mode("Player deck mode", "Digital deck").getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(screen.queryByLabelText("Blue cube supply")).toBeNull();
+    fireEvent.click(button("Configuration"));
+    expect(mode("Default infection deck mode","Digital deck").getAttribute("aria-pressed")).toBe("true");
+    expect(mode("Default player deck mode","Digital deck").getAttribute("aria-pressed")).toBe("true");
     const defaults = preferences();
     expect(defaults.cubeSettings).toEqual(B.defaultCubeSettings(9));
     expect(defaults.setupRandomization).toEqual({
@@ -57,23 +53,12 @@ describe("saved automatic setup preferences", () => {
     fireEvent.change(screen.getByLabelText("Funding / selected events"), {
       target: { value: 4 },
     });
-    const group = within(
-      screen.getByRole("group", { name: "Funded event choices" }),
-    );
-    const selected = group
-      .getAllByRole("button", { pressed: true })
-      .map((b) => b.textContent);
-    expect(selected).toHaveLength(4);
-    expect(new Set(selected).size).toBe(4);
-    // Players can override the automatically chosen set.
-    fireEvent.click(group.getByRole("button", { name: selected[0]! }));
-    const replacement = INITIAL_EVENTS.find(
-      (name) => !selected.includes(name),
-    )!;
-    fireEvent.click(group.getByRole("button", { name: replacement }));
-    fireEvent.click(button("Confirm game details"));
+    fireEvent.click(button("Save configuration"));
+    fireEvent.click(button("Guided setup"));
+    expect(screen.queryByLabelText("Funding / selected events")).toBeNull();
+    fireEvent.click(button("Begin setup"));
     const save = stored();
-    expect(save.game.config.events.map((e) => e.name)).toContain(replacement);
+    expect(new Set(save.game.config.events.map(e => e.name)).size).toBe(4);
     expect(save.game.config.events).toHaveLength(4);
     expect(save.game.digitalPlayer).toBeTruthy();
     expect(save.game.digitalInfection).toBeTruthy();
@@ -90,20 +75,11 @@ describe("saved automatic setup preferences", () => {
     view.unmount();
     render(<App />);
     expect(stored()).toEqual(save);
-    // Funded-event setup also automatically adjusts the selection when funding changes.
-    fireEvent.click(button("Player deck setup"));
-    fireEvent.change(screen.getByLabelText("Funding / selected events"), {
-      target: { value: 2 },
-    });
-    expect(
-      within(
-        screen.getByRole("group", { name: "Funded event choices" }),
-      ).getAllByRole("button", { pressed: true }),
-    ).toHaveLength(2);
-    fireEvent.click(button("Save funded events"));
-    expect(stored().game.config.events).toHaveLength(2);
-    expect(stored().game.setup?.order).toEqual(save.game.setup?.order);
-    expect(E.getCharacterAssignments(stored().game)).toEqual(assigned);
+    fireEvent.click(button("Configuration"));
+    fireEvent.change(screen.getByLabelText("Funding / selected events"), {target:{value:2}});
+    fireEvent.click(button("Save configuration"));
+    expect(stored().game.config.events).toHaveLength(4);
+    expect(preferences().funding).toBe(2);
   });
 
   it("persists independent opt-outs, keeps all default controls in Configuration, and does not reroll on reset of configuration", () => {
@@ -124,20 +100,20 @@ describe("saved automatic setup preferences", () => {
     });
     cleanup();
     render(<App />);
-    fireEvent.change(screen.getByLabelText("Funding / selected events"), {
-      target: { value: 1 },
-    });
+    fireEvent.click(button("Configuration"));
+    fireEvent.change(screen.getByLabelText("Funding / selected events"), {target:{value:1}});
     expect(screen.getByText("0 / 1 selected")).toBeTruthy();
     fireEvent.click(button("Forecast"));
-    fireEvent.click(button("Confirm game details"));
+    fireEvent.click(button("Save configuration"));
+    fireEvent.click(button("Guided setup"));
+    fireEvent.click(button("Begin setup"));
     expect(stored().game.digitalPlayer).toBeUndefined();
     expect(stored().game.cubes).toBeUndefined();
     expect(E.getCharacterAssignments(stored().game)).toEqual([null, null]);
     expect(stored().game.setup!.order).toHaveLength(2);
     fireEvent.click(button("Reset"));
-    expect(
-      mode("Player deck mode", "Physical deck").getAttribute("aria-pressed"),
-    ).toBe("true");
+    fireEvent.click(button("Configuration"));
+    expect(mode("Default player deck mode","Physical deck").getAttribute("aria-pressed")).toBe("true");
     expect(preferences().setupRandomization?.characters).toBe(false);
     expect(preferences().cubeSettings).toBeUndefined();
   });
@@ -184,7 +160,7 @@ describe("saved automatic setup preferences", () => {
     render(<App />);
     const original = preferences();
     expect(original.connections).toHaveLength(93);
-    fireEvent.click(button("Confirm game details"));
+    fireEvent.click(button("Begin setup"));
     const game = stored();
     fireEvent.click(button("Configuration"));
     fireEvent.click(screen.getByText("Review or edit connections"));
@@ -219,7 +195,7 @@ describe("saved automatic setup preferences", () => {
     );
     expect(stored()).toEqual(game);
     fireEvent.click(button("Reset"));
-    fireEvent.click(button("Confirm game details"));
+    fireEvent.click(button("Begin setup"));
     expect(stored().game.config.connections).toEqual(edited.connections);
   });
 });

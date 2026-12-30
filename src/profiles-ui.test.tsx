@@ -1,0 +1,64 @@
+// @vitest-environment jsdom
+import React from "react";
+import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
+import {cleanup,fireEvent,render,screen} from "@testing-library/react";
+import {App} from "./main";
+import * as E from "./engine";
+import * as B from "./cubes";
+import * as P from "./profiles";
+import {configurationFromGame,newGameConfig, CONFIGURATION_KEY} from "./configuration";
+const click=(name:string)=>fireEvent.click(screen.getByRole("button",{name}));
+const stored=()=>E.restore(localStorage.getItem(E.STORAGE_KEY)!);
+beforeEach(()=>{localStorage.clear();vi.spyOn(window,"confirm").mockReturnValue(true);});
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
+describe("profiles and simplified guided setup",()=>{
+  it("saves, loads, deletes profiles across reload, preserves the current game, and restores built-ins",()=>{
+    const view=render(<App/>);
+    click("Configuration");
+    const select=(id:string)=>fireEvent.change(screen.getByLabelText("Active profile"),{target:{value:id}});
+    select("funded");
+    expect((screen.getByLabelText("Funding / selected events") as HTMLInputElement).value).toBe("4");
+    fireEvent.change(screen.getByLabelText("Default hand limit"),{target:{value:6}});
+    fireEvent.change(screen.getByLabelText("Special rules / notes"),{target:{value:"Remember our token."}});
+    fireEvent.change(screen.getByLabelText("New profile name"),{target:{value:"Our campaign"}});
+    click("Save as new profile");
+    const saved=JSON.parse(localStorage.getItem(P.PROFILES_KEY)!) as P.ProfileStore;
+    expect(P.activeProfile(saved).name).toBe("Our campaign");
+    click("Guided setup"); click("Begin setup");
+    const game=stored();
+    expect(game.game.config.handLimit).toBe(6);
+    expect(game.game.config.events).toHaveLength(4);
+    expect(game.game.config.specialRules).toBe("Remember our token.");
+    click("Configuration"); select("default");
+    expect((screen.getByLabelText("Default hand limit") as HTMLInputElement).value).toBe("7");
+    expect(stored()).toEqual(game);
+    view.unmount();render(<App/>);click("Configuration");select(saved.activeId);
+    expect((screen.getByLabelText("Default hand limit") as HTMLInputElement).value).toBe("6");
+    click("Delete profile");
+    expect(JSON.parse(localStorage.getItem(P.PROFILES_KEY)!).custom).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem(CONFIGURATION_KEY)!).handLimit).toBe(7);
+    expect(stored()).toEqual(game);
+  });
+  it("automatically prepares digital decks and draws infections without redundant steps",()=>{
+    render(<App/>);click("Begin setup");
+    expect(screen.queryByRole("button",{name:"Game details"})).toBeNull();
+    click("Confirm board ready");click("Confirm markers ready");click("Confirm players ready");
+    expect(stored().game.initialDrawn).toBe(9);
+    expect(screen.queryByRole("button",{name:"Confirm infection deck ready"})).toBeNull();
+    click("Confirm initial infections");
+    expect(stored().game.hands.flat()).toHaveLength(8);
+    expect(screen.queryByRole("button",{name:"Confirm player deck ready"})).toBeNull();
+    click("Confirm starting hands");
+    expect(screen.queryByRole("button",{name:"Confirm epidemic piles ready"})).toBeNull();
+    click("Confirm turn order");click("Start tracking");
+    expect(stored().game.ready).toBe(true);
+  });
+  it("displays an outbreak loss message and Undo clears it",()=>{
+    const c={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:0,cubeSettings:B.defaultCubeSettings(0)};
+    const game=E.init(c);E.finishSetup(game);B.setOutbreakCount(game,7);
+    localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game,history:[]}));
+    render(<App/>);click("Cubes");click("Increase outbreak marker");
+    expect(screen.getByRole("heading",{name:"Game over — loss detected"})).toBeTruthy();
+    click("↶ Undo");expect(screen.queryByRole("heading",{name:"Game over — loss detected"})).toBeNull();
+  });
+});

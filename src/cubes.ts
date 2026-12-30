@@ -18,7 +18,7 @@ export type CubeSettings = {
   autoOutbreaks?: boolean;
 };
 export type CubeResolutionStep =
-  | { kind: "place"; city: string; amount: number }
+  | { kind: "place"; city: string; amount: number; before?: number; after?: number }
   | { kind: "outbreak"; city: string };
 export type CubePlacement = {
   city: string;
@@ -29,6 +29,9 @@ export type CubePlacement = {
   result: "placed" | "outbreak" | "limit" | "supply" | "deferred";
   steps?: CubeResolutionStep[];
   shortageCity?: string;
+  before?: number;
+  after?: number;
+  supplyFailure?: true;
 };
 export type CubeTracker = {
   cities: Record<string, Partial<Record<Color, number>>>;
@@ -275,7 +278,7 @@ function projectOverflow(
     }
     if (placed > 0) {
       cities[city] = { ...cities[city], [color]: existing + placed };
-      steps.push({ kind: "place", city, amount: placed });
+      steps.push({ kind: "place", city, amount: placed, before: existing, after: existing + placed });
       supply -= placed;
     }
     if (amount > placed) {
@@ -324,6 +327,7 @@ export function recordCubePlacement(
     placed: 0,
     result: "placed",
   };
+  const before = cubeCount(g, id, city.color);
   if (board.needsReview) placement.result = "deferred";
   else if (cubeCount(g, id, city.color) + requested > settings.cityLimit) {
     if (!automaticOutbreaks(g)) placement.result = "limit";
@@ -347,6 +351,11 @@ export function recordCubePlacement(
     changeCubeCount(g, id, city.color, requested);
     placement.placed = requested;
   }
+  if (placement.result === "placed" || placement.result === "outbreak") {
+    placement.before = before;
+    placement.after = cubeCount(g, id, city.color);
+  }
+  if (placement.result === "supply") placement.supplyFailure = true;
   if (placement.result !== "placed" && placement.result !== "outbreak")
     board.needsReview = true;
   board.placements.push(placement);
