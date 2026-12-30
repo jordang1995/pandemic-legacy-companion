@@ -265,3 +265,68 @@ describe("explicit research station construction",()=>{
     expect(M.simulateJourney(g,route.steps).game.boardState!.locations[0]).toBe(paris);
   });
 });
+
+describe("goal-based construction routes",()=>{
+  it("reserves the construction action and city card instead of flying away that card",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta"),chicago=city(g,"Chicago"),paris=city(g,"Paris");
+    g.config.connections=[[atlanta,chicago]];
+    // Chicago's card can be used to fly there OR build, but cannot do both.
+    const routes=M.buildJourneyOptions(g,0).destinations.get(chicago)!;
+    const route=routes.find(r=>r.cost===2&&r.cards.length===1)!;
+    expect(route.steps.map(s=>s.method)).toEqual(["road","build"]);
+    expect(route.cards).toEqual([chicago]);
+    expect(routes.some(r=>r.steps[0].method==="direct"&&r.cards.includes(chicago))).toBe(false);
+    // Paris is reachable by a one-action direct flight, but not buildable by it.
+    const parisRoutes=M.buildJourneyOptions(g,0).destinations.get(paris)!;
+    expect(parisRoutes.some(r=>r.steps[0].method==="charter"&&r.cards.includes(atlanta)&&r.cards.includes(paris))).toBe(true);
+    expect(parisRoutes.every(r=>new Set(r.cards).size===r.cards.length)).toBe(true);
+    const saved=E.commit(save(g),"Travel & build",n=>M.applyJourney(n,route.steps));
+    expect(saved.history).toHaveLength(1);
+    expect(saved.game.boardState!.locations[0]).toBe(chicago);
+    expect(H.buildingCount(saved.game,H.RESEARCH_STATION,chicago)).toBe(1);
+    expect(T.actionSummary(saved.game)?.spent).toBe(2);
+    expect(E.rewind(saved,0).game).toEqual(g);
+    T.correctActionBudget(g,3,0);
+    expect(M.buildJourneyOptions(g,0).destinations.has(chicago)).toBe(false);
+    T.grantBonusActions(g,1);
+    expect(M.buildJourneyOptions(g,0).destinations.has(chicago)).toBe(true);
+  });
+  it("offers each relocation option with the final construction and computes the resulting inventory",()=>{
+    const g=setup(),chicago=city(g,"Chicago"),atlanta=city(g,"Atlanta"),paris=city(g,"Paris");
+    g.config.connections=[[atlanta,chicago]];
+    H.constructBuilding(g,H.RESEARCH_STATION,paris);
+    g.config.buildingSettings!.types.find(t=>t.id===H.RESEARCH_STATION)!.supply=2;
+    const routes=M.buildJourneyOptions(g,0).destinations.get(chicago)!.filter(r=>r.cost===2&&r.cards.length===1);
+    expect(routes.map(r=>r.steps.at(-1)!.relocateFrom)).toEqual(expect.arrayContaining([atlanta,paris]));
+    const choice=routes.find(r=>r.steps.at(-1)!.relocateFrom===atlanta)!;
+    const preview=M.simulateJourney(g,choice.steps);
+    expect(H.buildingCount(g,H.RESEARCH_STATION,atlanta)).toBe(1);
+    expect(H.buildingCount(preview.game,H.RESEARCH_STATION,atlanta)).toBe(0);
+    expect(M.stationDistances(preview.game,chicago).map(d=>d.city)).toEqual([paris]);
+    // A travel-boundary notification must stop before the final build.
+    const next=E.commit(save(g),"Travel & build",n=>M.applyJourney(n,choice.steps,false,state=>state.boardState!.locations[0]===chicago));
+    expect(H.buildingCount(next.game,H.RESEARCH_STATION,chicago)).toBe(0);
+    expect(next.game.hands[0]).toContain(chicago);
+    expect(next.game.guide!.journeyInterrupted).toBe(true);
+  });
+  it("handles standalone construction through the same planner without invalidating saved receipts",()=>{
+    const g=setup(),chicago=city(g,"Chicago");R.setPlayerLocation(g,0,chicago);
+    T.correctActionBudget(g,3,0);
+    const route=M.buildJourneyOptions(g,0).destinations.get(chicago)![0];
+    expect(route.cost).toBe(1);
+    const next=E.commit(save(g),"Build here",n=>M.applyJourney(n,route.steps));
+    expect(next.game.guide!.lastMovement?.method).toBe("build");
+    expect(next.game.guide!.lastJourney).toBeUndefined();
+    expect(E.restore(JSON.stringify(next))).toEqual(next);
+    expect(M.buildJourneyOptions(next.game,0).destinations.size).toBe(0);
+  });
+  it("measures shortest road-link distances, excluding the candidate itself and reporting disconnected stations",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta"),chicago=city(g,"Chicago"),montreal=city(g,"Montreal"),paris=city(g,"Paris");
+    H.constructBuilding(g,H.RESEARCH_STATION,paris);
+    g.config.connections=[[atlanta,chicago],[chicago,montreal]];
+    expect(M.stationDistances(g,montreal)).toEqual([{city:atlanta,links:2},{city:paris,links:null}]);
+    expect(M.stationDistances(g,atlanta)).toEqual([{city:paris,links:null}]);
+    R.setPanic(g,chicago,5);
+    expect(M.stationDistances(g,montreal)[0].links).toBe(2);
+  });
+});

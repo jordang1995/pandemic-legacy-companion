@@ -2056,3 +2056,24 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .movement-unreachable { opacity:.75;background:#f3f6f5;align-items:center; }
 .movement-unreachable > span { font-size:.85rem; }
 .movement-build { display:grid;gap:6px;padding:10px;border-radius:9px;background:#eaf5ef;border:1px solid #c2dfd2; }
+
+/* A goal-based action selector keeps construction separate from travel. */
+.action-view-tabs { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:4px;background:#edf2ef;border-radius:10px; }
+.action-view-tabs button { border:1px solid transparent;background:transparent;color:var(--muted);font-weight:650;min-width:0;padding:10px; }
+.action-view-tabs button[aria-pressed="true"] { background:#fff;border-color:#b8d7cd;color:var(--teal);box-shadow:0 1px 3px #163b3012; }
+.build-planner { display:grid;gap:12px;min-width:0; }
+.build-station-pool { display:grid;gap:8px;padding:12px;border:1px solid #c2dfd2;border-radius:10px;background:#f3faf6;min-width:0; }
+.build-pool-top { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap; }
+.build-pool-top > strong { font-size:1.2rem;text-align:right;color:var(--teal); }
+.build-pool-top small { display:block;font-size:.78rem;color:var(--muted);font-weight:400; }
+.build-station-locations { display:flex;gap:5px;flex-wrap:wrap; }
+.build-station-pool .building-meter { width:100%; }
+.build-city { grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); }
+.build-distance-summary { display:grid;gap:3px;font-size:.75rem;color:var(--muted);overflow-wrap:anywhere; }
+.build-distance-summary summary { cursor:pointer; }
+.build-distance-summary strong { display:inline;font-weight:600; }
+.build-distances { display:grid;gap:4px;font-size:.8rem; }
+.build-distances > div { display:flex;align-items:baseline;justify-content:space-between;gap:7px;flex-wrap:wrap; }
+.build-distances > div > strong { text-align:right; }
+.build-preview-stations { display:grid;gap:8px;min-width:0; }
+@media(max-width:600px) { .build-city { grid-template-columns:minmax(0,1fr); } }

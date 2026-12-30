@@ -139,9 +139,16 @@ const subset=(a:Set<string>,b:Set<string>)=>[...a].every(c=>b.has(c));
  * preserve distinct card sets and materially different Medic arrivals, even
  * when they have the same numeric cost. */
 export function journeyOptions(g:E.Game,player:number):JourneySearch{
+  return searchRoutes(g,player,"travel");
+}
+export function buildJourneyOptions(g:E.Game,player:number):JourneySearch{
+  return searchRoutes(g,player,"build");
+}
+function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"):JourneySearch{
   const destinations=new Map<string,Journey[]>();
   const actor=g.guide?.player,origin=g.boardState?.locations[player],remaining=T.actionSummary(g)?.remaining??0;
-  if(actor===undefined||!origin||remaining<2||!T.canRecordActions(g)||!movablePlayers(g).includes(player))return {destinations,limited:false};
+  if(actor===undefined||!origin||remaining<(goal==="build"?1:2)||!T.canRecordActions(g)||!movablePlayers(g).includes(player)||(goal==="build"&&actor!==player))return {destinations,limited:false};
+  if(goal==="build"&&(!g.buildings||!g.config.buildingSettings?.types.some(t=>t.id===H.RESEARCH_STATION&&t.supply>0)))return {destinations,limited:false};
   const medicSites=new Set<string>();
   if(movementSettings(g).medicArrival&&role(g,player,"medic")&&B.reliableCubes(g)){
     for(const c of g.config.cities)if(E.COLORS.some(color=>g.boardState!.diseases[color]==="cured"&&B.cubeCount(g,c.id,color)>0))medicSites.add(c.id);
@@ -167,6 +174,18 @@ export function journeyOptions(g:E.Game,player:number):JourneySearch{
       if(!state.active)continue;
       const view:E.Game={...g,buildings:state.buildings,hands:g.hands.map((hand,p)=>p===actor?hand.filter(id=>!state.spent.has(id)):hand),
         boardState:{...g.boardState!,locations:g.boardState!.locations.map((id,p)=>p===player?state.city:id)}};
+      if(goal==="build"){
+        for(const option of buildOptions(view,player)){
+          if(++attempts>JOURNEY_SEARCH_LIMIT){limited=true;break search;}
+          const step:MovementStep={method:"build",player,from:state.city,to:state.city,cards:option.eligibleCards,...(option.relocateFrom?{relocateFrom:option.relocateFrom}:{})};
+          const steps=[...state.steps,step],route:Journey={player,from:origin,to:state.city,steps,cost:steps.length,cards:steps.flatMap(s=>s.cards)};
+          const plans=destinations.get(state.city)??[];
+          plans.push(route);destinations.set(state.city,plans);
+        }
+        // Reserve one action for construction, and never spend the final
+        // action just reaching a city where a station cannot yet be placed.
+        if(depth+1>=remaining)continue;
+      }
       for(const option of movementOptions(view,player)){
         for(const cards of payments(option.eligibleCards,option.cardCount)){
           add(state,[{method:option.method,player,from:state.city,to:option.to,cards}]);
@@ -175,7 +194,7 @@ export function journeyOptions(g:E.Game,player:number):JourneySearch{
       }
       // A station is useful for travel when followed by a shuttle. Expand that
       // pair together, not arbitrary construction detours with no travel benefit.
-      if(depth+2>remaining||H.buildingCount(view,H.RESEARCH_STATION,state.city)>0)continue;
+      if(depth+2+(goal==="build"?1:0)>remaining||H.buildingCount(view,H.RESEARCH_STATION,state.city)>0)continue;
       for(const option of buildOptions(view,player)){
         const buildings=structuredClone(view.buildings!);
         const after:E.Game={...view,buildings,hands:view.hands.map((hand,p)=>p===actor?hand.filter(id=>!option.eligibleCards.includes(id)):hand)};
@@ -188,6 +207,10 @@ export function journeyOptions(g:E.Game,player:number):JourneySearch{
       }
     }
   }
+  if(goal==="build"){
+    for(const routes of destinations.values())routes.sort((a,b)=>a.cost-b.cost||a.cards.length-b.cards.length);
+    return {destinations,limited};
+  }
   for(const [city,states] of byCity){
     if(city===origin)continue;
     const routes=states.filter(s=>s.active&&s.steps.length>=2).map(s=>({player,from:origin,to:city,steps:s.steps,cost:s.steps.length,cards:s.steps.flatMap(step=>step.cards)}));
@@ -197,10 +220,25 @@ export function journeyOptions(g:E.Game,player:number):JourneySearch{
   return {destinations,limited};
 }
 
+/** Shortest distance in recorded undirected road links, not a legal route
+ * cost. Exclude the site itself; no inferred or straight-line distances. */
+export function stationDistances(g:E.Game,city:string):{city:string;links:number|null}[]{
+  const distances=new Map<string,number>([[city,0]]),queue=[city];
+  for(let i=0;i<queue.length;i++){
+    const from=queue[i],d=distances.get(from)!;
+    for(const to of neighbors(g.config.connections,from))if(!distances.has(to)){
+      distances.set(to,d+1);queue.push(to);
+    }
+  }
+  return [...new Set(g.buildings?.placements.filter(p=>p.type===H.RESEARCH_STATION&&p.count>0&&p.city!==city).map(p=>p.city)??[])]
+    .map(id=>({city:id,links:distances.get(id)??null}))
+    .sort((a,b)=>(a.links??Infinity)-(b.links??Infinity)||g.config.cities.findIndex(c=>c.id===a.city)-g.config.cities.findIndex(c=>c.id===b.city));
+}
+
 /** Revalidate every hop against the evolving state before publishing any
  * change. All consequences and card payments form a single undo entry. */
 export function simulateJourney(g:E.Game,steps:MovementStep[],permission=false,interrupt?:(g:E.Game)=>boolean):{game:E.Game;results:MovementResult[]}{
-  E.assert(steps.length>=2,"Choose a journey with at least two moves.");
+  E.assert(steps.length>=2||(steps.length===1&&steps[0].method==="build"),"Choose a journey with at least two moves or a construction action.");
   E.assert(T.canRecordActions(g),"Movement requires an active action phase.");
   E.assert(steps.length<=(T.actionSummary(g)?.remaining??0),"Not enough actions remaining.");
   E.assert(steps.every((s,i)=>s.player===steps[0].player&&(i===0||s.from===steps[i-1].to)),"A journey must move one pawn along consecutive cities.");
@@ -214,7 +252,7 @@ export function simulateJourney(g:E.Game,steps:MovementStep[],permission=false,i
       break;
     }
   }
-  game.guide!.lastJourney=results;
+  if(results.length>=2||game.guide!.journeyInterrupted)game.guide!.lastJourney=results;
   return {game,results};
 }
 export function applyJourney(g:E.Game,steps:MovementStep[],permission=false,interrupt?:(g:E.Game)=>boolean){
