@@ -3,6 +3,7 @@
 import * as E from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
+import * as R from "./boardState";
 import { lossReasons } from "./loss";
 
 export type HeldEvent = {player: number; card: E.Card};
@@ -13,6 +14,8 @@ export type EventInput = {
   cubes?: CubeRemoval[];
   observed?: string[];
   reordered?: string[];
+  movePlayer?: number;
+  moveCity?: string;
   buildingCity?: string;
   buildingFrom?: string;
   buildingEligibleConfirmed?: boolean;
@@ -69,6 +72,12 @@ export function playEvent(g: E.Game, player: number, id: string, input: EventInp
       for (const city of ids) E.moveHand(g,player,city,"discard");
       break;
     }
+    case "Airlift":
+      if(g.boardState) {
+        E.assert(input.movePlayer!==undefined && input.moveCity && g.boardState.locations[input.movePlayer]!==input.moveCity,"Choose a pawn and a different destination.");
+        R.setPlayerLocation(g,input.movePlayer,input.moveCity);
+      }
+      break;
     case "Government Grant":
       if (g.buildings) {
         E.assert(input.buildingCity,"Choose a city for the research station.");

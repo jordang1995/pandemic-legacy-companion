@@ -3,6 +3,7 @@
 import type { Color, Game, SetupStep, TurnPhase } from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
+import {DISEASE_STATES,type DiseaseStatus} from "./boardState";
 import { lossReasons } from "./loss";
 import { SYSTEM_NOTIFICATIONS, systemKeys, notificationSettings, type SystemNotificationKey, type NotificationSettings } from "./notificationSettings";
 
@@ -153,6 +154,18 @@ export const METRICS = {
     label: "Cities with buildings",
     read: (g:Game) => g.buildings ? new Set(g.buildings.placements.map(p=>p.city)).size : undefined,
   },
+  curedDiseases: {
+    label: "Diseases cured (including eradicated)",
+    read: (g:Game) => g.boardState && Object.values(g.boardState.diseases).every(s=>s!==null) ? Object.values(g.boardState.diseases).filter(s=>s==="cured"||s==="eradicated").length : undefined,
+  },
+  eradicatedDiseases: {
+    label: "Diseases eradicated",
+    read: (g:Game) => g.boardState && Object.values(g.boardState.diseases).every(s=>s!==null) ? Object.values(g.boardState.diseases).filter(s=>s==="eradicated").length : undefined,
+  },
+  highestPanic: {
+    label: "Highest city panic level",
+    read: (g:Game) => g.boardState && !g.cubes?.needsReview && Object.values(g.boardState.panic).every(n=>n!==null) ? Math.max(...Object.values(g.boardState.panic).map(n=>n!)) : undefined,
+  },
   fundedEvents: {
     label: "Funded events selected",
     read: (g: Game) => g.config.events.length,
@@ -189,6 +202,9 @@ export const COMPARISONS = [
 ] as const;
 export const BUILDING_SCOPES = [["built","Constructed"],["available","Available in pool"],["city","In a city"]] as const;
 export type Condition =
+  | { kind: "player-location"; player: number; city: string }
+  | { kind: "disease-state"; color: Color; state: DiseaseStatus }
+  | { kind: "city-panic"; name: string; comparison: (typeof COMPARISONS)[number][0]; value: number }
   | { kind: "fact"; value: SystemNotificationKey }
   | { kind: "stage"; value: (typeof LIFECYCLE_OPTIONS)[number][0] }
   | { kind: "phase"; value: TurnPhase | "epidemic" | "intensify" | "paused" }
@@ -279,6 +295,9 @@ function validCondition(c: Condition): boolean {
         Number.isSafeInteger(c.value) &&
         c.value >= 0
       );
+    case "player-location": return Number.isInteger(c.player)&&c.player>=1&&c.player<=4&&typeof c.city==="string"&&!!c.city.trim();
+    case "disease-state": return B.CUBE_COLORS.includes(c.color)&&DISEASE_STATES.includes(c.state);
+    case "city-panic": return typeof c.name==="string"&&!!c.name.trim()&&COMPARISONS.some(([key])=>key===c.comparison)&&Number.isSafeInteger(c.value)&&c.value>=0;
     case "building-count":
       return typeof c.name === "string" && !!c.name.trim() &&
         BUILDING_SCOPES.some(([key])=>key===c.scope) &&
@@ -391,14 +410,20 @@ export function matchesCondition(c: Condition, g?: Game): boolean {
               : g.infectionRemoved;
     return ids.includes(card.id);
   }
+  if(c.kind==="disease-state") return g.boardState?.diseases[c.color]===c.state;
+  if(c.kind==="player-location") {
+    const city=g.config.cities.find(city=>city.name.trim().toLowerCase()===c.city.trim().toLowerCase());
+    return !!city&&g.boardState?.locations[c.player-1]===city.id;
+  }
   const city =
-    c.kind === "city-cubes" &&
+    (c.kind === "city-cubes"||c.kind==="city-panic") &&
     g.config.cities.find(
       (city) => city.name.trim().toLowerCase() === c.name.trim().toLowerCase(),
     );
   const buildingType = c.kind==="building-count" && g.buildings && g.config.buildingSettings?.types.find(t=>t.name.trim().toLowerCase()===c.name.trim().toLowerCase());
   const buildingCity = c.kind==="building-count" && c.scope==="city" && g.config.cities.find(city=>city.name.trim().toLowerCase()===c.city?.trim().toLowerCase());
   const value =
+    c.kind === "city-panic" ? (city && !g.cubes?.needsReview ? g.boardState?.panic[city.id]??undefined : undefined) :
     c.kind === "building-count"
       ? buildingType ? c.scope==="built" ? H.builtCount(g,buildingType.id) : c.scope==="available" ? H.availableCount(g,buildingType.id) : buildingCity ? H.buildingCount(g,buildingType.id,buildingCity.id) : undefined : undefined
       : c.kind === "city-cubes"
@@ -585,6 +610,9 @@ export function describeCondition(c: Condition): string {
         " " +
         c.value
       );
+    case "player-location": return "Player "+c.player+" in "+c.city;
+    case "disease-state": return c.color+" disease is "+c.state;
+    case "city-panic": return c.name+" · Panic · "+COMPARISONS.find(([key])=>key===c.comparison)![1].toLowerCase()+" "+c.value;
     case "building-count":
       return c.name + " · " + (c.scope==="city"?c.city:BUILDING_SCOPES.find(([key])=>key===c.scope)![1]) + " · " + COMPARISONS.find(([key])=>key===c.comparison)![1].toLowerCase() + " " + c.value;
     case "metric":

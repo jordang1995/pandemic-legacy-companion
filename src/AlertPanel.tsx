@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import * as A from "./alerts";
 import { CUBE_COLORS } from "./cubes";
+import { DISEASE_STATES } from "./boardState";
 import { Modal } from "./Modal";
 import { SYSTEM_NOTIFICATIONS, systemKeys, notificationSettings, type NotificationSettings, type SystemNotificationKey } from "./notificationSettings";
 import type { Game } from "./engine";
@@ -47,6 +48,9 @@ const CONDITION_TYPES = [
   ["card", "Card location"],
   ["city-cubes", "City cube count"],
   ["building-count", "Building count"],
+  ["player-location", "Player location"],
+  ["disease-state", "Disease state"],
+  ["city-panic", "City panic level"],
   ["fact", "Game condition"],
 ] as const;
 function initialCondition(kind: A.Condition["kind"]): A.Condition {
@@ -64,6 +68,9 @@ function initialCondition(kind: A.Condition["kind"]): A.Condition {
       return { kind, name: "", location: "hand" };
     case "city-cubes":
       return { kind, name: "", color: "Blue", comparison: "atLeast", value: 1 };
+    case "player-location": return {kind,player:1,city:""};
+    case "disease-state": return {kind,color:"Blue",state:"cured"};
+    case "city-panic": return {kind,name:"",comparison:"atLeast",value:1};
     case "building-count":
       return {kind,name:"",scope:"built",comparison:"atLeast",value:1};
   }
@@ -165,6 +172,20 @@ function ConditionEditor({
             value={c.location}
             onChange={(location) => onChange({ ...c, location })}
           />
+        </>
+      ) : c.kind === "player-location" || c.kind === "city-panic" ? (
+        <>
+          {c.kind==="player-location"&&<label>Player number (player list order)<select value={c.player} onChange={e=>onChange({...c,player:Number(e.target.value)})}>{[1,2,3,4].map(n=><option key={n} value={n}>Player {n}</option>)}</select></label>}
+          <label>City<select value={c.kind==="player-location"?c.city:c.name} onChange={e=>onChange(c.kind==="player-location"?{...c,city:e.target.value}:{...c,name:e.target.value})}><option value="">Choose a city</option>{(c.kind==="player-location"?c.city:c.name)&&!cityNames.includes(c.kind==="player-location"?c.city:c.name)&&<option>{c.kind==="player-location"?c.city:c.name}</option>}{cityNames.map(name=><option key={name}>{name}</option>)}</select></label>
+          {c.kind==="city-panic"&&<>
+            <Choices label="Comparison" options={A.COMPARISONS} value={c.comparison} onChange={comparison=>onChange({...c,comparison})}/>
+            <label>Threshold<input type="number" min={0} value={Number.isNaN(c.value)?"":c.value} onChange={e=>onChange({...c,value:e.target.valueAsNumber})}/></label>
+          </>}
+        </>
+      ) : c.kind === "disease-state" ? (
+        <>
+          <Choices label="Disease color" options={CUBE_COLORS.map(color=>[color,color] as const)} value={c.color} onChange={color=>onChange({...c,color})}/>
+          <Choices label="Disease state" options={DISEASE_STATES.map(state=>[state,state[0].toUpperCase()+state.slice(1)] as const)} value={c.state} onChange={state=>onChange({...c,state})}/>
         </>
       ) : c.kind === "building-count" ? (
         <>

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import * as E from "./engine";
 import * as B from "./cubes";
 import { CityBuildings } from "./BuildingPanel";
+import { CityStateSummary, CityPanicEditor } from "./BoardStatePanel";
 type Action = (label: string, fn: (g: E.Game) => void) => void;
 
 export function CubeSettingsEditor({
@@ -196,7 +197,7 @@ function ConfirmCubeReview({ act }: { act: Action }) {
       onClick={() => {
         if (
           confirm(
-            "All physical infections are resolved and cube counts and the outbreak marker match the board?",
+            "All physical infections are resolved and cube counts, the outbreak marker, and tracked city panic match the board?",
           )
         )
           act(
@@ -298,6 +299,8 @@ function CityCubeControls({
         )}
       </div>
       <CityBuildings g={g} city={city.id}/>
+      <CityStateSummary g={g} city={city.id}/>
+      {g.cubes?.needsReview&&g.boardState&&<CityPanicEditor g={g} city={city} act={act}/>}
       {E.COLORS.map((color) => {
         const count = B.cubeCount(g, city.id, color);
         return (
@@ -324,7 +327,7 @@ function CityCubeControls({
               type="button"
               aria-label={`Add ${color.toLowerCase()} cube to ${city.name}`}
               disabled={
-                count >= settings.cityLimit || !B.remainingCubes(g, color)
+                count >= settings.cityLimit || !B.remainingCubes(g, color) || g.boardState?.diseases[color]==="eradicated"
               }
               onClick={() =>
                 act(`Add ${color.toLowerCase()} cube: ${city.name}`, (next) =>
@@ -346,7 +349,7 @@ function InlineCubeReview({ g, act }: { g: E.Game; act: Action }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(
-    current.find((p) => p.result !== "placed" && p.result !== "outbreak")
+    current.find((p) => p.result !== "placed" && p.result !== "outbreak" && p.result !== "prevented")
       ?.city ?? "",
   );
   const initialChoices = new Set(
@@ -371,7 +374,7 @@ function InlineCubeReview({ g, act }: { g: E.Game; act: Action }) {
       </div>
       <p>
         Resolve the remaining infections on your physical board, then match the
-        affected city counts here. Later placements were not calculated.
+        affected city counts and any tracked panic changes here. Later placements were not calculated.
       </p>
       <button
         type="button"
@@ -413,7 +416,7 @@ function InlineCubeReview({ g, act }: { g: E.Game; act: Action }) {
           {city && <CityCubeControls g={g} city={city} act={act} />}
           <OutbreakMarker g={g} act={act} />
           <p className="muted">
-            Repeat for every affected city. Match the outbreak marker, then
+            Repeat for every affected city. Match panic levels and the outbreak marker, then
             confirm reconciliation.
           </p>
           <ConfirmCubeReview act={act} />
@@ -500,7 +503,7 @@ export function CubePlacementList({
                       >
                         <span className="step-index">{j + 1}</span>
                         {step.kind === "outbreak" ? (
-                          <strong>Outbreak · {cityName(step.city)}</strong>
+                          <span><strong>Outbreak · {cityName(step.city)}</strong>{step.panicBefore!==undefined&&<span> · Panic {step.panicBefore} → {step.panicAfter}</span>}{step.panicUnknown&&<span> · Record physical panic change manually</span>}</span>
                         ) : (
                           <span>
                             <strong>{cityName(step.city)}</strong> — place{" "}
@@ -516,11 +519,11 @@ export function CubePlacementList({
               ) : (
                 <span
                   className={
-                    (p.result === "placed" ? "" : "danger-text ") +
+                    (p.result === "placed" || p.result==="prevented" ? "" : "danger-text ") +
                     "cube-placement-amount"
                   }
                 >
-                  {!board.needsReview && p.result !== "placed"
+                  {p.result==="prevented" ? "Eradicated · no cubes to place" : !board.needsReview && p.result !== "placed"
                     ? "Reconciled manually"
                     : p.result === "placed"
                       ? p.placed
@@ -552,7 +555,7 @@ export function CubePlacementList({
         ) : (
           <p className="notice">
             Resolve the remaining infections on the physical board, update all
-            affected city counts in Cubes, then confirm reconciliation.
+            affected city counts in Cubes and panic levels in Board state, then confirm reconciliation.
             Placements after the first exception have not been applied
             automatically.
           </p>

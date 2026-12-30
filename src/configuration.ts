@@ -2,6 +2,7 @@
 import * as E from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
+import * as R from "./boardState";
 import { DEFAULT_CITIES } from "./cityCatalogue";
 import { graphDefaults } from "./connectionCatalogue";
 import type { CityConnection } from "./connections";
@@ -30,6 +31,7 @@ export type Configuration = {
   playerMode?: E.Config["playerMode"];
   cubeSettings?: E.Config["cubeSettings"];
   buildingSettings?: H.BuildingSettings;
+  boardSettings?: R.BoardSettings;
   setupRandomization?: E.SetupRandomization;
   funding?: number;
   fixedEvents?: string[];
@@ -84,6 +86,7 @@ export function configurationFromGame(game?: E.Config): Configuration {
     setupRandomization: defaultSetupRandomization(),
     cubeSettings: B.defaultCubeSettings(9),
     buildingSettings: structuredClone(game?.buildingSettings ?? H.defaultBuildingSettings(cities)),
+    boardSettings: structuredClone(game?.boardSettings ?? R.defaultBoardSettings(cities)),
     funding: game?.events.length ?? 0,
     fixedEvents: game?.events.map(e => e.name) ?? [],
     startingHands: defaultStartingHands(),
@@ -107,6 +110,7 @@ export function newGameConfig(
   return {
     ...structuredClone(config),
     buildingSettings: structuredClone(config.buildingSettings ?? H.defaultBuildingSettings(config.cities)),
+    boardSettings: structuredClone(config.boardSettings ?? R.defaultBoardSettings(config.cities)),
     infectionMode: config.infectionMode ?? "digital",
     playerMode: config.playerMode ?? "digital",
     setupRandomization: structuredClone(
@@ -152,6 +156,7 @@ export function restoreConfiguration(raw: string): Configuration {
     ...prior,
     notifications: notificationSettings(prior.notifications),
     buildingSettings: prior.buildingSettings ?? H.defaultBuildingSettings(prior.cities),
+    boardSettings: prior.boardSettings ?? R.defaultBoardSettings(prior.cities),
     connections: prior.connections ?? graphDefaults(prior.cities) ?? [],
     cubeSettings: prior.cubeSettings
       ? {

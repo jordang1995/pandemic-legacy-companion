@@ -38,6 +38,9 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
   const [observed,setObserved]=useState<string[]>([]);
   const [order,setOrder]=useState<string[]>([]);
   const [query,setQuery]=useState("");
+  const [movePlayer,setMovePlayer]=useState<number>();
+  const [moveCity,setMoveCity]=useState("");
+  const trackedAirlift=card.name==="Airlift"&&!!g.boardState;
   const [buildingCity,setBuildingCity]=useState("");
   const [buildingFrom,setBuildingFrom]=useState("");
   const [buildingEligibleConfirmed,setBuildingEligibleConfirmed]=useState(false);
@@ -51,7 +54,7 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
   const cityCount=g.cubes ? B.CUBE_COLORS.reduce((n,color)=>n+B.usedCubes(g,color),0):0;
   const cubeTarget=Math.min(2,cityCount);
   const manualMessages: Record<string,string> = {
-    "Airlift":"Apply the pawn movement on your physical board; the companion does not yet track locations.",
+    "Airlift":trackedAirlift?"Choose the pawn and its new location. Match the movement on the physical board.":"Apply the pawn movement on your physical board; locations are not tracked in this save.",
     "Government Grant":trackedGrant?"Choose the permitted city for the research station. If the pool is empty, move an existing station. Match the placement on the physical board.":"Apply the permitted research station placement on the physical board. Building tracking is not enabled for this save.",
     "Borrowed Time":"Record the additional actions on the physical turn. The companion does not count actions yet.",
     "Flexible Aid Package":"Select the city cards spent from the event owner's hand. Apply the corresponding extra actions on the physical turn.",
@@ -66,10 +69,11 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
     (card.name!=="Flexible Aid Package"||cityCards.length>=1) &&
     (card.name!=="Remote Treatment"||!g.cubes||cubes.length===cubeTarget) &&
     (!physicalForecast||observed.length===forecastCount&&order.length===forecastCount) &&
+    (!trackedAirlift||(movePlayer!==undefined&&!!moveCity&&g.boardState!.locations[movePlayer]!==moveCity)) &&
     (!trackedGrant||(grantDestinations.some(c=>c.id===buildingCity)&&buildingEligibleConfirmed&&(grantPool>0||grantOrigins.some(c=>c.id===buildingFrom))));
   function play() {
     const label="Play event: "+g.config.players[player]+" · "+card.name;
-    if(commit(label,next=>V.playEvent(next,player,card.id,{infectionCard,cityCards,cubes,observed,reordered:order,buildingCity,buildingFrom:buildingFrom||undefined,buildingEligibleConfirmed}))) {
+    if(commit(label,next=>V.playEvent(next,player,card.id,{infectionCard,cityCards,cubes,observed,reordered:order,movePlayer,moveCity,buildingCity,buildingFrom:buildingFrom||undefined,buildingEligibleConfirmed}))) {
       if(card.name!=="Forecast"||!E.isDigitalInfection(g))onClose();
     }
   }
@@ -78,6 +82,10 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
     <p>{manualMessages[card.name] ?? "Follow the revealed physical card instructions. This action records the event card as spent; any untracked effects are resolved on the board."}</p>
     <p className="muted">Finish applying any current physical instructions before playing. Use the actual card to check timing and eligibility.</p>
     {unavailable && <p className="notice">{unavailable}</p>}
+    {trackedAirlift&&<>
+      <div className="selectable board-state-choices" role="group" aria-label="Pawn to move">{g.config.players.map((name,i)=><button key={i} type="button" aria-pressed={movePlayer===i} onClick={()=>{setMovePlayer(i);setMoveCity("");}}>{name}</button>)}</div>
+      {movePlayer!==undefined&&<BuildingCityPicker label="Destination city" cities={g.config.cities.filter(c=>c.id!==g.boardState!.locations[movePlayer])} value={moveCity} onChange={setMoveCity}/>}
+    </>}
     {trackedGrant&&grantType&&<>
       <div className="section-head"><h3>{grantType.name} pool</h3><span className="pill">{grantPool} / {grantType.supply} available</span></div>
       <BuildingCityPicker label="Destination city" cities={grantDestinations} value={buildingCity} onChange={id=>{setBuildingCity(id);setBuildingFrom("");setBuildingEligibleConfirmed(false);}}/>

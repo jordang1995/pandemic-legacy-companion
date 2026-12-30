@@ -1,6 +1,7 @@
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import * as B from "./cubes";
 import * as H from "./buildings";
+import * as R from "./boardState";
 import type { LossSettings } from "./loss";
 import { validNotificationSettings, type NotificationSettings } from "./notificationSettings";
 import { validateConnections, type CityConnection } from "./connections";
@@ -32,6 +33,7 @@ export type Config = {
   playerMode?: "physical" | "digital";
   cubeSettings?: B.CubeSettings;
   buildingSettings?: H.BuildingSettings;
+  boardSettings?: R.BoardSettings;
   setupRandomization?: SetupRandomization;
   autoInfectionDraws?: boolean;
   lossSettings?: LossSettings;
@@ -96,6 +98,7 @@ export type Game = {
   ready: boolean;
   cubes?: B.CubeTracker;
   buildings?: H.BuildingTracker;
+  boardState?: R.BoardState;
   hands: string[][];
   playerDeck: string[];
   digitalPlayer?: DigitalPlayerDeck;
@@ -185,6 +188,7 @@ export function validateConfig(c: Config): void {
     "Invalid city color.",
   );
   if (c.connections !== undefined) validateConnections(c.cities, c.connections);
+  if (c.boardSettings !== undefined) R.validateBoardSettings(c.boardSettings,c.cities);
   if (c.buildingSettings !== undefined) H.validateBuildingSettings(c.buildingSettings,c.cities);
   assert(
     c.players.length >= 2 &&
@@ -255,6 +259,7 @@ export function init(config: Config): Game {
     ready: false,
     ...(c.cubeSettings ? { cubes: B.newCubeTracker() } : {}),
     ...(c.buildingSettings ? { buildings: H.newBuildingTracker(c.buildingSettings) } : {}),
+    ...(c.boardSettings ? { boardState: R.newBoardState(c) } : {}),
     hands: c.players.map(() => []),
     playerDeck: ids,
     ...(c.playerMode === "digital"
@@ -738,6 +743,7 @@ export function finishSetup(g: Game) {
   g.piles = makePiles(g.playerDeck.length);
   if (isDigitalPlayer(g)) buildDigitalPlayerPiles(g);
   g.ready = true;
+  R.updateEradication(g);
   const order = setupProgress(g).order;
   g.turnOrder = fullOrder(g, order) ? [...order] : configuredOrder(g);
   g.guide = newGuide(
@@ -1372,6 +1378,7 @@ export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
 export function check(g: Game) {
   B.validateCubeTracker(g);
   H.validateBuildingTracker(g);
+  R.validateBoardState(g);
   if (g.pendingEvent) {
     const e = g.pendingEvent;
     assert(g.ready && e.kind === "forecast" && Number.isInteger(e.player) && !!g.hands[e.player] &&

@@ -1,5 +1,6 @@
 // Observed board counts and placement instructions, independent of deck order.
 import type { Color, Game, City } from "./engine";
+import * as R from "./boardState";
 import {
   neighbors,
   validateConnections,
@@ -19,14 +20,14 @@ export type CubeSettings = {
 };
 export type CubeResolutionStep =
   | { kind: "place"; city: string; amount: number; before?: number; after?: number }
-  | { kind: "outbreak"; city: string };
+  | { kind: "outbreak"; city: string; panicBefore?: number; panicAfter?: number; panicUnknown?: true };
 export type CubePlacement = {
   city: string;
   color: Color;
   kind: "initial" | "regular" | "epidemic";
   requested: number;
   placed: number;
-  result: "placed" | "outbreak" | "limit" | "supply" | "deferred";
+  result: "placed" | "outbreak" | "limit" | "supply" | "deferred" | "prevented";
   steps?: CubeResolutionStep[];
   shortageCity?: string;
   before?: number;
@@ -155,11 +156,13 @@ export function setCubeCount(
     value - cubeCount(g, city, color) <= (remainingCubes(g, color) ?? 0),
     "Not enough cubes of that color in the configured supply.",
   );
+  requireValid(!value || g.boardState?.diseases[color]!=="eradicated","Correct the disease marker before adding cubes of an eradicated color.");
   const counts = { ...(board.cities[city] ?? {}) };
   if (value) counts[color] = value;
   else delete counts[color];
   if (Object.keys(counts).length) board.cities[city] = counts;
   else delete board.cities[city];
+  R.updateEradication(g);
 }
 export function changeCubeCount(
   g: Game,
@@ -329,6 +332,7 @@ export function recordCubePlacement(
   };
   const before = cubeCount(g, id, city.color);
   if (board.needsReview) placement.result = "deferred";
+  else if (g.boardState?.diseases[city.color]==="eradicated") placement.result="prevented";
   else if (cubeCount(g, id, city.color) + requested > settings.cityLimit) {
     if (!automaticOutbreaks(g)) placement.result = "limit";
     else {
@@ -340,7 +344,7 @@ export function recordCubePlacement(
         board.cities = projection.cities;
         placement.result = "outbreak";
         placement.placed = projection.placed;
-        placement.steps = projection.steps;
+        placement.steps = projection.steps.map(step => step.kind==="outbreak" && kind!=="initial" ? {...step,...R.recordOutbreakPanic(g,step.city)} : step);
         if (board.outbreaks !== undefined)
           board.outbreaks += projection.outbreaks;
       }
@@ -356,13 +360,14 @@ export function recordCubePlacement(
     placement.after = cubeCount(g, id, city.color);
   }
   if (placement.result === "supply") placement.supplyFailure = true;
-  if (placement.result !== "placed" && placement.result !== "outbreak")
+  if (placement.result !== "placed" && placement.result !== "outbreak" && placement.result !== "prevented")
     board.needsReview = true;
   board.placements.push(placement);
 }
 export function confirmCubeReconciliation(g: Game) {
   requireValid(g.cubes?.needsReview, "No board reconciliation is pending.");
   g.cubes.needsReview = false;
+  R.updateEradication(g);
 }
 export function validateCubeTracker(g: Game) {
   const board = g.cubes,
@@ -412,7 +417,7 @@ export function validateCubeTracker(g: Game) {
         ["initial", "regular", "epidemic"].includes(p.kind) &&
         whole(p.requested) &&
         whole(p.placed) &&
-        ["placed", "outbreak", "limit", "supply", "deferred"].includes(
+        ["placed", "outbreak", "limit", "supply", "deferred", "prevented"].includes(
           p.result,
         ) &&
         (p.result === "outbreak"

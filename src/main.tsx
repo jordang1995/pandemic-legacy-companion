@@ -5,6 +5,8 @@ import * as A from "./alerts";
 import * as B from "./cubes";
 import * as H from "./buildings";
 import { BuildingPanel, BuildingSettingsEditor, StartingBuildings } from "./BuildingPanel";
+import { BoardStatePanel, BoardSettingsEditor, StartingBoardState, PlayerLocations, DiseaseSummary } from "./BoardStatePanel";
+import * as R from "./boardState";
 import { CubeSettingsEditor, CubePanel, CubePlacementList } from "./CubePanel";
 import { CAMPAIGN_ALERTS } from "./campaignAlerts";
 import { AlertPanel, AlertInterruption } from "./AlertPanel";
@@ -236,6 +238,7 @@ function ConfigurationForm({
       configuration.setupRandomization ?? defaultSetupRandomization(),
     cubeSettings: configuration.cubeSettings,
     buildingSettings: configuration.buildingSettings ?? H.defaultBuildingSettings(configuration.cities),
+    boardSettings: configuration.boardSettings ?? R.defaultBoardSettings(configuration.cities),
     characters: configuration.characters,
     characterCatalogue: configuration.characterCatalogue,
     funding: configuration.funding ?? 0,
@@ -266,6 +269,8 @@ function ConfigurationForm({
   const orphaned = form.connections.length - connections.length;
   const buildingSettings = {...form.buildingSettings, initial:form.buildingSettings.initial.filter(p=>ids.has(p.city))};
   const removedBuildingPlacements = form.buildingSettings.initial.length-buildingSettings.initial.length;
+  const boardSettings = {...form.boardSettings,startCity:form.boardSettings.startCity&&ids.has(form.boardSettings.startCity)?form.boardSettings.startCity:null,initialPanic:Object.fromEntries(Object.entries(form.boardSettings.initialPanic).filter(([id])=>ids.has(id)))};
+  const removedBoardCities = boardSettings.startCity!==form.boardSettings.startCity||Object.keys(boardSettings.initialPanic).length!==Object.keys(form.boardSettings.initialPanic).length;
   const config: Configuration = {
     cities,
     connections,
@@ -279,6 +284,7 @@ function ConfigurationForm({
     playerMode: form.playerMode,
     cubeSettings: form.cubeSettings,
     buildingSettings,
+    boardSettings,
     setupRandomization: form.setupRandomization,
     funding: form.funding, fixedEvents: form.fixedEvents,
     startingHands: form.startingHands,
@@ -306,6 +312,7 @@ function ConfigurationForm({
       setupRandomization: c.setupRandomization ?? defaultSetupRandomization(),
       cubeSettings: c.cubeSettings,
       buildingSettings: c.buildingSettings ?? H.defaultBuildingSettings(c.cities),
+      boardSettings: c.boardSettings ?? R.defaultBoardSettings(c.cities),
       funding: c.funding ?? 0, fixedEvents: c.fixedEvents ?? [],
       startingHands: c.startingHands ?? defaultStartingHands(),
       specialRules: c.specialRules ?? "", extraSetupTasks: c.extraSetupTasks ?? [],
@@ -317,7 +324,7 @@ function ConfigurationForm({
     e.preventDefault();
     try {
       onSave(validateConfiguration(config));
-      setForm((f) => ({ ...f, connections, buildingSettings }));
+      setForm((f) => ({ ...f, connections, buildingSettings, boardSettings }));
       setError("");
       setSaved(true);
     } catch (e) {
@@ -556,6 +563,11 @@ function ConfigurationForm({
           {removedBuildingPlacements>0&&<p className="notice">{removedBuildingPlacements} starting placement(s) refer to cities removed from the catalogue and will be removed when saving.</p>}
           <BuildingSettingsEditor cities={cities} settings={buildingSettings} onChange={settings=>setForm(f=>({...f,buildingSettings:settings}))}/>
         </section>
+        <section className="panel configuration-buildings">
+          <h2>Starting board state</h2>
+          {removedBoardCities&&<p className="notice">Removed cities will be cleared from starting pawn and panic settings when saving.</p>}
+          <BoardSettingsEditor cities={cities} settings={boardSettings} onChange={settings=>setForm(f=>({...f,boardSettings:settings}))}/>
+        </section>
         <div
           className="configuration-catalogues"
           aria-label="Card and city catalogues"
@@ -739,6 +751,7 @@ function ConfigurationForm({
   );
 }
 type SetupTab =
+  | "board-state"
   | "buildings"
   | "cubes"
   | "alerts"
@@ -754,6 +767,7 @@ const SETUP_TABS: { id: SetupTab; label: string }[] = [
   { id: "infection", label: "Infection setup" },
   { id: "cubes", label: "Cubes" },
   { id: "buildings", label: "Buildings" },
+  { id: "board-state", label: "Board state" },
   { id: "player", label: "Player deck setup" },
   { id: "review", label: "Review & start" },
   { id: "alerts", label: "Alerts" },
@@ -1469,12 +1483,14 @@ function SetupStepCard({
           ]}
         />
         <StartingBuildings g={g}/>
+        <StartingBoardState g={g}/>
         </>
       ) : step === "special-rules" ? (
         <SpecialSetup g={g} act={act} />
       ) : step === "players" ? (
         <>
           <CharacterSetup g={g} act={act} />
+          <PlayerLocations g={g} act={act}/>
           <PhysicalReminders
             items={[
               "Prepare the chosen characters and their player pieces.",
@@ -3081,6 +3097,8 @@ function GuidedTurn({ g, act }: { g: E.Game; act: Action }) {
               <p>{g.config.specialRules}</p>
             </details>
           )}
+          <PlayerLocations g={g} act={act} compact/>
+          <DiseaseSummary g={g}/>
           <ol className="turn-steps" aria-label="Turn progress">
             {TURN_STEPS.map((s, i) => (
               <li
@@ -3402,6 +3420,7 @@ export function App({
       | "configuration"
       | "cubes"
       | "buildings"
+      | "board-state"
     >("turn"),
     [setupTab, setSetupTab] = useState<SetupTab>(
       "guided",
@@ -3751,6 +3770,12 @@ export function App({
             onSave={saveConfiguration}
           />
         </main>
+      ) : g && !g.ready && setupTab === "board-state" ? (
+        <main className="setup-main">
+          <section className="game-heading"><h1>Board state</h1></section>
+          <SetupNavigation tab="board-state" onTab={setSetupTab}/>
+          <BoardStatePanel g={g} act={act}/>
+        </main>
       ) : g && !g.ready && setupTab === "buildings" ? (
         <main className="setup-main">
           <section className="game-heading"><h1>Buildings</h1></section>
@@ -3871,6 +3896,7 @@ export function App({
                 "player",
                 "cubes",
                 "buildings",
+                "board-state",
                 "history",
                 "alerts",
                 "configuration",
@@ -3887,6 +3913,7 @@ export function App({
                     ? "Infection deck"
                     : t === "player"
                       ? "Player deck"
+                      : t === "board-state" ? "Board state"
                       : t === "buildings"
                         ? "Buildings"
                       : t === "cubes"
@@ -3905,6 +3932,8 @@ export function App({
             <Infection g={g} act={act} />
           ) : tab === "player" ? (
             <Player g={g} act={act} draws={draws} setDraws={setDraws} />
+          ) : tab === "board-state" ? (
+            <BoardStatePanel g={g} act={act}/>
           ) : tab === "buildings" ? (
             <BuildingPanel g={g} act={act} savedReference={configuration}/>
           ) : tab === "cubes" ? (
