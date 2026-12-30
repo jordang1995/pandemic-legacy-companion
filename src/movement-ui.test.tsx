@@ -336,3 +336,27 @@ it("keeps construction in its own view with the station pool and distance, then 
   fireEvent.click(screen.getByRole("button",{name:/Undo/}));
   expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!).game).toEqual(g);
 });
+
+it("shows every station distance without expanding and hides wasteful build routes",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:3,cubeSettings:undefined,playerMode:"physical" as const};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  for(const n of ["Chicago","Atlanta","Paris"])E.setupHand(g,0,city(n));
+  for(const n of ["London","Lima","Miami"])E.setupHand(g,1,city(n));
+  E.setCharacterAssignments(g,["Scientist","Researcher"]);
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:0,bonus:0};
+  R.setPlayerLocation(g,0,city("Chicago"));
+  H.constructBuilding(g,H.RESEARCH_STATION,city("Milan"));
+  g.config.connections=[[city("Chicago"),city("Atlanta")],[city("Paris"),city("Milan")]];
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  fireEvent.click(within(screen.getByRole("region",{name:"Legal movement"})).getByRole("button",{name:"Build"}));
+  const build=within(screen.getByRole("region",{name:"Build research station"}));
+  const group=build.getByRole("group",{name:"Build routes to Paris"});
+  const card=group.closest('[role="listitem"]') as HTMLElement;
+  expect(card.textContent).toContain("Nearest: Milan · 1 road link");
+  expect(within(card).getByText("Atlanta",{selector:".build-distances span"})).toBeTruthy();
+  expect(within(card).getByText("No recorded road path")).toBeTruthy();
+  expect(card.querySelector("details")).toBeNull();
+  expect(within(group).getByRole("button",{name:/Build in Paris · 2 actions · 2 cards/})).toBeTruthy();
+  expect(within(group).queryByRole("button",{name:/Build in Paris · 4 actions · 3 cards/})).toBeNull();
+});

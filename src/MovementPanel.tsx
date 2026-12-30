@@ -174,7 +174,7 @@ function StationDistances({g,city,all=false}:{g:Game;city:string;all?:boolean}){
   if(!distances.length)return <small className="muted">No other stations</small>;
   if(all)return <div className="build-distances"><small className="muted">Distance to other stations (road links)</small>{distances.map(d=><div key={d.city}><span>{name(g,d.city)}</span><strong>{label(d)}</strong></div>)}</div>;
   const nearest=distances[0],others=nearest.links===null?distances:distances.slice(1);
-  return <div className="build-distance-summary"><small>{nearest.links===null?"No connected station":<>Nearest: <strong>{name(g,nearest.city)}</strong> · {label(nearest)}</>}</small>{others.length>0&&<details><summary>{others.length} {nearest.links===null?"recorded ":"other "}station{others.length===1?"":"s"}</summary><div className="build-distances">{others.map(d=><div key={d.city}><span>{name(g,d.city)}</span><strong>{label(d)}</strong></div>)}</div></details>}</div>;
+  return <div className="build-distance-summary"><small>{nearest.links===null?"No connected station":<>Nearest: <strong>{name(g,nearest.city)}</strong> · {label(nearest)}</>}</small>{others.length>0&&<div className="build-distances">{others.map(d=><div key={d.city}><span>{name(g,d.city)}</span><strong>{label(d)}</strong></div>)}</div>}</div>;
 }
 function BuildPlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourney?:(g:Game)=>boolean}){
   const actor=g.guide!.player,origin=g.boardState?.locations[actor];
@@ -216,7 +216,7 @@ function BuildPlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourn
     {!origin?<p className="notice">Record your current city in Board before building.</p>:<>
       <label className="movement-search">Search construction cities<input type="search" placeholder="Search city name" value={query} onChange={e=>{setQuery(e.target.value);setChosen(null);}}/></label>
       {unavailable.length>0&&<label className="check"><input type="checkbox" checked={showUnavailable} onChange={e=>setShowUnavailable(e.target.checked)}/> Show unavailable cities ({unavailable.length})</label>}
-      <p className="muted movement-sort-hint">Costs include travel and construction. Closest-station distances use the current board’s road links, not legal movement costs.</p>
+      <p className="muted movement-sort-hint">Costs include travel and construction. Station distances use the current board’s road links, not legal movement costs.</p>
       {search.limited&&<p className="notice">Route search limit reached. Some construction plans may be missing.</p>}
       {!visible.length&&!visibleUnavailable.length&&<p className="muted">{query.trim()?"No matching construction cities.":"No station can be built with the recorded cards, inventory and remaining actions."}</p>}
       <div className="movement-destinations build-destinations" role="list" aria-label="Possible construction cities">
@@ -229,7 +229,7 @@ function BuildPlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourn
               aria-label={label+(direct&&last.relocateFrom?" · relocate from "+name(g,last.relocateFrom):"")+" · "+costs(cost)+(group.length===1&&route.cards.length?" · Discard "+route.cards.map(c=>name(g,c)).join(", "):"")}
               aria-haspopup={direct?undefined:"dialog"} onClick={()=>direct?execute(route):setChosen({city:id,...cost})}>
               <span className="movement-route-info"><strong>{direct?(last.relocateFrom?"Relocate from "+name(g,last.relocateFrom):"Build here"):"Travel & build"}</strong>
-                {group.length===1?<>{!direct&&<small>{journeyPath(g,route)}{last.relocateFrom?" · Relocate from "+name(g,last.relocateFrom):""}</small>}<DiscardCards g={g} cards={route.cards}/></>:<JourneyChoicesSummary g={g} routes={group}/>}
+                {group.length===1?<>{!direct&&<small>{journeyPath(g,route)}{route.steps.slice(0,-1).some(s=>s.method==="build")?" · Also build in "+route.steps.slice(0,-1).filter(s=>s.method==="build").map(s=>name(g,s.to)).join(", "):""}{last.relocateFrom?" · Relocate from "+name(g,last.relocateFrom):""}</small>}<DiscardCards g={g} cards={route.cards}/></>:<JourneyChoicesSummary g={g} routes={group}/>}
               </span><span className={"movement-route-cost"+(cost.cardCount===0?" no-card-cost":"")}>{costs(cost)}</span>
             </button>;
           })}</div>

@@ -2070,7 +2070,6 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .build-station-pool .building-meter { width:100%; }
 .build-city { grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); }
 .build-distance-summary { display:grid;gap:3px;font-size:.75rem;color:var(--muted);overflow-wrap:anywhere; }
-.build-distance-summary summary { cursor:pointer; }
 .build-distance-summary strong { display:inline;font-weight:600; }
 .build-distances { display:grid;gap:4px;font-size:.8rem; }
 .build-distances > div { display:flex;align-items:baseline;justify-content:space-between;gap:7px;flex-wrap:wrap; }

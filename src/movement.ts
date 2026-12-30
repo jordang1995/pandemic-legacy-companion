@@ -146,6 +146,7 @@ export function buildJourneyOptions(g:E.Game,player:number):JourneySearch{
 }
 function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"):JourneySearch{
   const destinations=new Map<string,Journey[]>();
+  const buildCandidates=new Map<string,{route:Journey;spent:Set<string>;cleared:Set<string>;relocations:Set<string>}[]>();
   const actor=g.guide?.player,origin=g.boardState?.locations[player],remaining=T.actionSummary(g)?.remaining??0;
   if(actor===undefined||!origin||remaining<(goal==="build"?1:2)||!T.canRecordActions(g)||!movablePlayers(g).includes(player)||(goal==="build"&&actor!==player))return {destinations,limited:false};
   if(goal==="build"&&(!g.buildings||!g.config.buildingSettings?.types.some(t=>t.id===H.RESEARCH_STATION&&t.supply>0)))return {destinations,limited:false};
@@ -179,8 +180,9 @@ function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"):JourneySearc
           if(++attempts>JOURNEY_SEARCH_LIMIT){limited=true;break search;}
           const step:MovementStep={method:"build",player,from:state.city,to:state.city,cards:option.eligibleCards,...(option.relocateFrom?{relocateFrom:option.relocateFrom}:{})};
           const steps=[...state.steps,step],route:Journey={player,from:origin,to:state.city,steps,cost:steps.length,cards:steps.flatMap(s=>s.cards)};
-          const plans=destinations.get(state.city)??[];
-          plans.push(route);destinations.set(state.city,plans);
+          const plans=buildCandidates.get(state.city)??[];
+          plans.push({route,spent:new Set(route.cards),cleared:state.cleared,relocations:new Set(steps.flatMap(s=>s.relocateFrom?[s.relocateFrom]:[]))});
+          buildCandidates.set(state.city,plans);
         }
         // Reserve one action for construction, and never spend the final
         // action just reaching a city where a station cannot yet be placed.
@@ -208,7 +210,19 @@ function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"):JourneySearc
     }
   }
   if(goal==="build"){
-    for(const routes of destinations.values())routes.sort((a,b)=>a.cost-b.cost||a.cards.length-b.cards.length);
+    // Construction targets are a single-station goal. An incidental extra
+    // station is not a reason to list a strictly more expensive route to it.
+    // Preserve different payments, final relocation choices, and Medic
+    // effects; never prefer a plan that requires additional relocations.
+    for(const [city,plans] of buildCandidates){
+      plans.sort((a,b)=>a.route.cost-b.route.cost||a.spent.size-b.spent.size);
+      const kept=plans.filter(p=>!plans.some(q=>
+        q.route.cost<=p.route.cost&&q.spent.size<=p.spent.size&&
+        (q.route.cost<p.route.cost||q.spent.size<p.spent.size)&&
+        q.route.steps.at(-1)!.relocateFrom===p.route.steps.at(-1)!.relocateFrom&&
+        subset(q.spent,p.spent)&&subset(p.cleared,q.cleared)&&subset(q.relocations,p.relocations)));
+      if(kept.length)destinations.set(city,kept.map(p=>p.route));
+    }
     return {destinations,limited};
   }
   for(const [city,states] of byCity){

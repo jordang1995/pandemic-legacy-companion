@@ -291,6 +291,23 @@ describe("goal-based construction routes",()=>{
     T.grantBonusActions(g,1);
     expect(M.buildJourneyOptions(g,0).destinations.has(chicago)).toBe(true);
   });
+  it("omits wasteful construction detours while retaining alternatives that save different cards or actions",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta"),chicago=city(g,"Chicago"),paris=city(g,"Paris");
+    R.setPlayerLocation(g,0,chicago);
+    g.config.connections=[[chicago,atlanta]];
+    const routes=M.buildJourneyOptions(g,0).destinations.get(paris)!;
+    expect(routes.map(r=>({cost:r.cost,cards:r.cards}))).toEqual([
+      {cost:2,cards:[chicago,paris]},
+      {cost:3,cards:[atlanta,paris]},
+    ]);
+    // The four-action build Chicago -> shuttle Atlanta -> charter Paris ->
+    // build Paris plan spends both travel cards, saving neither.
+    expect(routes.some(r=>r.steps.slice(0,-1).some(s=>s.method==="build"))).toBe(false);
+    // A longer purely overland plan saving both travel cards remains useful.
+    g.config.connections.push([atlanta,city(g,"Montreal")],[city(g,"Montreal"),paris]);
+    const overland=M.buildJourneyOptions(g,0).destinations.get(paris)!;
+    expect(overland.some(r=>r.cost===4&&r.cards.length===1&&r.cards[0]===paris)).toBe(true);
+  });
   it("offers each relocation option with the final construction and computes the resulting inventory",()=>{
     const g=setup(),chicago=city(g,"Chicago"),atlanta=city(g,"Atlanta"),paris=city(g,"Paris");
     g.config.connections=[[atlanta,chicago]];
