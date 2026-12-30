@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import * as E from "./engine";
 import * as A from "./alerts";
 import * as B from "./cubes";
+import * as H from "./buildings";
+import { BuildingPanel, BuildingSettingsEditor, StartingBuildings } from "./BuildingPanel";
 import { CubeSettingsEditor, CubePanel, CubePlacementList } from "./CubePanel";
 import { CAMPAIGN_ALERTS } from "./campaignAlerts";
 import { AlertPanel, AlertInterruption } from "./AlertPanel";
@@ -233,6 +235,7 @@ function ConfigurationForm({
     setupRandomization:
       configuration.setupRandomization ?? defaultSetupRandomization(),
     cubeSettings: configuration.cubeSettings,
+    buildingSettings: configuration.buildingSettings ?? H.defaultBuildingSettings(configuration.cities),
     characters: configuration.characters,
     characterCatalogue: configuration.characterCatalogue,
     funding: configuration.funding ?? 0,
@@ -261,6 +264,8 @@ function ConfigurationForm({
     ([a, b]) => ids.has(a) && ids.has(b),
   );
   const orphaned = form.connections.length - connections.length;
+  const buildingSettings = {...form.buildingSettings, initial:form.buildingSettings.initial.filter(p=>ids.has(p.city))};
+  const removedBuildingPlacements = form.buildingSettings.initial.length-buildingSettings.initial.length;
   const config: Configuration = {
     cities,
     connections,
@@ -273,6 +278,7 @@ function ConfigurationForm({
     infectionMode: form.infectionMode,
     playerMode: form.playerMode,
     cubeSettings: form.cubeSettings,
+    buildingSettings,
     setupRandomization: form.setupRandomization,
     funding: form.funding, fixedEvents: form.fixedEvents,
     startingHands: form.startingHands,
@@ -299,6 +305,7 @@ function ConfigurationForm({
       playerMode: c.playerMode ?? "digital",
       setupRandomization: c.setupRandomization ?? defaultSetupRandomization(),
       cubeSettings: c.cubeSettings,
+      buildingSettings: c.buildingSettings ?? H.defaultBuildingSettings(c.cities),
       funding: c.funding ?? 0, fixedEvents: c.fixedEvents ?? [],
       startingHands: c.startingHands ?? defaultStartingHands(),
       specialRules: c.specialRules ?? "", extraSetupTasks: c.extraSetupTasks ?? [],
@@ -310,7 +317,7 @@ function ConfigurationForm({
     e.preventDefault();
     try {
       onSave(validateConfiguration(config));
-      setForm((f) => ({ ...f, connections }));
+      setForm((f) => ({ ...f, connections, buildingSettings }));
       setError("");
       setSaved(true);
     } catch (e) {
@@ -543,6 +550,12 @@ function ConfigurationForm({
             }
           />
         </section>
+        <section className="panel configuration-buildings">
+          <h2>Buildings &amp; starting placements</h2>
+          <p className="muted">Set the building types, pool sizes and starting locations for new games. Add only buildings already revealed in your campaign.</p>
+          {removedBuildingPlacements>0&&<p className="notice">{removedBuildingPlacements} starting placement(s) refer to cities removed from the catalogue and will be removed when saving.</p>}
+          <BuildingSettingsEditor cities={cities} settings={buildingSettings} onChange={settings=>setForm(f=>({...f,buildingSettings:settings}))}/>
+        </section>
         <div
           className="configuration-catalogues"
           aria-label="Card and city catalogues"
@@ -726,6 +739,7 @@ function ConfigurationForm({
   );
 }
 type SetupTab =
+  | "buildings"
   | "cubes"
   | "alerts"
   | "configuration"
@@ -739,6 +753,7 @@ const SETUP_TABS: { id: SetupTab; label: string }[] = [
   { id: "board", label: "Board & players" },
   { id: "infection", label: "Infection setup" },
   { id: "cubes", label: "Cubes" },
+  { id: "buildings", label: "Buildings" },
   { id: "player", label: "Player deck setup" },
   { id: "review", label: "Review & start" },
   { id: "alerts", label: "Alerts" },
@@ -1443,6 +1458,7 @@ function SetupStepCard({
         </span>
       </div>
       {step === "board" ? (
+        <>
         <PhysicalReminders
           items={[
             "Lay out the physical board and the components needed for this game.",
@@ -1452,6 +1468,8 @@ function SetupStepCard({
             "Prepare the remaining markers and supplies according to your physical instructions.",
           ]}
         />
+        <StartingBuildings g={g}/>
+        </>
       ) : step === "special-rules" ? (
         <SpecialSetup g={g} act={act} />
       ) : step === "players" ? (
@@ -1460,7 +1478,7 @@ function SetupStepCard({
           <PhysicalReminders
             items={[
               "Prepare the chosen characters and their player pieces.",
-              "Place starting pawns, stations and any other starting pieces where your current physical setup instructions require them.",
+              "Place starting pawns and any other player pieces where your current physical setup instructions require them.",
             ]}
           />
         </>
@@ -3383,6 +3401,7 @@ export function App({
       | "alerts"
       | "configuration"
       | "cubes"
+      | "buildings"
     >("turn"),
     [setupTab, setSetupTab] = useState<SetupTab>(
       "guided",
@@ -3532,6 +3551,7 @@ export function App({
       ...configuration.cities.map((c) => c.name),
     ]),
   ].sort((a, b) => a.localeCompare(b));
+  const alertBuildingNames = [...new Set([...(configuration.buildingSettings?.types??[]),...(g?.config.buildingSettings?.types??[])].map(t=>t.name))].sort((a,b)=>a.localeCompare(b));
   const alertCardNames = [
     ...new Set([
       ...configuration.cities.map((c) => c.name),
@@ -3711,6 +3731,7 @@ export function App({
             onSave={saveAlertData}
             cardNames={alertCardNames}
             cityNames={alertCityNames}
+            buildingNames={alertBuildingNames}
           />
         </main>
       ) : (!g || !g.ready) && setupTab === "configuration" ? (
@@ -3729,6 +3750,12 @@ export function App({
             key={profile.id} configuration={configuration} profiles={profiles} onLoad={loadProfile} onDelete={deleteProfile}
             onSave={saveConfiguration}
           />
+        </main>
+      ) : g && !g.ready && setupTab === "buildings" ? (
+        <main className="setup-main">
+          <section className="game-heading"><h1>Buildings</h1></section>
+          <SetupNavigation tab="buildings" onTab={setSetupTab}/>
+          <BuildingPanel g={g} act={act} savedReference={configuration}/>
         </main>
       ) : g && !g.ready && setupTab === "cubes" ? (
         <main className="setup-main">
@@ -3763,6 +3790,8 @@ export function App({
                   ? "Configuration"
                   : tab === "alerts"
                     ? "Alerts"
+                    : tab === "buildings"
+                      ? "Buildings"
                     : tab === "cubes"
                       ? "Cubes"
                       : "Deck tracker"}
@@ -3841,6 +3870,7 @@ export function App({
                 "infection",
                 "player",
                 "cubes",
+                "buildings",
                 "history",
                 "alerts",
                 "configuration",
@@ -3857,6 +3887,8 @@ export function App({
                     ? "Infection deck"
                     : t === "player"
                       ? "Player deck"
+                      : t === "buildings"
+                        ? "Buildings"
                       : t === "cubes"
                         ? "Cubes"
                         : t === "history"
@@ -3873,6 +3905,8 @@ export function App({
             <Infection g={g} act={act} />
           ) : tab === "player" ? (
             <Player g={g} act={act} draws={draws} setDraws={setDraws} />
+          ) : tab === "buildings" ? (
+            <BuildingPanel g={g} act={act} savedReference={configuration}/>
           ) : tab === "cubes" ? (
             <CubePanel g={g} act={act} savedReference={configuration} />
           ) : tab === "alerts" ? (
@@ -3884,6 +3918,7 @@ export function App({
               onSave={saveAlertData}
               cardNames={alertCardNames}
               cityNames={alertCityNames}
+            buildingNames={alertBuildingNames}
             />
           ) : tab === "configuration" ? (
             <ConfigurationForm

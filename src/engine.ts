@@ -1,5 +1,6 @@
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import * as B from "./cubes";
+import * as H from "./buildings";
 import type { LossSettings } from "./loss";
 import { validNotificationSettings, type NotificationSettings } from "./notificationSettings";
 import { validateConnections, type CityConnection } from "./connections";
@@ -30,6 +31,7 @@ export type Config = {
   infectionMode?: "physical" | "digital";
   playerMode?: "physical" | "digital";
   cubeSettings?: B.CubeSettings;
+  buildingSettings?: H.BuildingSettings;
   setupRandomization?: SetupRandomization;
   autoInfectionDraws?: boolean;
   lossSettings?: LossSettings;
@@ -93,6 +95,7 @@ export type Game = {
   config: Config;
   ready: boolean;
   cubes?: B.CubeTracker;
+  buildings?: H.BuildingTracker;
   hands: string[][];
   playerDeck: string[];
   digitalPlayer?: DigitalPlayerDeck;
@@ -182,6 +185,7 @@ export function validateConfig(c: Config): void {
     "Invalid city color.",
   );
   if (c.connections !== undefined) validateConnections(c.cities, c.connections);
+  if (c.buildingSettings !== undefined) H.validateBuildingSettings(c.buildingSettings,c.cities);
   assert(
     c.players.length >= 2 &&
       c.players.length <= 4 &&
@@ -250,6 +254,7 @@ export function init(config: Config): Game {
     config: c,
     ready: false,
     ...(c.cubeSettings ? { cubes: B.newCubeTracker() } : {}),
+    ...(c.buildingSettings ? { buildings: H.newBuildingTracker(c.buildingSettings) } : {}),
     hands: c.players.map(() => []),
     playerDeck: ids,
     ...(c.playerMode === "digital"
@@ -1366,6 +1371,7 @@ export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
 }
 export function check(g: Game) {
   B.validateCubeTracker(g);
+  H.validateBuildingTracker(g);
   if (g.pendingEvent) {
     const e = g.pendingEvent;
     assert(g.ready && e.kind === "forecast" && Number.isInteger(e.player) && !!g.hands[e.player] &&

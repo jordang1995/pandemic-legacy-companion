@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import * as E from "./engine";
 import * as B from "./cubes";
+import * as H from "./buildings";
+import { BuildingCityPicker } from "./BuildingPanel";
 import * as V from "./events";
 import { Modal } from "./Modal";
 
@@ -36,13 +38,21 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
   const [observed,setObserved]=useState<string[]>([]);
   const [order,setOrder]=useState<string[]>([]);
   const [query,setQuery]=useState("");
+  const [buildingCity,setBuildingCity]=useState("");
+  const [buildingFrom,setBuildingFrom]=useState("");
+  const [buildingEligibleConfirmed,setBuildingEligibleConfirmed]=useState(false);
+  const trackedGrant=card.name==="Government Grant"&&!!g.buildings;
+  const grantDestinations=trackedGrant?H.eligibleBuildingCities(g,H.RESEARCH_STATION):[];
+  const grantType=g.config.buildingSettings?.types.find(t=>t.id===H.RESEARCH_STATION);
+  const grantPool=trackedGrant&&grantType?H.availableCount(g,H.RESEARCH_STATION):0;
+  const grantOrigins=trackedGrant?g.config.cities.filter(c=>H.buildingOrigins(g,H.RESEARCH_STATION,buildingCity).includes(c.id)):[];
   const physicalForecast=card.name==="Forecast"&&!E.isDigitalInfection(g);
   const forecastCount=Math.min(6,E.infectionCount(g));
   const cityCount=g.cubes ? B.CUBE_COLORS.reduce((n,color)=>n+B.usedCubes(g,color),0):0;
   const cubeTarget=Math.min(2,cityCount);
   const manualMessages: Record<string,string> = {
     "Airlift":"Apply the pawn movement on your physical board; the companion does not yet track locations.",
-    "Government Grant":"Apply the permitted research station placement on the board; stations are not tracked yet.",
+    "Government Grant":trackedGrant?"Choose the permitted city for the research station. If the pool is empty, move an existing station. Match the placement on the physical board.":"Apply the permitted research station placement on the physical board. Building tracking is not enabled for this save.",
     "Borrowed Time":"Record the additional actions on the physical turn. The companion does not count actions yet.",
     "Flexible Aid Package":"Select the city cards spent from the event owner's hand. Apply the corresponding extra actions on the physical turn.",
     "Remote Treatment":g.cubes ? "Choose the cubes to remove and apply the same removals on the physical board." : "Apply the treatment on the physical board. Cube tracking is turned off.",
@@ -55,10 +65,11 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
     (card.name!=="Resilient Population"||!!infectionCard) &&
     (card.name!=="Flexible Aid Package"||cityCards.length>=1) &&
     (card.name!=="Remote Treatment"||!g.cubes||cubes.length===cubeTarget) &&
-    (!physicalForecast||observed.length===forecastCount&&order.length===forecastCount);
+    (!physicalForecast||observed.length===forecastCount&&order.length===forecastCount) &&
+    (!trackedGrant||(grantDestinations.some(c=>c.id===buildingCity)&&buildingEligibleConfirmed&&(grantPool>0||grantOrigins.some(c=>c.id===buildingFrom))));
   function play() {
     const label="Play event: "+g.config.players[player]+" · "+card.name;
-    if(commit(label,next=>V.playEvent(next,player,card.id,{infectionCard,cityCards,cubes,observed,reordered:order}))) {
+    if(commit(label,next=>V.playEvent(next,player,card.id,{infectionCard,cityCards,cubes,observed,reordered:order,buildingCity,buildingFrom:buildingFrom||undefined,buildingEligibleConfirmed}))) {
       if(card.name!=="Forecast"||!E.isDigitalInfection(g))onClose();
     }
   }
@@ -67,6 +78,12 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
     <p>{manualMessages[card.name] ?? "Follow the revealed physical card instructions. This action records the event card as spent; any untracked effects are resolved on the board."}</p>
     <p className="muted">Finish applying any current physical instructions before playing. Use the actual card to check timing and eligibility.</p>
     {unavailable && <p className="notice">{unavailable}</p>}
+    {trackedGrant&&grantType&&<>
+      <div className="section-head"><h3>{grantType.name} pool</h3><span className="pill">{grantPool} / {grantType.supply} available</span></div>
+      <BuildingCityPicker label="Destination city" cities={grantDestinations} value={buildingCity} onChange={id=>{setBuildingCity(id);setBuildingFrom("");setBuildingEligibleConfirmed(false);}}/>
+      {grantPool===0&&buildingCity&&<BuildingCityPicker label="Relocate from city" cities={grantOrigins} value={buildingFrom} onChange={setBuildingFrom}/>}
+      <label className="check"><input type="checkbox" checked={buildingEligibleConfirmed} disabled={!buildingCity} onChange={e=>setBuildingEligibleConfirmed(e.target.checked)}/>The physical card permits this city, including any city-condition restrictions.</label>
+    </>}
     {card.name==="Resilient Population" && <div className="event-options selectable" role="group" aria-label="Infection discard cards">
       {g.infectionDiscard.map(id=>{const city=g.config.cities.find(c=>c.id===id)!;return <button key={id} aria-pressed={infectionCard===id} onClick={()=>setInfectionCard(id)}><span className={"dot "+city.color.toLowerCase()}/>{city.name}</button>;})}
     </div>}

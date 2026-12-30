@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import * as E from "./engine";
 import * as B from "./cubes";
+import { CityBuildings } from "./BuildingPanel";
 type Action = (label: string, fn: (g: E.Game) => void) => void;
 
 export function CubeSettingsEditor({
@@ -296,6 +297,7 @@ function CityCubeControls({
           </button>
         )}
       </div>
+      <CityBuildings g={g} city={city.id}/>
       {E.COLORS.map((color) => {
         const count = B.cubeCount(g, city.id, color);
         return (

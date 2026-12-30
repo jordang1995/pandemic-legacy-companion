@@ -1,6 +1,7 @@
 // App configuration is independent of the observed game and its undo history.
 import * as E from "./engine";
 import * as B from "./cubes";
+import * as H from "./buildings";
 import { DEFAULT_CITIES } from "./cityCatalogue";
 import { graphDefaults } from "./connectionCatalogue";
 import type { CityConnection } from "./connections";
@@ -28,6 +29,7 @@ export type Configuration = {
   infectionMode?: E.Config["infectionMode"];
   playerMode?: E.Config["playerMode"];
   cubeSettings?: E.Config["cubeSettings"];
+  buildingSettings?: H.BuildingSettings;
   setupRandomization?: E.SetupRandomization;
   funding?: number;
   fixedEvents?: string[];
@@ -81,6 +83,7 @@ export function configurationFromGame(game?: E.Config): Configuration {
     playerMode: "digital",
     setupRandomization: defaultSetupRandomization(),
     cubeSettings: B.defaultCubeSettings(9),
+    buildingSettings: structuredClone(game?.buildingSettings ?? H.defaultBuildingSettings(cities)),
     funding: game?.events.length ?? 0,
     fixedEvents: game?.events.map(e => e.name) ?? [],
     startingHands: defaultStartingHands(),
@@ -103,6 +106,7 @@ export function newGameConfig(
     : config.fixedEvents ?? []);
   return {
     ...structuredClone(config),
+    buildingSettings: structuredClone(config.buildingSettings ?? H.defaultBuildingSettings(config.cities)),
     infectionMode: config.infectionMode ?? "digital",
     playerMode: config.playerMode ?? "digital",
     setupRandomization: structuredClone(
@@ -147,6 +151,7 @@ export function restoreConfiguration(raw: string): Configuration {
     funding: 0, fixedEvents: [], startingHands: defaultStartingHands(), specialRules: "", extraSetupTasks: [], autoInfectionDraws: true, lossSettings: defaultLossSettings(),
     ...prior,
     notifications: notificationSettings(prior.notifications),
+    buildingSettings: prior.buildingSettings ?? H.defaultBuildingSettings(prior.cities),
     connections: prior.connections ?? graphDefaults(prior.cities) ?? [],
     cubeSettings: prior.cubeSettings
       ? {

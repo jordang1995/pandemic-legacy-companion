@@ -1743,3 +1743,43 @@ footer {
   .header-actions { flex-wrap:wrap; justify-content:flex-end; }
   .header-event-count { margin-left:2px; }
 }
+
+/* Building inventory, physical city observations and profile setup. */
+.building-panel-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:16px; align-items:start; }
+.building-panel-layout>.panel { min-width:0; }
+.building-pool { display:grid; gap:10px; margin:12px 0 20px; }
+.building-pool-item { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px 12px; align-items:center; border:1px solid #d9e3df; border-radius:10px; padding:12px; background:#f6faf8; }
+.building-mark { display:grid; place-items:center; width:36px; height:36px; border-radius:8px; background:#dceee8; color:#205f54; font-size:1.35rem; }
+.building-pool-name,.building-pool-remaining { display:grid; gap:3px; }
+.building-pool-remaining { text-align:right; }
+.building-pool-remaining strong { font-size:1.25rem; }
+.building-pool-item small { color:var(--muted); }
+.building-meter { grid-column:1/-1; height:5px; background:#e0e9e5; border-radius:10px; overflow:hidden; }
+.building-meter span { display:block; height:100%; background:#3e8a7e; }
+.building-placements { display:grid; gap:7px; margin:10px 0; }
+.building-city-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; border-bottom:1px solid #d9e3df; padding:9px 0; }
+.building-city-row strong { display:flex; align-items:center; gap:7px; }
+.city-buildings-line { display:flex; flex-wrap:wrap; gap:5px; }
+.building-tag { background:#e7f2ee; color:#235e54; border-radius:5px; padding:4px 7px; font-size:.88rem; }
+.starting-buildings { margin-top:16px; border-top:1px solid #d9e3df; padding-top:16px; }
+.building-settings { display:grid; gap:12px; }
+.building-type-setting { background:#f7f9f8; border:1px solid #d9e3df; border-radius:10px; padding:14px; }
+.building-type-fields { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr); gap:12px; }
+.building-type-setting .section-head { margin-top:5px; }
+.building-setting-placement { display:grid; grid-template-columns:minmax(0,1fr) minmax(75px,130px) auto; gap:10px; align-items:center; padding:6px 0; }
+.building-quantity { display:flex; align-items:center; gap:6px; margin:0; }
+.building-quantity input { min-width:0; width:68px; }
+.building-add-placement { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px; margin-top:10px; }
+.building-add-placement label { margin:0; }
+.building-city-picker { margin:12px 0; }
+.building-city-options { max-height:220px; overflow-y:auto; }
+.building-selection { margin:4px 0; }
+.building-action-preview { display:flex; flex-wrap:wrap; gap:10px; background:#f1f7f4; padding:10px; border-radius:8px; margin:12px 0; font-weight:600; }
+@media(max-width:850px) { .building-panel-layout { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:550px) {
+  .building-type-fields { grid-template-columns:1fr 1fr; }
+  .building-type-fields label:first-child { grid-column:1/-1; }
+  .building-setting-placement { grid-template-columns:minmax(0,1fr) auto; }
+  .building-setting-placement strong { grid-column:1/-1; }
+  .building-add-placement { grid-template-columns:1fr; }
+}

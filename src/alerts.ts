@@ -2,6 +2,7 @@
 // Definitions and acknowledgement progress are separate from deck undo snapshots.
 import type { Color, Game, SetupStep, TurnPhase } from "./engine";
 import * as B from "./cubes";
+import * as H from "./buildings";
 import { lossReasons } from "./loss";
 import { SYSTEM_NOTIFICATIONS, systemKeys, notificationSettings, type SystemNotificationKey, type NotificationSettings } from "./notificationSettings";
 
@@ -144,6 +145,14 @@ export const METRICS = {
     read: (g: Game) =>
       B.reliableCubes(g) ? B.remainingCubes(g, "Red") : undefined,
   },
+  buildingsOnBoard: {
+    label: "Total buildings constructed",
+    read: (g:Game) => g.buildings ? g.buildings.placements.reduce((n,p)=>n+p.count,0) : undefined,
+  },
+  citiesWithBuildings: {
+    label: "Cities with buildings",
+    read: (g:Game) => g.buildings ? new Set(g.buildings.placements.map(p=>p.city)).size : undefined,
+  },
   fundedEvents: {
     label: "Funded events selected",
     read: (g: Game) => g.config.events.length,
@@ -178,6 +187,7 @@ export const COMPARISONS = [
   ["equals", "Exactly"],
   ["atMost", "At most"],
 ] as const;
+export const BUILDING_SCOPES = [["built","Constructed"],["available","Available in pool"],["city","In a city"]] as const;
 export type Condition =
   | { kind: "fact"; value: SystemNotificationKey }
   | { kind: "stage"; value: (typeof LIFECYCLE_OPTIONS)[number][0] }
@@ -188,6 +198,14 @@ export type Condition =
       kind: "city-cubes";
       name: string;
       color: Color;
+      comparison: (typeof COMPARISONS)[number][0];
+      value: number;
+    }
+  | {
+      kind: "building-count";
+      name: string;
+      scope: (typeof BUILDING_SCOPES)[number][0];
+      city?: string;
       comparison: (typeof COMPARISONS)[number][0];
       value: number;
     }
@@ -261,6 +279,12 @@ function validCondition(c: Condition): boolean {
         Number.isSafeInteger(c.value) &&
         c.value >= 0
       );
+    case "building-count":
+      return typeof c.name === "string" && !!c.name.trim() &&
+        BUILDING_SCOPES.some(([key])=>key===c.scope) &&
+        (c.scope!=="city"||(typeof c.city==="string"&&!!c.city.trim())) &&
+        COMPARISONS.some(([key])=>key===c.comparison) &&
+        Number.isSafeInteger(c.value)&&c.value>=0;
     case "metric":
       return (
         Object.hasOwn(METRICS, c.metric) &&
@@ -372,8 +396,12 @@ export function matchesCondition(c: Condition, g?: Game): boolean {
     g.config.cities.find(
       (city) => city.name.trim().toLowerCase() === c.name.trim().toLowerCase(),
     );
+  const buildingType = c.kind==="building-count" && g.buildings && g.config.buildingSettings?.types.find(t=>t.name.trim().toLowerCase()===c.name.trim().toLowerCase());
+  const buildingCity = c.kind==="building-count" && c.scope==="city" && g.config.cities.find(city=>city.name.trim().toLowerCase()===c.city?.trim().toLowerCase());
   const value =
-    c.kind === "city-cubes"
+    c.kind === "building-count"
+      ? buildingType ? c.scope==="built" ? H.builtCount(g,buildingType.id) : c.scope==="available" ? H.availableCount(g,buildingType.id) : buildingCity ? H.buildingCount(g,buildingType.id,buildingCity.id) : undefined : undefined
+      : c.kind === "city-cubes"
       ? city && B.reliableCubes(g)
         ? B.cubeCount(g, city.id, c.color)
         : undefined
@@ -557,6 +585,8 @@ export function describeCondition(c: Condition): string {
         " " +
         c.value
       );
+    case "building-count":
+      return c.name + " · " + (c.scope==="city"?c.city:BUILDING_SCOPES.find(([key])=>key===c.scope)![1]) + " · " + COMPARISONS.find(([key])=>key===c.comparison)![1].toLowerCase() + " " + c.value;
     case "metric":
       return (
         METRICS[c.metric].label +

@@ -46,6 +46,7 @@ const CONDITION_TYPES = [
   ["metric", "Tracked count / value"],
   ["card", "Card location"],
   ["city-cubes", "City cube count"],
+  ["building-count", "Building count"],
   ["fact", "Game condition"],
 ] as const;
 function initialCondition(kind: A.Condition["kind"]): A.Condition {
@@ -63,6 +64,8 @@ function initialCondition(kind: A.Condition["kind"]): A.Condition {
       return { kind, name: "", location: "hand" };
     case "city-cubes":
       return { kind, name: "", color: "Blue", comparison: "atLeast", value: 1 };
+    case "building-count":
+      return {kind,name:"",scope:"built",comparison:"atLeast",value:1};
   }
 }
 
@@ -73,6 +76,7 @@ function ConditionEditor({
   onRemove,
   cardNames,
   cityNames,
+  buildingNames,
 }: {
   condition: A.Condition;
   onChange: (condition: A.Condition) => void;
@@ -80,6 +84,7 @@ function ConditionEditor({
   onRemove?: () => void;
   cardNames: readonly string[];
   cityNames: readonly string[];
+  buildingNames?: readonly string[];
 }) {
   return (
     <fieldset className="alert-condition">
@@ -160,6 +165,26 @@ function ConditionEditor({
             value={c.location}
             onChange={(location) => onChange({ ...c, location })}
           />
+        </>
+      ) : c.kind === "building-count" ? (
+        <>
+          <label>Building type
+            <select value={c.name} onChange={e=>onChange({...c,name:e.target.value})}>
+              <option value="">Choose a building type</option>
+              {c.name&&!(buildingNames??[]).includes(c.name)&&<option value={c.name}>{c.name}</option>}
+              {(buildingNames??[]).map(name=><option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          <Choices label="Building location" options={A.BUILDING_SCOPES} value={c.scope} onChange={scope=>onChange({...c,scope})}/>
+          {c.scope==="city"&&<label>City
+            <select value={c.city??""} onChange={e=>onChange({...c,city:e.target.value})}>
+              <option value="">Choose a city</option>
+              {c.city&&!cityNames.includes(c.city)&&<option value={c.city}>{c.city}</option>}
+              {cityNames.map(name=><option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>}
+          <Choices label="Comparison" options={A.COMPARISONS} value={c.comparison} onChange={comparison=>onChange({...c,comparison})}/>
+          <label>Threshold<input type="number" min={0} step={1} value={Number.isNaN(c.value)?"":c.value} onChange={e=>onChange({...c,value:e.target.valueAsNumber})}/></label>
         </>
       ) : c.kind === "city-cubes" ? (
         <>
@@ -260,10 +285,12 @@ function CustomAlertForm({
   onCancel,
   cardNames,
   cityNames,
+  buildingNames,
 }: {
   initial?: A.CustomAlert;
   cardNames: readonly string[];
   cityNames: readonly string[];
+  buildingNames?: readonly string[];
   onSave: (alert: A.CustomAlert) => boolean;
   onCancel: () => void;
 }) {
@@ -358,6 +385,7 @@ function CustomAlertForm({
               condition={condition}
               cardNames={cardNames}
               cityNames={cityNames}
+              buildingNames={buildingNames}
               onChange={(value) =>
                 setConditions((prev) =>
                   prev.map((c, i) => (i === index ? value : c)),
@@ -410,7 +438,7 @@ export function AlertPanel({
   campaign,
   onSave,
   cardNames,
-  cityNames,
+  cityNames, buildingNames,
   game, settings, onConfigure,
 }: {
   store: A.AlertStore;
@@ -421,6 +449,7 @@ export function AlertPanel({
   onSave: SaveAlerts;
   cardNames: readonly string[];
   cityNames: readonly string[];
+  buildingNames?: readonly string[];
 }) {
   const [editing, setEditing] = useState<"new" | A.CustomAlert | null>(null);
   function item(alert: A.ActiveAlert, custom?: A.CustomAlert) {
@@ -564,6 +593,7 @@ export function AlertPanel({
           initial={editing === "new" ? undefined : editing}
           cardNames={cardNames}
           cityNames={cityNames}
+          buildingNames={buildingNames}
           onSave={(alert) => onSave(A.saveCustomAlert(store, alert))}
           onCancel={() => setEditing(null)}
         />

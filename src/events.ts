@@ -1,7 +1,8 @@
 // Records event use and effects that the companion can actually observe.
-// Movement, stations and action counts are still physical-board observations.
+// Movement and action counts are still physical-board observations.
 import * as E from "./engine";
 import * as B from "./cubes";
+import * as H from "./buildings";
 import { lossReasons } from "./loss";
 
 export type HeldEvent = {player: number; card: E.Card};
@@ -12,6 +13,9 @@ export type EventInput = {
   cubes?: CubeRemoval[];
   observed?: string[];
   reordered?: string[];
+  buildingCity?: string;
+  buildingFrom?: string;
+  buildingEligibleConfirmed?: boolean;
 };
 export function heldEvents(g: E.Game): HeldEvent[] {
   return g.hands.flatMap((hand,player) => g.config.events.filter(card => hand.includes(card.id)).map(card => ({player,card})));
@@ -29,6 +33,7 @@ export function eventUnavailable(g: E.Game, event: HeldEvent): string | undefine
     case "Resilient Population": return g.infectionDiscard.length === 0 ? "There are no infection discard cards to remove." : undefined;
     case "Forecast": return E.infectionCount(g) === 0 ? "There are no infection cards to reveal." : undefined;
     case "Flexible Aid Package": return !g.hands[event.player].some(id => g.config.cities.some(c => c.id === id)) ? "This player has no city cards to spend." : undefined;
+    case "Government Grant": return g.buildings && H.eligibleBuildingCities(g,H.RESEARCH_STATION).length===0 ? "No eligible research station destination is recorded." : undefined;
     case "Remote Treatment": return g.cubes && B.CUBE_COLORS.every(color => B.usedCubes(g,color) === 0) ? "No cubes are recorded on the board." : undefined;
   }
 }
@@ -64,6 +69,13 @@ export function playEvent(g: E.Game, player: number, id: string, input: EventInp
       for (const city of ids) E.moveHand(g,player,city,"discard");
       break;
     }
+    case "Government Grant":
+      if (g.buildings) {
+        E.assert(input.buildingCity,"Choose a city for the research station.");
+        E.assert(input.buildingEligibleConfirmed,"Confirm that the physical card permits this city.");
+        H.placeBuilding(g,H.RESEARCH_STATION,input.buildingCity,input.buildingFrom);
+      }
+      break;
     case "Remote Treatment":
       if (g.cubes) {
         const available = B.CUBE_COLORS.reduce((count,color) => count+B.usedCubes(g,color),0);
