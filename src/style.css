@@ -1955,3 +1955,17 @@ footer {
 .action-budget-bonus button { min-width:36px; }
 .action-budget-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 @media(max-width:420px) { .action-budget-buttons,.action-budget-fields { grid-template-columns:minmax(0,1fr); } }
+
+.movement-section { display:grid;gap:12px;border-top:1px solid var(--border);padding-top:16px; }
+.movement-section h3,.movement-section h4 { margin:0; }
+.movement-origin { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;background:#f3f6f5;border-radius:8px; }
+.movement-origin span { color:var(--muted); }
+.movement-methods { display:flex;flex-wrap:wrap;gap:6px; }
+.movement-methods button { flex:1 1 auto;padding:9px 10px;font-size:.9rem; }
+.movement-methods button small { opacity:.7;margin-left:4px; }
+.movement-destinations { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px;max-height:320px;overflow:auto; }
+.movement-destination { display:grid;text-align:left;gap:4px;justify-items:start;min-height:56px; }
+.movement-destination small { font-weight:400;color:var(--muted); }
+.movement-receipt { background:#e1f2eb;border:1px solid #c2dfd2;border-radius:9px;padding:11px 13px;display:grid;gap:4px; }
+.movement-receipt span { font-size:.9rem; }
+.movement-payment { display:grid;gap:12px;padding:12px;border:1px solid var(--border);border-radius:9px; }

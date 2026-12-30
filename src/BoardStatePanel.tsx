@@ -52,11 +52,11 @@ export function PlayerLocations({g,act,compact=false}:{g:E.Game;act:Action;compa
     {player!==null&&<>
       <BuildingCityPicker label={"Location for "+g.config.players[player]} cities={g.config.cities} value={destination} onChange={setDestination}/>
       <div className="actions">
-        <button type="button" className="primary" disabled={!destination||destination===g.boardState.locations[player]} onClick={()=>{act((g.ready?"Record movement: ":"Set starting location: ")+g.config.players[player]+" → "+cityName(g.config.cities,destination),next=>R.setPlayerLocation(next,player,destination));setPlayer(null);}}>{g.ready?"Record movement":"Set starting location"}</button>
+        <button type="button" className="primary" disabled={!destination||destination===g.boardState.locations[player]} onClick={()=>{act((g.ready?"Correct location: ":"Set starting location: ")+g.config.players[player]+" → "+cityName(g.config.cities,destination),next=>R.setPlayerLocation(next,player,destination));setPlayer(null);}}>{g.ready?"Correct location":"Set starting location"}</button>
         <button type="button" className="secondary" onClick={()=>setPlayer(null)}>Cancel</button>
         <button type="button" className="secondary" disabled={g.boardState.locations[player]===null} onClick={()=>{act("Clear recorded location: "+g.config.players[player],next=>R.setPlayerLocation(next,player,null));setPlayer(null);}}>Mark unknown</button>
       </div>
-      {g.ready&&<p className="muted">Records the physical movement only; resolve movement costs and character restrictions separately.</p>}
+      {g.ready&&<p className="muted">Manual correction only; does not spend actions or cards. Use Game flow for legal movement.</p>}
     </>}
   </div>;
 }

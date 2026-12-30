@@ -27,6 +27,8 @@ import { EventPlayDialog } from "./EventPlayDialog";
 import { Modal } from "./Modal";
 import * as T from "./actions";
 import { ActionBudgetPanel } from "./ActionBudgetPanel";
+import {MovementPanel} from "./MovementPanel";
+import {defaultMovementSettings} from "./movement";
 import { defaultStartingHands } from "./configuration";
 import {
   CONFIGURATION_KEY,
@@ -240,6 +242,7 @@ function ConfigurationForm({
     initial: configuration.initialInfections,
     handLimit: configuration.handLimit,
     actionsPerTurn: configuration.actionsPerTurn ?? T.DEFAULT_ACTIONS_PER_TURN,
+    movementSettings: configuration.movementSettings??defaultMovementSettings(),
     infectionMode: configuration.infectionMode ?? "digital",
     playerMode: configuration.playerMode ?? "digital",
     setupRandomization:
@@ -289,6 +292,7 @@ function ConfigurationForm({
     initialInfections: form.initial,
     handLimit: form.handLimit,
     actionsPerTurn: form.actionsPerTurn,
+    movementSettings: form.movementSettings,
     infectionMode: form.infectionMode,
     playerMode: form.playerMode,
     cubeSettings: form.cubeSettings,
@@ -317,6 +321,7 @@ function ConfigurationForm({
       initialInfections: c.initialInfections,
       handLimit: c.handLimit,
       actionsPerTurn: c.actionsPerTurn ?? T.DEFAULT_ACTIONS_PER_TURN,
+      movementSettings: c.movementSettings??defaultMovementSettings(),
       infectionMode: c.infectionMode ?? "digital",
       playerMode: c.playerMode ?? "digital",
       setupRandomization: c.setupRandomization ?? defaultSetupRandomization(),
@@ -494,6 +499,15 @@ function ConfigurationForm({
               </label>
               <label>Actions per turn<input type="number" min={0} max={T.MAX_ACTION_COUNT} value={form.actionsPerTurn} onChange={e=>setForm(f=>({...f,actionsPerTurn:Number(e.target.value)}))}/></label>
             </div>
+            <details className="advanced-options">
+              <summary>Movement rules</summary>
+              <p className="muted">Panic thresholds: 0 disables that restriction.</p>
+              <div className="configuration-rule-numbers">
+                {([["flightBlockAt","Block flights at panic"],["roadCardAt","First road card at panic"],["roadSecondCardAt","Second road card at panic"]] as const).map(([key,label])=><label key={key}>{label}<input type="number" min={0} max={99} value={form.movementSettings[key]} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,[key]:Number(e.target.value)}}))}/></label>)}
+              </div>
+              <label className="check"><input type="checkbox" checked={form.movementSettings.dispatcher} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,dispatcher:e.target.checked}}))}/> Enable Dispatcher movement options</label>
+              <label className="check"><input type="checkbox" checked={form.movementSettings.medicArrival} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,medicArrival:e.target.checked}}))}/> Track automatic Medic cube removal on movement</label>
+            </details>
             <h3>Starting cards per player</h3>
             <div className="configuration-rule-numbers">
               {[2,3,4].map(n => <label key={n}>{n} players<input type="number" min={0} max={24} value={form.startingHands[n]} onChange={e => setForm(f => ({...f, startingHands:{...f.startingHands,[n]:Number(e.target.value)}}))} /></label>)}
@@ -3155,8 +3169,9 @@ function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()
             ) : phase === "actions" ? (
               <section className="panel action-panel">
                 <h2>Actions</h2>
-                <ActionBudgetPanel key={t!.player+":"+t!.number} g={g} act={act}/>
-                <p className="muted">Record each physical action with the counter. Use Board and player hands to record its effects separately. You may finish with unused actions.</p>
+                <ActionBudgetPanel key={"budget:"+t!.player+":"+t!.number} g={g} act={act}/>
+                <MovementPanel key={"movement:"+t!.player+":"+t!.number} g={g} act={act}/>
+                <p className="muted">Use the manual counter for actions not yet tracked. Movement already spends an action. Board and hand corrections stay free; you may finish early.</p>
                 <button
                   className="primary"
                   onClick={() =>

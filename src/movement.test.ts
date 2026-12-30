@@ -1,0 +1,118 @@
+import {describe,it,expect} from "vitest";
+import * as E from "./engine";
+import * as M from "./movement";
+import * as T from "./actions";
+import * as H from "./buildings";
+import * as R from "./boardState";
+import * as B from "./cubes";
+import {configurationFromGame,newGameConfig,restoreConfiguration} from "./configuration";
+
+const city=(g:E.Game,name:string)=>g.config.cities.find(c=>c.name===name)!.id;
+const setup=(role:string="Scientist",other:string="Researcher")=>{
+  const g=E.init({...newGameConfig(configurationFromGame()),playerMode:"physical",initialInfections:0,handSize:4,cubeSettings:B.defaultCubeSettings(0)});
+  E.setCharacterAssignments(g,[role,other]);
+  for(const name of ["Atlanta","Chicago","Paris","Essen"])E.setupHand(g,0,city(g,name));
+  for(const name of ["Miami","Bogota","Lima","Santiago"])E.setupHand(g,1,city(g,name));
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);T.correctActionBudget(g,0,0);
+  return g;
+};
+const option=(g:E.Game,method:M.MovementMethod,name:string,player=0)=>M.movementOptions(g,player).find(o=>o.method===method&&o.to===city(g,name))!;
+const save=(g:E.Game):E.Save=>({version:1,game:g,history:[]});
+describe("legal physical movement",()=>{
+  it("generates only adjacent road destinations and undoes the action with the pawn",()=>{
+    const g=setup(), atlanta=city(g,"Atlanta"), chicago=city(g,"Chicago");
+    expect(option(g,"road","Paris")).toBeUndefined();
+    expect(option(g,"road","Atlanta")).toBeUndefined();
+    expect(option(g,"road","Chicago")).toMatchObject({from:atlanta,to:chicago,cardCount:0,cost:1});
+    const moved=E.commit(save(g),"Drive",n=>M.applyMovement(n,option(g,"road","Chicago"),[]));
+    expect(moved.game.boardState!.locations[0]).toBe(chicago);
+    expect(T.actionSummary(moved.game)?.remaining).toBe(3);
+    expect(moved.game.hands).toEqual(g.hands);
+    expect(E.restore(JSON.stringify(moved))).toEqual(moved);
+    expect(E.rewind(moved,0).game).toEqual(g);
+    expect(()=>M.applyMovement(moved.game,option(g,"road","Chicago"),[])).toThrow(/no longer legal/);
+  });
+  it("validates direct, charter, shuttle, and panic endpoints",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta"),paris=city(g,"Paris");
+    expect(option(g,"direct","Paris").eligibleCards).toEqual([paris]);
+    expect(option(g,"direct","Miami")).toBeUndefined();
+    expect(option(g,"charter","Paris").eligibleCards).toEqual([atlanta]);
+    expect(option(g,"shuttle","Paris")).toBeUndefined();
+    H.constructBuilding(g,H.RESEARCH_STATION,paris);
+    expect(option(g,"shuttle","Paris").cardCount).toBe(0);
+    R.setPanic(g,paris,2);
+    for(const method of ["direct","charter","shuttle"] as const)expect(option(g,method,"Paris")).toBeUndefined();
+    R.setPanic(g,paris,0);R.setPanic(g,atlanta,2);
+    expect(option(g,"direct","Paris")).toBeUndefined();
+    expect(option(g,"road","Chicago")).toBeTruthy();
+    R.setPanic(g,atlanta,0);
+    const moved=E.commit(save(g),"Fly",n=>M.applyMovement(n,option(n,"direct","Paris"),[paris]));
+    expect(moved.game.hands[0]).not.toContain(paris);
+    expect(moved.game.playerDiscard).toContain(paris);
+    expect(T.actionSummary(moved.game)?.remaining).toBe(3);
+  });
+  it("requires exact distinct color payments for severe panic and blocks unknown data",()=>{
+    const g=setup(),chicago=city(g,"Chicago"),miami=city(g,"Miami"),paris=city(g,"Paris"),essen=city(g,"Essen");
+    R.setPanic(g,chicago,4);
+    expect(option(g,"road","Chicago").cardCount).toBe(1);
+    R.setPanic(g,chicago,5);
+    const o=option(g,"road","Chicago");
+    expect(o.cardCount).toBe(2);
+    expect(()=>M.applyMovement(g,o,[paris,paris])).toThrow(/distinct/);
+    expect(()=>M.applyMovement(g,o,[paris,miami])).toThrow(/distinct/);
+    expect(T.actionSummary(g)?.spent).toBe(0);
+    M.applyMovement(g,o,[paris,essen]);
+    expect(g.playerDiscard).toEqual([paris,essen]);
+    expect(g.boardState!.locations[0]).toBe(chicago);
+    R.setPanic(g,city(g,"Atlanta"),null);
+    expect(option(g,"road","Atlanta")).toBeUndefined();
+    g.config.movementSettings={...M.defaultMovementSettings(),roadCardAt:0,roadSecondCardAt:0};
+    expect(option(g,"road","Atlanta").cardCount).toBe(0);
+  });
+  it("moves a consenting other pawn with the dispatcher's cards or joins a pawn",()=>{
+    const g=setup("Dispatcher","Medic"),paris=city(g,"Paris"),miami=city(g,"Miami");
+    expect(M.movablePlayers(g)).toEqual([0,1]);
+    const flight=option(g,"direct","Paris",1);
+    expect(flight.eligibleCards).toEqual([paris]);
+    expect(()=>M.applyMovement(g,flight,[paris])).toThrow(/permission/);
+    M.applyMovement(g,flight,[paris],true);
+    expect(g.boardState!.locations[1]).toBe(paris);
+    expect(g.hands[1]).toContain(miami);
+    expect(g.hands[0]).not.toContain(paris);
+    R.setPanic(g,paris,5);
+    M.applyMovement(g,option(g,"rendezvous","Paris"),[]);
+    expect(g.boardState!.locations[0]).toBe(paris);
+    expect(T.actionSummary(g)?.spent).toBe(2);
+  });
+  it("handles cured cube removal on Medic arrival and keeps manual corrections free",()=>{
+    const g=setup("Medic"),chicago=city(g,"Chicago");
+    B.setCubeCount(g,chicago,"Blue",2);B.setCubeCount(g,chicago,"Red",1);
+    R.setDiseaseState(g,"Blue","cured");
+    const next=E.commit(save(g),"Medic moves",n=>M.applyMovement(n,option(n,"road","Chicago"),[]));
+    expect(next.game.guide!.lastMovement?.removed).toEqual([{color:"Blue",count:2}]);
+    expect(B.cubeCount(next.game,chicago,"Blue")).toBe(0);
+    expect(B.cubeCount(next.game,chicago,"Red")).toBe(1);
+    expect(next.game.boardState!.diseases.Blue).toBe("eradicated");
+    const corrected=E.commit(next,"Correction",n=>R.setPlayerLocation(n,0,city(n,"Atlanta")));
+    expect(T.actionSummary(corrected.game)?.spent).toBe(1);
+    expect(E.rewind(next,0).game).toEqual(g);
+  });
+  it("rejects moves outside the action phase or without a known budget",()=>{
+    const g=setup(),o=option(g,"road","Chicago");
+    expect(M.movablePlayers(g)).toEqual([0]);
+    expect(option(g,"road","Chicago",1)).toBeUndefined();
+    T.correctActionBudget(g,4,0);
+    expect(()=>M.applyMovement(g,o,[])).toThrow(/Not enough/);
+    delete g.guide!.actionBudget;
+    expect(()=>M.applyMovement(g,o,[])).toThrow(/current action count/);
+    E.beginPlayerDraw(g);
+    expect(()=>M.applyMovement(g,o,[])).toThrow(/active action phase/);
+  });
+  it("retains editable rule defaults in profiles and rejects malformed thresholds",()=>{
+    const c=configurationFromGame();
+    expect(c.movementSettings).toEqual(M.defaultMovementSettings());
+    c.movementSettings={...M.defaultMovementSettings(),flightBlockAt:0,roadCardAt:0,roadSecondCardAt:0};
+    expect(restoreConfiguration(JSON.stringify(c)).movementSettings).toEqual(c.movementSettings);
+    expect(()=>E.init({...newGameConfig(c),movementSettings:{...M.defaultMovementSettings(),roadCardAt:6,roadSecondCardAt:5}})).toThrow(/movement rules/);
+  });
+});

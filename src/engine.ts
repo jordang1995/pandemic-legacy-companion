@@ -5,6 +5,7 @@ import * as H from "./buildings";
 import * as R from "./boardState";
 import type { LossSettings } from "./loss";
 import * as T from "./actions";
+import * as M from "./movement";
 import { validNotificationSettings, type NotificationSettings } from "./notificationSettings";
 import { validateConnections, type CityConnection } from "./connections";
 
@@ -32,6 +33,7 @@ export type Config = {
   extraSetupTasks?: string[];
   handLimit?: number;
   actionsPerTurn?: number;
+  movementSettings?: M.MovementSettings;
   infectionMode?: "physical" | "digital";
   playerMode?: "physical" | "digital";
   cubeSettings?: B.CubeSettings;
@@ -75,6 +77,7 @@ export type TurnGuide = {
   handLimit: number;
   handLimitCorrected?: true;
   actionBudget?: T.ActionBudget;
+  lastMovement?: M.MovementResult;
   paused: boolean;
   deferSkip: boolean;
   lastInfection?: string;
@@ -161,6 +164,7 @@ export function makePiles(n: number): Pile[] {
 }
 export function validateConfig(c: Config): void {
   T.validateActionsPerTurn(c.actionsPerTurn);
+  M.validateMovementSettings(c.movementSettings);
   assert(c.notifications === undefined || validNotificationSettings(c.notifications), "Invalid notification settings.");
   assert(c.autoInfectionDraws === undefined || typeof c.autoInfectionDraws === "boolean", "Invalid automatic infection setting.");
   const loss = c.lossSettings;
@@ -1388,6 +1392,8 @@ export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
 }
 export function check(g: Game) {
   T.validateActionBudget(g);
+  M.validateMovementSettings(g.config.movementSettings);
+  M.validateLastMovement(g);
   if(g.campaign!==undefined)validateLink(g.campaign);
   B.validateCubeTracker(g);
   H.validateBuildingTracker(g);
