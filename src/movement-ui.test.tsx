@@ -168,3 +168,30 @@ it("opens one charter card at the top, searches eligible cities, and spends the 
   expect(after.hands[0]).toEqual([city("Chicago")]);
   expect(screen.getByRole("status",{name:"Actions remaining"}).textContent).toBe("3 / 4");
 });
+
+it("shows per-color cube counts on both city cards and charter picker rows",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:2,cubeSettings:B.defaultCubeSettings(0),playerMode:"physical" as const};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  E.setupHand(g,0,city("Atlanta"));E.setupHand(g,0,city("Chicago"));
+  E.setupHand(g,1,city("Miami"));E.setupHand(g,1,city("Bogota"));
+  E.setCharacterAssignments(g,["Scientist","Researcher"]);
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:0,bonus:0};
+  B.setCubeCount(g,city("Chicago"),"Blue",3);B.setCubeCount(g,city("Chicago"),"Red",2);
+  B.setCubeCount(g,city("Tokyo"),"Red",1);
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  const region=within(screen.getByRole("region",{name:"Legal movement"}));
+  const chicago=region.getByRole("group",{name:"Routes to Chicago"}).closest('[role="listitem"]') as HTMLElement;
+  expect(within(chicago).getByLabelText("3 blue cubes")).toBeTruthy();
+  expect(within(chicago).getByLabelText("2 red cubes")).toBeTruthy();
+  const miami=region.getByRole("group",{name:"Routes to Miami"}).closest('[role="listitem"]') as HTMLElement;
+  expect(within(miami).getByText("0 cubes")).toBeTruthy();
+  fireEvent.click(region.getByRole("button",{name:/Charter flight · 47 eligible cities/}));
+  const dialog=within(screen.getByRole("dialog",{name:"Choose destination"}));
+  const road=dialog.getByRole("button",{name:/Chicago.*Drive.*1 action.*0 cards.*3 blue cubes, 2 red cubes/});
+  expect(within(road).getByLabelText("3 blue cubes")).toBeTruthy();
+  expect(within(road).getByLabelText("2 red cubes")).toBeTruthy();
+  const tokyo=dialog.getByRole("button",{name:/Tokyo.*Charter flight.*1 red cube/});
+  expect(within(tokyo).getByLabelText("1 red cube")).toBeTruthy();
+  expect(within(dialog.getByRole("button",{name:/Miami.*Drive.*0 cubes/})).getByText("0 cubes")).toBeTruthy();
+});

@@ -22,6 +22,22 @@ function PaymentCost({g,option}:{g:Game;option:M.MovementOption}){
     {option.eligibleCards.map(id=><span className="movement-card-chip" key={id}><span className={"dot "+g.config.cities.find(c=>c.id===id)!.color.toLowerCase()}/>{name(g,id)}</span>)}
   </span>;
 }
+function cityCubeCounts(g:Game,id:string){
+  if(!B.reliableCubes(g))return null;
+  return COLORS.map(color=>({color,count:B.cubeCount(g,id,color)})).filter(c=>c.count>0);
+}
+function cubeDescription(g:Game,id:string){
+  const counts=cityCubeCounts(g,id);
+  if(counts===null)return g.cubes?"Cube counts unverified":"";
+  return counts.length?counts.map(({color,count})=>count+" "+color.toLowerCase()+" cube"+(count===1?"":"s")).join(", "):"0 cubes";
+}
+function CityCubeCounts({g,id}:{g:Game;id:string}){
+  if(!g.cubes)return null;
+  const counts=cityCubeCounts(g,id);
+  return <span className="movement-city-cubes" aria-label={"Cubes: "+cubeDescription(g,id)}>
+    {counts===null?<span className="movement-cube-empty">Cubes unverified</span>:counts.length===0?<span className="movement-cube-empty">0 cubes</span>:counts.map(({color,count})=><span className="movement-cube-count" key={color} aria-label={count+" "+color.toLowerCase()+" cube"+(count===1?"":"s")}><span className={"dot movement-cube-icon "+color.toLowerCase()}/><span>{count}</span></span>)}
+  </span>;
+}
 function destinationOrder(g:Game,destinations:Map<string,M.MovementOption[]>){
   const cityOrder=new Map(g.config.cities.map((c,i)=>[c.id,i]));
   const tracked=B.reliableCubes(g);
@@ -53,9 +69,9 @@ function CharterPicker({g,charter,destinations,initialQuery,canMove,remaining,on
       {visible.map(id=>{
         const option=choices.get(id)![0],alternate=option.method!=="charter";
         return <button key={id} type="button" className={"secondary charter-picker-city"+(alternate?" cheaper-movement":"")} disabled={!canMove||remaining<option.cost}
-          aria-label={name(g,id)+" · "+(alternate?M.MOVEMENT_LABELS[option.method]+" · "+costs(option)+(paymentLabel(g,option)?" · "+paymentLabel(g,option):""):"Charter flight")}
+          aria-label={name(g,id)+" · "+(alternate?M.MOVEMENT_LABELS[option.method]+" · "+costs(option)+(paymentLabel(g,option)?" · "+paymentLabel(g,option):""):"Charter flight")+(cubeDescription(g,id)?" · "+cubeDescription(g,id):"")}
           onClick={()=>onMove(option,option.eligibleCards)}>
-          <span className="charter-picker-name"><span className={"dot "+g.config.cities.find(c=>c.id===id)!.color.toLowerCase()}/><strong>{name(g,id)}</strong></span>
+          <span className="charter-picker-city-info"><span className="charter-picker-name"><span className={"dot "+g.config.cities.find(c=>c.id===id)!.color.toLowerCase()}/><strong>{name(g,id)}</strong></span><CityCubeCounts g={g} id={id}/></span>
           {alternate&&<span className="charter-picker-alternate"><strong>{M.MOVEMENT_LABELS[option.method]}</strong><span className="movement-route-cost no-card-cost">{costs(option)}</span><PaymentCost g={g} option={option}/></span>}
         </button>;
       })}
@@ -123,7 +139,7 @@ export function MovementPanel({g,act}:{g:Game;act:Action}){
           {visible.map(id=>{
             const routes=destinations.get(id)!;
             return <div className="movement-city" key={id} role="listitem">
-              <div className="movement-city-name"><strong><span className={"dot "+g.config.cities.find(c=>c.id===id)!.color.toLowerCase()}/>{name(g,id)}</strong></div>
+              <div className="movement-city-name"><strong><span className={"dot "+g.config.cities.find(c=>c.id===id)!.color.toLowerCase()}/>{name(g,id)}</strong><CityCubeCounts g={g} id={id}/></div>
               <div className="movement-city-routes" role="group" aria-label={"Routes to "+name(g,id)}>
                 {routes.map(o=><button type="button" key={o.method} className="secondary movement-destination" aria-label={name(g,id)+" · "+M.MOVEMENT_LABELS[o.method]+" · "+costs(o)+(paymentLabel(g,o)?" · "+paymentLabel(g,o):"")} aria-pressed={current?.to===id&&current.method===o.method} disabled={!canMove||(summary?.remaining??0)<o.cost} onClick={()=>{if(o.cardCount===o.eligibleCards.length)move(o,o.eligibleCards);else{setSelected(o);setCards([]);}}}>
                   <span className="movement-route-info"><strong>{M.MOVEMENT_LABELS[o.method]}</strong><PaymentCost g={g} option={o}/></span>
