@@ -6,6 +6,7 @@ import {App} from "./main";
 import * as E from "./engine";
 import {configurationFromGame,newGameConfig} from "./configuration";
 import * as B from "./cubes";
+import * as H from "./buildings";
 const click=(name:string)=>fireEvent.click(screen.getByRole("button",{name}));
 const stored=()=>E.restore(localStorage.getItem(E.STORAGE_KEY)!);
 const id=(g:E.Game,name:string)=>g.config.cities.find(c=>c.name===name)!.id;
@@ -42,7 +43,7 @@ describe("board state UI",()=>{
   });
   it("records panic and disease state, persists reload, and undoes a correction",()=>{
     const g=ready();const view=render(<App/>);click("Board");
-    fireEvent.click(within(screen.getByRole("group",{name:"Cities and panic levels"})).getByRole("button",{name:/Miami/}));
+    fireEvent.click(within(screen.getByRole("group",{name:"City list"})).getByRole("button",{name:/Miami/}));
     fireEvent.click(within(screen.getByRole("group",{name:"Panic level in Miami"})).getByRole("button",{name:"3"}));
     fireEvent.click(within(screen.getByRole("group",{name:"Blue disease state"})).getByRole("button",{name:"Cured"}));
     expect(stored().game.boardState!.diseases.Blue).toBe("eradicated");
@@ -51,6 +52,30 @@ describe("board state UI",()=>{
     expect(within(screen.getByRole("group",{name:"Blue disease state"})).getByRole("button",{name:"Eradicated"}).getAttribute("aria-pressed")).toBe("true");
     click("↶ Undo");
     expect(stored().game.boardState!.diseases.Blue).toBe("uncured");
+  });
+  it("edits cubes, panic and buildings from a single city selection and filters the directory",()=>{
+    const g=ready();render(<App/>);click("Board");
+    expect(screen.getAllByRole("group",{name:"City list"})).toHaveLength(1);
+    expect(screen.getAllByRole("searchbox",{name:"Find city"})).toHaveLength(1);
+    fireEvent.change(screen.getByRole("searchbox",{name:"Find city"}),{target:{value:"Miami"}});
+    const city=within(screen.getByRole("region",{name:"City details: Miami"}));
+    fireEvent.click(city.getByRole("button",{name:"Add yellow cube to Miami"}));
+    fireEvent.click(within(city.getByRole("group",{name:"Panic level in Miami"})).getByRole("button",{name:"2"}));
+    fireEvent.click(city.getByRole("button",{name:"Construct building"}));
+    const updated=stored().game;
+    const miami=id(g,"Miami");
+    expect(B.cubeCount(updated,miami,"Yellow")).toBe(1);
+    expect(updated.boardState!.panic[miami]).toBe(2);
+    expect(H.buildingCount(updated,H.RESEARCH_STATION,miami)).toBe(1);
+    fireEvent.change(screen.getByRole("searchbox",{name:"Find city"}),{target:{value:""}});
+    click("With panic");
+    const list=within(screen.getByRole("group",{name:"City list"}));
+    expect(list.getAllByRole("button")).toHaveLength(1);
+    expect(list.getByRole("button",{name:/Miami.*Panic 2/})).toBeTruthy();
+    click("↶ Undo");
+    expect(H.buildingCount(stored().game,H.RESEARCH_STATION,miami)).toBe(0);
+    expect(B.cubeCount(stored().game,miami,"Yellow")).toBe(1);
+    expect(stored().game.boardState!.panic[miami]).toBe(2);
   });
   it("opens the Airlift event picker and records any player's pawn",()=>{
     const g=ready(true);render(<App/>);click("Play event");click("Airlift");

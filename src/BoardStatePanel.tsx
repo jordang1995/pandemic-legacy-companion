@@ -7,7 +7,7 @@ import {BuildingCityPicker} from "./BuildingPanel";
 type Action=(label:string,fn:(g:E.Game)=>void)=>void;
 const cityName=(cities:E.City[], id:string|null)=>cities.find(c=>c.id===id)?.name??"Not recorded";
 const stateLabel=(state:R.DiseaseStatus|null)=>state?state[0].toUpperCase()+state.slice(1):"Not recorded";
-function DiseaseChoices({color,value,onChange,unknown=false,eradicationDisabled=false}:{color:E.Color;value:R.DiseaseStatus|null;onChange:(s:R.DiseaseStatus|null)=>void;unknown?:boolean;eradicationDisabled?:boolean}) {
+export function DiseaseChoices({color,value,onChange,unknown=false,eradicationDisabled=false}:{color:E.Color;value:R.DiseaseStatus|null;onChange:(s:R.DiseaseStatus|null)=>void;unknown?:boolean;eradicationDisabled?:boolean}) {
   return <div className="board-state-row">
     <strong><span className={"dot "+color.toLowerCase()}/>{color}</strong>
     <div className="selectable board-state-choices" role="group" aria-label={color+" disease state"}>
@@ -90,38 +90,7 @@ export function CityPanicEditor({g,city,act}:{g:E.Game;city:E.City;act:Action}) 
     <button type="button" aria-pressed={level===null} onClick={()=>act(city.name+" panic unknown",next=>R.setPanic(next,city.id,null))}>Unknown</button>
   </div>;
 }
-export function BoardStatePanel({g,act}:{g:E.Game;act:Action}) {
-  const [query,setQuery]=useState("");
-  const [cityId,setCityId]=useState("");
-  const [nonzero,setNonzero]=useState(false);
-  if(!g.boardState)return <section className="panel"><h2>Board state</h2><p>This save predates board state tracking. Record the current locations, disease markers and panic from the physical board; no starting values will be assumed.</p><button className="primary" onClick={()=>act("Enable observed board state",R.enableBoardTracking)}>Enable board state tracking</button></section>;
-  const b=g.boardState,s=g.config.boardSettings!;
-  const cities=[...g.config.cities].sort((a,b)=>a.name.localeCompare(b.name)).filter(c=>c.name.toLowerCase().includes(query.toLowerCase())&&(!nonzero||(b.panic[c.id]??0)>0));
-  const city=g.config.cities.find(c=>c.id===cityId);
-  const unknown=Object.values(b.panic).filter(n=>n===null).length;
-  return <div className="board-state-grid">
-    <section className="panel">
-      <PlayerLocations g={g} act={act}/>
-      <div className="board-state-editor">
-        <h2>Disease state</h2>
-        {E.COLORS.map(color=><div key={color}><DiseaseChoices color={color} value={b.diseases[color]} unknown eradicationDisabled={B.usedCubes(g,color)>0} onChange={state=>act(color+" disease: "+stateLabel(state),next=>R.setDiseaseState(next,color,state))}/>{g.cubes&&<p className="muted board-cube-total">{B.usedCubes(g,color)} cubes on board · {B.remainingCubes(g,color)} in supply</p>}</div>)}
-        <p className="muted">{s.autoEradication?"Cured diseases are automatically eradicated when the tracked board is reconciled and no cubes remain. ":""}Eradicated diseases receive no new automatic cube placements.</p>
-      </div>
-    </section>
-    <section className="panel">
-      <div className="section-head"><h2>City panic</h2><span className="pill">{Object.values(b.panic).filter(n=>(n??0)>0).length} affected</span></div>
-      <p className="muted">Maximum {s.maxPanic}. {s.autoPanic?"Automatically resolved outbreaks increase panic in each outbreak city.":"Record panic changes manually."} Match physical stickers and resolve any additional city effects separately.</p>
-      {unknown>0&&<div className="notice">{unknown} cities have unknown panic. <button className="secondary small" onClick={()=>{if(confirm("Confirm all unrecorded cities have zero panic on your physical board?"))act("Record zero panic for unknown cities",R.fillUnknownPanic);}}>Set unrecorded cities to zero</button></div>}
-      <label>Find city<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search city"/></label>
-      <label className="check"><input type="checkbox" checked={nonzero} onChange={e=>setNonzero(e.target.checked)}/>Only cities with panic</label>
-      {city&&<div className="board-panic-controls">
-        <strong>{city.name}</strong><CityStateSummary g={g} city={city.id}/>
-        <CityPanicEditor g={g} city={city} act={act}/>
-      </div>}
-      <div className="board-panic-list" role="group" aria-label="Cities and panic levels">
-        {cities.map(c=><button className="secondary" key={c.id} type="button" aria-pressed={c.id===cityId} onClick={()=>setCityId(c.id)}><span><span className={"dot "+c.color.toLowerCase()}/>{c.name}</span><strong className={(b.panic[c.id]??0)>0?"danger-text":""}>{b.panic[c.id]??"?"}</strong></button>)}
-        {!cities.length&&<p className="muted">No matching cities.</p>}
-      </div>
-    </section>
-  </div>;
+export function EnableBoardState({g,act}:{g:E.Game;act:Action}) {
+  if(g.boardState)return null;
+  return <section className="panel"><h2>Board state tracking</h2><p>This save predates board state tracking. Record the current locations, disease markers and panic from the physical board; no starting values will be assumed.</p><button className="primary" onClick={()=>act("Enable observed board state",R.enableBoardTracking)}>Enable board state tracking</button></section>;
 }

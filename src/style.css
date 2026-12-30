@@ -1865,11 +1865,69 @@ footer {
 @media(max-width:1180px) { .app-layout .board-state-grid { grid-template-columns:1fr; } }
 
 
-/* The board is one workspace; jump links keep the full page easy to navigate. */
-.board-workspace { display: grid; gap: 24px; min-width: 0; }
-.board-jump-links { display: flex; flex-wrap: wrap; gap: 8px; }
-.board-jump-links a { color: var(--teal); border: 1px solid var(--border); background: white; border-radius: 8px; padding: 9px 13px; font-weight: 600; text-decoration: none; }
-.board-jump-links a:hover, .board-jump-links a:focus-visible { background: var(--light); text-decoration: underline; }
-.board-workspace-section { min-width: 0; scroll-margin-top: 110px; }
-.board-section-heading { margin: 0 0 12px; }
-@media (max-width: 1200px) { .app-layout .board-workspace .cube-panel-layout { grid-template-columns: minmax(0,1fr); } }
+/* Board overview: shared state first, one directory for city-specific state. */
+.board-workspace { display:grid; gap:16px; min-width:0; }
+.board-workspace .panel { min-width:0; }
+.board-players .board-state-editor { margin:0; }
+.board-players .board-state-editor h3 { margin:0; font-size:1.1rem; }
+.board-players .board-pawn-list { grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
+.board-overview { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); gap:16px; align-items:start; }
+.board-global-resources { display:grid; gap:16px; min-width:0; }
+.board-disease-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.board-disease-card { border:1px solid var(--border); border-radius:10px; padding:12px; min-width:0; background:#fafcfb; }
+.board-disease-card .board-state-row { display:grid; gap:8px; }
+.board-disease-card .board-state-choices { gap:4px; }
+.board-disease-card .board-state-choices button { font-size:.78rem; padding:5px 7px; min-height:32px; }
+.board-disease-count { display:flex; justify-content:space-between; flex-wrap:wrap; align-items:baseline; gap:5px; margin:12px 0 6px; }
+.board-disease-count strong { font-size:1.5rem; font-variant-numeric:tabular-nums; }
+.board-disease-count small,.board-disease-count span { font-size:.78rem; color:var(--muted); font-weight:500; }
+.board-supply-meter { height:6px; border-radius:6px; overflow:hidden; background:#e5eae8; }
+.board-supply-meter span { display:block; height:100%; border-radius:6px; background:#657477; }
+.board-supply-meter.blue span { background:#3685b4; }
+.board-supply-meter.yellow span { background:#d4ad20; }
+.board-supply-meter.black span { background:#40484a; }
+.board-supply-meter.red span { background:#c75f55; }
+.board-disease-note { font-size:.82rem; margin-bottom:0; }
+.board-outbreak-panel .outbreak-marker { margin:0; padding:0; border:0; background:transparent; }
+.board-building-pool .building-pool { margin:8px 0 0; }
+.board-city-toolbar { display:grid; gap:4px; }
+.board-city-toolbar label { margin:0; }
+.board-city-filters { display:flex; gap:6px; flex-wrap:wrap; margin:5px 0 10px; }
+.board-city-filters button { font-size:.82rem; min-height:34px; padding:5px 10px; }
+.board-city-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:14px; align-items:start; }
+.board-city-directory { display:grid; gap:4px; max-height:570px; overflow:auto; padding:2px 5px 2px 2px; }
+.board-city-entry { display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; padding:9px 11px; min-width:0; }
+.board-city-entry[aria-pressed="true"] { border-color:#69a497; background:#e7f2ed; box-shadow:inset 3px 0 0 var(--teal); }
+.board-city-name { display:flex; align-items:center; gap:6px; }
+.board-city-metadata { display:flex; flex-wrap:wrap; gap:4px; align-items:center; font-size:.75rem; font-weight:500; }
+.board-city-metadata .cube-mini { padding:2px 6px; background:white; }
+.city-meta-tag { border-radius:5px; background:#f0f3f1; color:#516264; padding:2px 6px; }
+.city-meta-danger { background:#fae7e3; color:#963a30; }
+.city-meta-player { background:#dceee8; color:#235e54; }
+.board-city-detail { border:1px solid var(--border); border-radius:10px; background:#f7faf8; padding:16px; min-width:0; }
+.board-city-detail-head { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.board-city-detail-head h3 { margin:0; display:flex; align-items:center; gap:6px; font-size:1.25rem; }
+.board-city-detail-section { margin-top:12px; border-top:1px solid var(--border); padding-top:12px; }
+.board-city-detail-section h4 { margin:0 0 8px; font-size:.93rem; }
+.board-city-detail-section p { margin:4px 0; }
+.board-cube-controls { display:grid; gap:5px; }
+.board-cube-controls .cube-edit-row { margin:0; grid-template-columns:minmax(0,1fr) 36px 32px 36px; gap:6px; }
+.board-cube-controls .cube-edit-row button { padding:5px; min-height:34px; }
+.city-building-controls { display:grid; gap:10px; }
+.city-building-row+.city-building-row { border-top:1px solid var(--border); padding-top:10px; }
+.city-building-row .section-head { margin:0 0 6px; }
+.city-building-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.board-placement-history summary { font-weight:600; cursor:pointer; }
+.board-placement-history details[open] summary { margin-bottom:12px; }
+.board-section-heading { margin:0 0 12px; }
+@media(max-width:1300px) and (min-width:1000px) {
+  .board-disease-grid { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:820px) {
+  .board-overview { grid-template-columns:minmax(0,1fr); }
+  .board-global-resources { grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); }
+}
+@media(max-width:600px) {
+  .board-disease-grid,.board-city-grid { grid-template-columns:minmax(0,1fr); }
+  .board-city-directory { max-height:240px; }
+}

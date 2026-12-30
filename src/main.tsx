@@ -4,10 +4,11 @@ import * as E from "./engine";
 import * as A from "./alerts";
 import * as B from "./cubes";
 import * as H from "./buildings";
-import { BuildingPanel, BuildingSettingsEditor, StartingBuildings } from "./BuildingPanel";
-import { BoardStatePanel, BoardSettingsEditor, StartingBoardState, PlayerLocations, DiseaseSummary } from "./BoardStatePanel";
+import { BuildingSettingsEditor, StartingBuildings } from "./BuildingPanel";
+import { BoardSettingsEditor, StartingBoardState, PlayerLocations, DiseaseSummary } from "./BoardStatePanel";
 import * as R from "./boardState";
-import { CubeSettingsEditor, CubePanel, CubePlacementList } from "./CubePanel";
+import { CubeSettingsEditor, CubePlacementList } from "./CubePanel";
+import { BoardWorkspace } from "./BoardWorkspace";
 import { CAMPAIGN_ALERTS } from "./campaignAlerts";
 import { AlertPanel, AlertInterruption } from "./AlertPanel";
 import { CATALOGUE_SOURCE } from "./cityCatalogue";
@@ -1703,33 +1704,6 @@ function SetupReview({ g, onFinish }: { g: E.Game; onFinish: () => void }) {
     </section>
   );
 }
-function BoardWorkspace({g,act,savedReference,children}: {
-  g:E.Game; act:Action; savedReference:Configuration; children?:React.ReactNode;
-}) {
-  return <div className="board-workspace">
-    <div className="board-jump-links" aria-label="Board sections">
-      <a href="#board-state">Players, disease &amp; panic</a>
-      <a href="#board-cubes">Cubes</a>
-      <a href="#board-buildings">Buildings</a>
-      {children&&<a href="#board-setup">Setup tasks</a>}
-    </div>
-    <section id="board-state" aria-label="Players, disease and panic" className="board-workspace-section">
-      <BoardStatePanel g={g} act={act}/>
-    </section>
-    <section id="board-cubes" aria-label="Cubes" className="board-workspace-section">
-      <h2 className="board-section-heading">Cubes &amp; outbreaks</h2>
-      <CubePanel g={g} act={act} savedReference={savedReference}/>
-    </section>
-    <section id="board-buildings" aria-label="Buildings" className="board-workspace-section">
-      <h2 className="board-section-heading">Buildings</h2>
-      <BuildingPanel g={g} act={act} savedReference={savedReference}/>
-    </section>
-    {children&&<section id="board-setup" aria-label="Setup tasks" className="board-workspace-section">
-      <h2 className="board-section-heading">Setup tasks</h2>
-      {children}
-    </section>}
-  </div>;
-}
 function Starting({
   g,
   act,
@@ -3175,7 +3149,7 @@ function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()
                 <h2>Record observed actions</h2>
                 {g.cubes && (
                   <p className="muted">
-                    Record any cube changes in Board → Cubes.
+                    Record any cube changes in Board → Cities.
                   </p>
                 )}
                 <p className="muted">
@@ -3867,7 +3841,7 @@ export function App({
               </span>
             )}
           </section>
-          {!(tab==="flow"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
+          {!(tab==="flow"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && tab !== "board" && (
             <div className={"stats" + (g.cubes ? " stats-with-outbreaks" : "")}>
               <div>
                 <span>Player deck</span>

@@ -79,7 +79,7 @@ describe("cube tracking integration", () => {
     expect(within(result).getByText(first.name)).toBeTruthy();
     expect(within(result).getAllByText(/Place 1/)).toHaveLength(2);
     fireEvent.click(button("Board"));
-    const cubes=within(screen.getByRole("region",{name:"Cubes"}));
+    const cubes=within(screen.getByRole("region",{name:"Cities"}));
     fireEvent.change(cubes.getByLabelText("Find city"), {
       target: { value: first.name },
     });

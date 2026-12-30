@@ -102,12 +102,12 @@ function PlacementList({g}:{g:Game}) {
   </div>;
 }
 export function StartingBuildings({g}:{g:Game}) {
-  if(!g.buildings)return <div className="notice">Building tracking was not initialized for this save. Record actual placements in Board → Buildings if desired.</div>;
+  if(!g.buildings)return <div className="notice">Building tracking was not initialized for this save. Record actual placements in Board → Cities if desired.</div>;
   return <div className="starting-buildings">
     <h3>Starting buildings</h3>
     <PlacementList g={g}/>
     <BuildingPool g={g}/>
-    <p className="muted">Match these placements on the physical board. Use Board → Buildings to adjust the starting locations for this game if necessary.</p>
+    <p className="muted">Match these placements on the physical board. Use Board → Cities to adjust the starting locations for this game if necessary.</p>
   </div>;
 }
 /** Searchable, visible city choices rather than a long action dropdown. */
@@ -123,7 +123,7 @@ export function BuildingCityPicker({label,cities,value,onChange}:{label:string;c
     </div>
   </div>;
 }
-function LegacyBuildingEditor({g,act,reference}:{g:Game;act:Action;reference?:{cities:City[];buildingSettings?:H.BuildingSettings}}) {
+export function LegacyBuildingEditor({g,act,reference}:{g:Game;act:Action;reference?:{cities:City[];buildingSettings?:H.BuildingSettings}}) {
   const configured=reference?.buildingSettings;
   const [settings,setSettings]=useState<H.BuildingSettings>(()=>({types:structuredClone(configured?.types??H.defaultBuildingSettings(g.config.cities).types),initial:[]}));
   const [error,setError]=useState("");
@@ -154,61 +154,35 @@ function LegacyBuildingEditor({g,act,reference}:{g:Game;act:Action;reference?:{c
   </section>;
 }
 
-function BuildingActions({g,act,type}:{g:Game;act:Action;type:H.BuildingType}) {
-  const [mode,setMode]=useState<"construct"|"remove"|"relocate">("construct");
-  const [city,setCity]=useState("");
+function CityBuildingRow({g,act,city,type}:{g:Game;act:Action;city:City;type:H.BuildingType}) {
+  const [relocating,setRelocating]=useState(false);
   const [source,setSource]=useState("");
+  const count=H.buildingCount(g,type.id,city.id);
   const available=H.availableCount(g,type.id);
-  const destinations=mode==="remove"
-    ? g.config.cities.filter(c=>H.buildingCount(g,type.id,c.id)>0)
-    : mode==="relocate"
-      ? g.config.cities.filter(c=>H.canReceiveBuilding(g,type.id,c.id)&&H.buildingOrigins(g,type.id,c.id).length>0)
-      : H.eligibleBuildingCities(g,type.id);
-  const needsSource=mode==="relocate"||(mode==="construct"&&available===0);
-  const origins=g.config.cities.filter(c=>H.buildingOrigins(g,type.id,city).includes(c.id));
-  const valid=destinations.some(c=>c.id===city)&&(!needsSource||origins.some(c=>c.id===source));
-  const changing=mode==="relocate"||(mode==="construct"&&available===0);
-  const actionLabel=mode==="remove"?"Remove building":changing?"Relocate building":"Construct building";
-  return <>
-    <div className="segmented" role="group" aria-label="Building operation">
-      {(["construct","remove","relocate"] as const).map(m=><button key={m} type="button" aria-pressed={m===mode} onClick={()=>{setMode(m);setCity("");setSource("");}}>{m==="construct"?"Construct":m==="remove"?"Remove":"Relocate"}</button>)}
+  const canReceive=H.canReceiveBuilding(g,type.id,city.id);
+  const origins=g.config.cities.filter(c=>H.buildingOrigins(g,type.id,city.id).includes(c.id));
+  const canRelocate=canReceive&&origins.length>0;
+  const showRelocate=canRelocate&&(relocating||available===0);
+  const sourceValid=origins.some(c=>c.id===source);
+  return <div className="city-building-row">
+    <div className="section-head"><strong>{type.name}</strong><span className="pill">{count} here</span></div>
+    <div className="city-building-actions">
+      <button className="secondary small" disabled={!count} onClick={()=>act("Remove "+type.name+" in "+city.name,next=>H.removeBuilding(next,type.id,city.id))}>Remove building</button>
+      {available>0&&<button className="secondary small" disabled={!canReceive} onClick={()=>act("Construct "+type.name+" in "+city.name,next=>H.constructBuilding(next,type.id,city.id))}>Construct building</button>}
+      {available>0&&canRelocate&&<button className="secondary small" aria-expanded={relocating} onClick={()=>{setRelocating(!relocating);setSource("");}}>{relocating?"Cancel relocation":"Move from another city"}</button>}
     </div>
-    {mode==="construct"&&available===0&&<p className="notice">The pool is empty. Choose a destination and an existing building to move there.</p>}
-    {mode==="remove"&&<p className="muted">Record an observed removal or correction; the piece returns to the pool.</p>}
-    {mode==="relocate"&&<p className="muted">Record an observed move or correction. The available pool stays unchanged.</p>}
-    <BuildingCityPicker key={mode} label={mode==="remove"?"City to remove from":"Destination city"} cities={destinations} value={city} onChange={id=>{setCity(id);setSource("");}}/>
-    {needsSource&&city&&<BuildingCityPicker label="Relocate from city" cities={origins} value={source} onChange={setSource}/>}
-    {valid&&<div className="building-action-preview">
-      {changing&&<span>{cityName(g.config.cities,source)}: {H.buildingCount(g,type.id,source)} → {H.buildingCount(g,type.id,source)-1}</span>}
-      <span>{cityName(g.config.cities,city)}: {H.buildingCount(g,type.id,city)} → {H.buildingCount(g,type.id,city)+(mode==="remove"?-1:1)}</span>
-      <span>Pool: {available} → {available+(mode==="remove"?1:changing?0:-1)}</span>
-    </div>}
-    <button className="primary" disabled={!valid} onClick={()=>{
-      const destination=cityName(g.config.cities,city);
-      if(mode==="remove")act("Remove "+type.name+" in "+destination,n=>H.removeBuilding(n,type.id,city));
-      else if(mode==="relocate")act("Relocate "+type.name+" from "+cityName(g.config.cities,source)+" to "+destination,n=>H.relocateBuilding(n,type.id,source,city));
-      else act((changing?"Relocate ":"Construct ")+type.name+" in "+destination,n=>H.placeBuilding(n,type.id,city,changing?source:undefined));
-      setCity("");setSource("");
-    }}>{actionLabel}</button>
-  </>;
-}
-export function BuildingPanel({g,act,savedReference}:{g:Game;act:Action;savedReference?:{cities:City[];buildingSettings?:H.BuildingSettings}}) {
-  const types=g.config.buildingSettings?.types??[];
-  const [selected,setSelected]=useState(types[0]?.id??"");
-  const type=types.find(t=>t.id===selected)??types[0];
-  if(!g.buildings)return <LegacyBuildingEditor g={g} act={act} reference={savedReference}/>;
-  return <div className="building-panel-layout">
-    <section className="panel">
-      <h2>Building pool</h2>
-      <BuildingPool g={g}/>
-      <div className="section-head"><h2>Buildings on cities</h2><span className="pill">{new Set(g.buildings.placements.map(p=>p.city)).size} cities</span></div>
-      <PlacementList g={g}/>
-    </section>
-    <section className="panel">
-      <h2>{g.ready?"Record building changes":"Adjust starting buildings"}</h2>
-      <p className="muted">{g.ready?"Record the actual board changes. Check physical action costs, pawn locations and city restrictions yourself.":"Adjust this game’s starting placements to match the physical setup. Your saved profile stays unchanged."}</p>
-      {types.length>1&&<div className="inline-city-options" role="group" aria-label="Building type">{types.map(t=><button type="button" key={t.id} aria-pressed={type?.id===t.id} onClick={()=>setSelected(t.id)}>{t.name}</button>)}</div>}
-      {type?<><h3>{type.name}</h3><BuildingActions key={type.id} g={g} act={act} type={type}/></>:<p className="muted">Configure building types for the next game in Configuration.</p>}
-    </section>
+    {available===0&&canReceive&&<p className="muted">{origins.length?"The pool is empty. Relocate an existing building.":"No building available to place."}</p>}
+    {showRelocate&&<>
+      <BuildingCityPicker label="Relocate from city" cities={origins} value={source} onChange={setSource}/>
+      <button className="primary small" disabled={!sourceValid} onClick={()=>{
+        act("Relocate "+type.name+" from "+cityName(g.config.cities,source)+" to "+city.name,next=>H.relocateBuilding(next,type.id,source,city.id));
+        setRelocating(false);setSource("");
+      }}>Relocate building</button>
+    </>}
   </div>;
+}
+export function CityBuildingControls({g,city,act}:{g:Game;city:City;act:Action}) {
+  if(!g.buildings)return <p className="muted">Building tracking is not initialized.</p>;
+  const types=g.config.buildingSettings?.types??[];
+  return <div className="city-building-controls">{types.map(type=><CityBuildingRow key={city.id+":"+type.id} g={g} city={city} type={type} act={act}/>)}{!types.length&&<p className="muted">No building types configured.</p>}</div>;
 }

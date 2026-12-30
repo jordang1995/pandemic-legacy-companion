@@ -276,21 +276,23 @@ function OutbreakMarker({ g, act }: { g: E.Game; act: Action }) {
   );
 }
 
-function CityCubeControls({
+export function CityCubeControls({
   g,
   city,
   act,
   onClose,
+  embedded = false,
 }: {
   g: E.Game;
   city: E.City;
   act: Action;
   onClose?: () => void;
+  embedded?: boolean;
 }) {
   const settings = g.config.cubeSettings!;
   return (
-    <div className="cube-city-editor">
-      <div className="section-head">
+    <div className={embedded?"board-cube-controls":"cube-city-editor"}>
+      {!embedded&&<><div className="section-head">
         <h3>{city.name}</h3>
         {onClose && (
           <button type="button" className="secondary small" onClick={onClose}>
@@ -300,7 +302,7 @@ function CityCubeControls({
       </div>
       <CityBuildings g={g} city={city.id}/>
       <CityStateSummary g={g} city={city.id}/>
-      {g.cubes?.needsReview&&g.boardState&&<CityPanicEditor g={g} city={city} act={act}/>}
+      {g.cubes?.needsReview&&g.boardState&&<CityPanicEditor g={g} city={city} act={act}/>}</>}
       {E.COLORS.map((color) => {
         const count = B.cubeCount(g, city.id, color);
         return (
@@ -564,177 +566,21 @@ export function CubePlacementList({
   );
 }
 
-export function CubePanel({
-  g,
-  act,
-  savedReference,
-}: {
-  g: E.Game;
-  act: Action;
-  savedReference?: Pick<E.Config, "cities" | "connections" | "cubeSettings">;
+export function OutbreakPanel({g,act,savedReference}:{
+  g:E.Game;act:Action;savedReference?:Pick<E.Config,"cities"|"connections"|"cubeSettings">;
 }) {
-  const [query, setQuery] = useState("");
-  const [onlyOccupied, setOnlyOccupied] = useState(false);
-  const [selected, setSelected] = useState("");
-  const board = g.cubes,
-    settings = g.config.cubeSettings;
-  if (!board || !settings)
-    return (
-      <section className="panel">
-        <h2>Cube tracking is off</h2>
-        <p>
-          Enable automatic placements in Configuration for your next game.
-          Existing deck observations are unchanged.
-        </p>
-      </section>
-    );
-  const auto = B.automaticOutbreaks(g);
-  const available =
-    !auto &&
-    savedReference?.cubeSettings?.autoOutbreaks !== false &&
-    savedReference
-      ? B.connectionsForGame(
-          g,
-          savedReference.cities,
-          savedReference.connections,
-        )
-      : undefined;
-  const city = g.config.cities.find((c) => c.id === selected);
-  const cities = g.config.cities
-    .filter(
-      (c) =>
-        normalizeCity(c.name).includes(normalizeCity(query)) &&
-        (!onlyOccupied ||
-          E.COLORS.some((color) => B.cubeCount(g, c.id, color) > 0)),
-    )
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return (
-    <div className="cube-panel-layout">
-      <section className="panel">
-        <h2>Cube supply</h2>
-        <div className="cube-supplies">
-          {E.COLORS.map((color) => (
-            <div key={color} className="cube-supply">
-              <span>
-                <span className={"dot " + color.toLowerCase()} /> {color}
-              </span>
-              <strong>
-                {B.remainingCubes(g, color)} / {settings.supply[color]}
-              </strong>
-              <small>{B.usedCubes(g, color)} on board</small>
-            </div>
-          ))}
-        </div>
-        <OutbreakMarker g={g} act={act} />
-        <div className="section-head">
-          <strong>Outbreak resolution</strong>
-          <span className={"pill " + (auto ? "good" : "")}>
-            {auto ? "Automatic" : "Manual"}
-          </span>
-        </div>
-        {!auto && (
-          <p className="muted">
-            {settings.autoOutbreaks === false
-              ? "Automatic resolution is off for this game."
-              : "A complete city connection reference is required for automatic spread."}
-          </p>
-        )}
-        {available && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={board.needsReview}
-            onClick={() => {
-              if (
-                confirm(
-                  "Use the saved city connections for future infections in this game? Check that they match your board. Existing observations will not be recalculated.",
-                )
-              )
-                act(
-                  "Enable automatic outbreaks with saved connections",
-                  (next) => B.adoptConnections(next, available),
-                );
-            }}
-          >
-            Use saved connections for this game
-          </button>
-        )}
-        {board.needsReview && (
-          <div className="notice">
-            <strong>Physical board reconciliation required</strong>
-            <p>
-              Apply the unresolved infections on the board, record all affected
-              cube counts below, match the outbreak marker above, then confirm
-              that the board and tracker match.
-            </p>
-            <ConfirmCubeReview act={act} />
-          </div>
-        )}
-        <CubePlacementList g={g} initial={!g.ready} />
-      </section>
-      <section className="panel">
-        <div className="section-head">
-          <h2>City cubes</h2>
-          <span className="pill">
-            {Object.keys(board.cities).length} occupied
-          </span>
-        </div>
-        <label>
-          Find city
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search city names"
-          />
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={onlyOccupied}
-            onChange={(e) => setOnlyOccupied(e.target.checked)}
-          />{" "}
-          Only cities with cubes
-        </label>
-        {city && (
-          <CityCubeControls
-            g={g}
-            city={city}
-            act={act}
-            onClose={() => setSelected("")}
-          />
-        )}
-        <div className="cube-city-list">
-          {cities.map((c) => (
-            <button
-              key={c.id}
-              className="cube-city-button"
-              aria-pressed={selected === c.id}
-              onClick={() => setSelected(c.id)}
-            >
-              <span>
-                <span className={"dot " + c.color.toLowerCase()} />
-                {c.name}
-              </span>
-              <span className="cube-city-counts">
-                {E.COLORS.filter((color) => B.cubeCount(g, c.id, color)).map(
-                  (color) => (
-                    <span
-                      key={color}
-                      className="cube-mini"
-                      aria-label={`${B.cubeCount(g, c.id, color)} ${color.toLowerCase()} cubes`}
-                    >
-                      <span className={"dot " + color.toLowerCase()} />
-                      {B.cubeCount(g, c.id, color)}
-                    </span>
-                  ),
-                )}
-              </span>
-            </button>
-          ))}
-          {!cities.length && <p className="muted">No matching cities.</p>}
-        </div>
-      </section>
-    </div>
-  );
+  if(!g.cubes||!g.config.cubeSettings)return null;
+  const auto=B.automaticOutbreaks(g);
+  const available=!auto&&savedReference?.cubeSettings?.autoOutbreaks!==false&&savedReference
+    ? B.connectionsForGame(g,savedReference.cities,savedReference.connections):undefined;
+  return <section className="panel board-outbreak-panel">
+    <OutbreakMarker g={g} act={act}/>
+    <div className="section-head"><span>Resolution</span><span className={"pill "+(auto?"good":"")}>{auto?"Automatic":"Manual"}</span></div>
+    {!auto&&<p className="muted">{g.config.cubeSettings.autoOutbreaks===false?"Automatic resolution is off for this game.":"A complete city connection reference is required for automatic spread."}</p>}
+    {available&&<button type="button" className="secondary" disabled={g.cubes.needsReview} onClick={()=>{
+      if(confirm("Use the saved city connections for future infections in this game? Check that they match your board. Existing observations will not be recalculated."))
+        act("Enable automatic outbreaks with saved connections",next=>B.adoptConnections(next,available));
+    }}>Use saved connections for this game</button>}
+    {g.cubes.needsReview&&<div className="notice"><strong>Physical board reconciliation required</strong><p>Match affected city cubes, panic and the outbreak marker, then confirm.</p><ConfirmCubeReview act={act}/></div>}
+  </section>;
 }

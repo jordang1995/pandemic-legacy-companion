@@ -35,9 +35,9 @@ describe("shared section navigation",()=>{
     expect(within(nav).queryByRole("button",{name:"Board state"})).toBeNull();
     expect(within(nav).queryByRole("button",{name:"Cubes"})).toBeNull();
     expect(within(nav).queryByRole("button",{name:"Buildings"})).toBeNull();
-    expect(within(screen.getByRole("region",{name:"Cubes"})).getByRole("heading",{name:"Cube supply"})).toBeTruthy();
-    expect(within(screen.getByRole("region",{name:"Buildings"})).getByRole("heading",{name:"Building pool"})).toBeTruthy();
-    expect(screen.getByRole("link",{name:"Setup tasks"}).getAttribute("href")).toBe("#board-setup");
+    expect(screen.getByRole("heading",{name:"Diseases & cube supply"})).toBeTruthy();
+    expect(screen.getByRole("heading",{name:"Building pool"})).toBeTruthy();
+    expect(screen.getAllByRole("group",{name:"City list"})).toHaveLength(1);
     expect(within(nav).queryByRole("button",{name:"Review & start"})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:"Review & start"}));
     expect(within(nav).getByRole("button",{name:"Game flow"}).getAttribute("aria-current")).toBe("page");
@@ -61,8 +61,8 @@ describe("shared section navigation",()=>{
     expect(screen.getByRole("heading",{name:"Player locations"})).toBeTruthy();
     expect(screen.queryByRole("heading",{name:"Setup tasks"})).toBeNull();
     expect(screen.queryByRole("link",{name:"Setup tasks"})).toBeNull();
-    expect(within(screen.getByRole("region",{name:"Cubes"})).getByRole("heading",{name:"Cube tracking is off"})).toBeTruthy();
-    expect(within(screen.getByRole("region",{name:"Buildings"})).getByRole("heading",{name:"Building pool"})).toBeTruthy();
+    expect(screen.getByText(/Cube tracking is off/)).toBeTruthy();
+    expect(screen.getByRole("heading",{name:"Building pool"})).toBeTruthy();
     expect(within(nav).queryByRole("button",{name:"Cubes"})).toBeNull();
     expect(within(nav).queryByRole("button",{name:"Buildings"})).toBeNull();
     expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!).game).toEqual(g);

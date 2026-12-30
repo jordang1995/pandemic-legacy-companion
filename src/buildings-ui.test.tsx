@@ -26,6 +26,7 @@ function ready(event=false,legacy=false,supply=6) {
 beforeEach(()=>{localStorage.clear();vi.spyOn(window,"confirm").mockReturnValue(true);});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 function selectCity(group:string,city:string){fireEvent.click(within(screen.getByRole("group",{name:group})).getByRole("button",{name:city}));}
+function selectBoardCity(city:string){fireEvent.click(within(screen.getByRole("group",{name:"City list"})).getByRole("button",{name:new RegExp("^"+city+"(?: |$)")}));}
 describe("building profile and setup UI",()=>{
   it("shows the starting building in the combined board step and changes setup without editing the saved profile",()=>{
     render(<App/>);click("Begin setup");
@@ -33,7 +34,7 @@ describe("building profile and setup UI",()=>{
     const initial=stored().game;
     expect(H.buildingCount(initial,research,id(initial,"Atlanta"))).toBe(1);
     click("Board");
-    selectCity("Destination city","Miami");click("Construct building");
+    selectBoardCity("Miami");click("Construct building");
     expect(H.builtCount(stored().game,research)).toBe(2);
     expect(stored().game.config.buildingSettings!.initial).toHaveLength(1);
     click("Game flow");
@@ -89,14 +90,14 @@ describe("building profile and setup UI",()=>{
 describe("building gameplay UI",()=>{
   it("relocates a full pool building in one action, supports removal and restores on reload and Undo",()=>{
     const g=ready(false,false,1);const view=render(<App/>);click("Board");
+    selectBoardCity("Miami");
     expect(screen.getByText(/pool is empty/)).toBeTruthy();
-    selectCity("Destination city","Miami");
     selectCity("Relocate from city","Atlanta");
     click("Relocate building");
     expect(stored().history).toHaveLength(1);
     expect(H.buildingCount(stored().game,research,id(g,"Miami"))).toBe(1);
     view.unmount();render(<App/>);click("Board");
-    click("Remove");selectCity("City to remove from","Miami");click("Remove building");
+    selectBoardCity("Miami");click("Remove building");
     expect(H.availableCount(stored().game,research)).toBe(1);
     click("↶ Undo");
     expect(H.buildingCount(stored().game,research,id(g,"Miami"))).toBe(1);
@@ -113,7 +114,7 @@ describe("building gameplay UI",()=>{
     fireEvent.change(screen.getByLabelText("City"),{target:{value:"Miami"}});
     click("Save alert");
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    click("Board");selectCity("Destination city","Miami");click("Construct building");
+    click("Board");selectBoardCity("Miami");click("Construct building");
     expect(screen.getByRole("alertdialog",{name:"Building observed"})).toBeTruthy();
     click("Acknowledge & continue");
     expect(screen.queryByRole("alertdialog")).toBeNull();
