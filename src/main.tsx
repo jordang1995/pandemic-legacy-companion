@@ -520,6 +520,18 @@ function ConfigurationForm({
               <label className="check"><input type="checkbox" checked={form.movementSettings.shareRequiresCityCard!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,shareRequiresCityCard:e.target.checked}}))}/> Share only the card matching the meeting city</label>
               <label className="check"><input type="checkbox" checked={form.movementSettings.researcherShareAny!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,researcherShareAny:e.target.checked}}))}/> Researcher can give any city card</label>
             </details>
+            <details className="advanced-options">
+              <summary>Cure rules</summary>
+              <div className="configuration-rule-numbers">
+                <label>Cards required for a cure<input type="number" min={1} max={99} value={form.movementSettings.cureCardsRequired??5} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,cureCardsRequired:Number(e.target.value)}}))}/></label>
+                <label>Scientist card discount<input type="number" min={0} max={99} value={form.movementSettings.scientistCureDiscount??1} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,scientistCureDiscount:Number(e.target.value)}}))}/></label>
+              </div>
+              <label className="check"><input type="checkbox" checked={form.movementSettings.cureRequiresStation!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,cureRequiresStation:e.target.checked}}))}/> Curing requires a research station</label>
+              <label className="check"><input type="checkbox" checked={form.movementSettings.medicCureRemoval!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,medicCureRemoval:e.target.checked}}))}/> Automatically remove newly cured cubes at Medic locations</label>
+              <h3>Optional disease-specific card requirements</h3>
+              <div className="configuration-rule-numbers">{E.COLORS.map(color=><label key={color}>{color}<input type="number" min={1} max={99} placeholder={String(form.movementSettings.cureCardsRequired??5)} value={form.movementSettings.cureCardsByColor?.[color]??""} onChange={e=>{const value=e.target.value;setForm(f=>{const overrides={...f.movementSettings.cureCardsByColor};if(value==="")delete overrides[color];else overrides[color]=Number(value);return {...f,movementSettings:{...f.movementSettings,cureCardsByColor:overrides}};});}}/></label>)}</div>
+              <p className="muted">Leave a color blank to use the default requirement. Scientist discount still applies (minimum one card).</p>
+            </details>
             <h3>Starting cards per player</h3>
             <div className="configuration-rule-numbers">
               {[2,3,4].map(n => <label key={n}>{n} players<input type="number" min={0} max={24} value={form.startingHands[n]} onChange={e => setForm(f => ({...f, startingHands:{...f.startingHands,[n]:Number(e.target.value)}}))} /></label>)}
@@ -3185,7 +3197,7 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
                 <ActionBudgetPanel key={"budget:"+t!.player+":"+t!.number} g={g} act={act}/>
                 {E.excessHands(g).length>0&&<div className="notice" role="alert"><strong>Resolve hand limit before continuing</strong><p>{E.excessHands(g).map(i=>g.config.players[i]+": "+g.hands[i].length+" / "+t!.handLimit+" cards").join(" · ")}</p>Discard excess cards in the corresponding hand or play an eligible event.<div className="actions">{E.excessHands(g).map(i=><button key={i} className="secondary small" type="button" onClick={()=>setHandPlayer(i)}>Review {g.config.players[i]}’s hand</button>)}</div></div>}
                 <MovementPanel key={"movement:"+t!.player+":"+t!.number} g={g} act={act} interruptJourney={interruptJourney}/>
-                <p className="muted">Use the manual counter for actions not yet tracked. Travel, building, treatment and sharing spend their actions automatically. Board and hand corrections stay free; you may finish early.</p>
+                <p className="muted">Use the manual counter for actions not yet tracked. Travel, building, treatment, sharing and curing spend their actions automatically. Board and hand corrections stay free; you may finish early.</p>
                 <button
                   className="primary"
                   disabled={E.excessHands(g).length>0}

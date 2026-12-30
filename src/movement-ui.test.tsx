@@ -501,3 +501,31 @@ it("labels the original owner on a shared travel payment, preview and recorded r
   expect(next.game.playerDiscard).toEqual([city("Tehran")]);
   expect(next.game.guide!.lastJourney?.[0].share?.giver).toBe(0);
 });
+
+it("offers Cure, previews shared cure cards and records the disease state and action costs",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:4,playerMode:"physical" as const,cubeSettings:B.defaultCubeSettings(0)};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  ["Atlanta","Chicago","Paris","Miami"].forEach(n=>E.setupHand(g,0,city(n)));
+  ["Essen","Bogota","Lima","Santiago"].forEach(n=>E.setupHand(g,1,city(n)));
+  E.setCharacterAssignments(g,["Scientist","Researcher"]);E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:0,bonus:0};
+  B.setCubeCount(g,city("Paris"),"Blue",2);
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  fireEvent.click(within(screen.getByRole("region",{name:"Legal movement"})).getByRole("button",{name:"Cure"}));
+  const cure=within(screen.getByRole("region",{name:"Cure disease"}));
+  expect(cure.getByText("3 / 4")).toBeTruthy();
+  const choice=cure.getByRole("button",{name:/Cure blue in Atlanta · 2 actions · 4 cards · Discard.*Essen \(from Player 2\)/});
+  expect(within(choice).getByText("from Player 2")).toBeTruthy();
+  fireEvent.click(choice);
+  const preview=within(screen.getByRole("dialog",{name:"Cure blue disease in Atlanta"}));
+  expect(preview.getByText("uncured → cured")).toBeTruthy();
+  expect(preview.getAllByText("from Player 2")).toHaveLength(2);
+  fireEvent.click(preview.getByRole("button",{name:"Confirm cure · 2 actions"}));
+  const next=E.restore(localStorage.getItem(E.STORAGE_KEY)!).game;
+  expect(next.boardState!.diseases.Blue).toBe("cured");
+  expect(next.playerDiscard).toHaveLength(4);
+  expect(next.guide!.actionBudget?.spent).toBe(2);
+  expect(screen.getByText(/Last cure plan/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:/Undo/}));
+  expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!).game.boardState!.diseases.Blue).toBe("uncured");
+});

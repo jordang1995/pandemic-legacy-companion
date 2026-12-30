@@ -2058,7 +2058,7 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .movement-build { display:grid;gap:6px;padding:10px;border-radius:9px;background:#eaf5ef;border:1px solid #c2dfd2; }
 
 /* A goal-based action selector keeps construction separate from travel. */
-.action-view-tabs { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:4px;background:#edf2ef;border-radius:10px; }
+.action-view-tabs { display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:4px;background:#edf2ef;border-radius:10px; }
 .action-view-tabs button { border:1px solid transparent;background:transparent;color:var(--muted);font-weight:650;min-width:0;padding:10px; }
 .action-view-tabs button[aria-pressed="true"] { background:#fff;border-color:#b8d7cd;color:var(--teal);box-shadow:0 1px 3px #163b3012; }
 .build-planner { display:grid;gap:12px;min-width:0; }
@@ -2098,3 +2098,5 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 
 .shared-card-cost { flex-wrap:wrap;border-color:#b8d7cd;background:#eaf5ef; }
 .movement-card-owner { color:var(--teal);font-size:.7rem;font-weight:600;white-space:normal;overflow-wrap:anywhere; }
+
+.cure-progress strong { text-transform:capitalize;overflow-wrap:anywhere; }
