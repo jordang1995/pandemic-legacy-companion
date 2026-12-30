@@ -1218,7 +1218,7 @@ describe("tracker UI integration", () => {
     expect(
       screen.getByRole("searchbox", { name: "Search Bottom card" }),
     ).toBeTruthy();
-    click("Red City 47");
+    fireEvent.click(within(screen.getByRole("searchbox",{name:"Search Bottom card"}).closest(".picker")!).getByRole("button",{name:"Red City 47"}));
     click("Record intensify");
     expect(stored().game.pending).toBe(0);
     expect(
@@ -1228,7 +1228,7 @@ describe("tracker UI integration", () => {
     expect(
       screen.getByRole("searchbox", { name: "Search Top card" }),
     ).toBeTruthy();
-    click("Red City 47");
+    fireEvent.click(within(screen.getByRole("searchbox",{name:"Search Top card"}).closest(".picker")!).getByRole("button",{name:"Red City 47"}));
     expect(stored().game.guide?.infected).toBe(1);
   });
   it("retains corrupt local save until explicitly cleared", () => {

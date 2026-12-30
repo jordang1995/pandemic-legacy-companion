@@ -67,6 +67,17 @@ The **Configuration** tab is available before and during setup and active tracki
 
 Deck modes, cube quantities, building types, building pools and starting building placements, funding, fixed event selections, initial infection counts, starting-hand sizes by player count, infection rates, hand limit, available role and event catalogues, special notes, extra setup tasks and loss conditions belong to configuration. Player names/count, actual character assignments and turn order are per-game choices.
 
+## Campaigns
+
+**Campaign** is independent of a configuration profile and the single live game. Create a named campaign or select Practice game (no campaign). A new campaign starts in January, attempt 1, with the selected profile's funding and initial city panic copied once. Edit its month, attempt, completion, funding and permanent panic before starting a game. The selected profile still supplies general rules and components. If its event catalogue or panic limit cannot accommodate the campaign, setup explains the incompatibility instead of silently reducing permanent values.
+
+- Select a campaign before beginning setup; the saved game retains its campaign and attempt through reload and Undo. Legacy games remain practice games. Selection is locked during a live game.
+- Use **Campaign → Finish campaign game** after the physical outcome (or **Review game result** after a detected loss). Select Win or Loss, review all permanent changes, confirm the next month/attempt and funding, and match the physical panic stickers. The next month/attempt is suggested, not forced. Unknown live panic preserves the previous recorded campaign values. Funding changes are manual.
+- Confirm and record once. The completed game is closed, and the next game starts from the campaign's permanent panic and funding, not the previous live board. Resetting an unfinished game explicitly abandons its unrecorded changes; it does not reset the campaign. Practice games never update a named campaign.
+- Each campaign stores its own history and campaign-alert trigger/acknowledgement progress. Existing global alert progress remains separate as the practice/legacy scope. Campaign definitions still come only from already revealed material.
+- Export campaign JSON and copy it somewhere safe. Import adds a new independent copy, never overwrites an existing campaign, and includes game history and alert progress. It does not include the live game or general configuration profiles. Manual permanent state corrections are possible from Campaign before the next game. All campaign data is stored locally; no sharing or synchronization.
+- This first version does not yet automatically persist character upgrades, permanent buildings, objectives, or other newly revealed campaign mechanics.
+
 ## Guided setup
 
 Choose the players and select **Begin setup**. Guided setup shows one relevant step at a time. Prepare the physical board, configured starting buildings and starting markers together with a single acknowledgement, select/confirm characters and pieces, review configured special rules and complete extra tasks if present, apply initial infections, review starting hands and choose the full player order. Physical deck modes retain preparation and pile acknowledgements; digital deck preparation and empty special-rule steps are skipped automatically. The underlying setup-step identifiers remain intact for existing campaign alert definitions.
@@ -173,6 +184,7 @@ A single game and its undo snapshots are saved in localStorage. Only use one tab
 - React, TypeScript, Vite and Vitest; responsive CSS without external assets.
 - `src/engine.ts`: observations, optional persisted digital infection deck, card conservation validation, exact probabilities, undo and serialization.
 - `src/main.tsx`: local UI.
+- `src/campaign.ts`, `src/CampaignPanel.tsx`: separate named campaign store, permanent panic/funding, progression, end-of-game review, backups and history.
 - `src/connections.ts`, `src/connectionCatalogue.ts`, `src/ConnectionEditor.tsx`: saved undirected connection reference, defaults and editor.
 - `src/cubes.ts`, `src/CubePanel.tsx`: optional cube counts, configurable supply and placements, physical placement lists and reconciliation.
 - `src/cubes.test.ts`, `src/cubes-ui.test.tsx`: placement, undo, supply, trigger and UI tests.
@@ -186,7 +198,7 @@ A single game and its undo snapshots are saved in localStorage. Only use one tab
 ## Known limitations
 
 - There is no complete board or rules engine, preloaded campaign content, or strategic advice. Optional cube tracking records direct placements, connection-based outbreak chains, marker counts and manual corrections, but not disease protections or special rule effects. Loss detection depends on reliable tracked counts and guided draw requirements. Building tracking validates inventory and city capacity but does not track pawn position, action costs, panic or other city eligibility rules. Campaign alerts support only the currently tracked observations or manual triggers. The digital infection deck uses the configured city catalogue and the supported generic effects. The editable city catalogue comes from a third-party graph, not a verified inventory of your edition.
-- One local game, one recording tab. No sharing, sync, accounts, network access, backup export or multiple save slots.
+- One local game, one recording tab. No sharing, sync, accounts or network access. Campaign records support JSON backup, while live games still have a single save slot.
 - Corrections are replay-based; a non-latest correction rewinds history rather than silently editing later observations.
 - The app models the five-pile structure, not other player deck layouts, optional or future rules. The configurable setup values must match the actual physical instructions.
 - There has not yet been a real tabletop playtest; feedback on recording speed and mobile layout is the next milestone. Automated DOM tests do not substitute for checking the layout on a physical phone.

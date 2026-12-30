@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import React from "react";
+import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
+import {cleanup,fireEvent,render,screen,within} from "@testing-library/react";
+import {App} from "./main";
+import * as C from "./campaign";
+import * as E from "./engine";
+import {configurationFromGame,newGameConfig} from "./configuration";
+const click=(name:string)=>fireEvent.click(screen.getByRole("button",{name}));
+const stored=()=>C.restoreCampaigns(localStorage.getItem(C.CAMPAIGN_KEY)!);
+const game=()=>E.restore(localStorage.getItem(E.STORAGE_KEY)!).game;
+beforeEach(()=>{localStorage.clear();vi.spyOn(window,"confirm").mockReturnValue(true);});
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
+describe("campaign workflow",()=>{
+  it("creates and selects campaign, records a game once, retains panic and starts the next game",()=>{
+    const view=render(<App/>);click("Campaign");
+    fireEvent.change(screen.getByLabelText("New campaign name"),{target:{value:"Our campaign"}});click("Create campaign");
+    fireEvent.change(screen.getByLabelText("Funding"),{target:{value:4}});
+    fireEvent.change(screen.getByLabelText("City"),{target:{value:"Miami"}});
+    fireEvent.click(within(screen.getByRole("group",{name:"Permanent panic in Miami"})).getByRole("button",{name:"2"}));
+    click("Save campaign changes");
+    click("Guided setup");click("Begin setup");
+    expect(game().campaign?.month).toBe(1);
+    const id=game().config.cities.find(c=>c.name==="Miami")!.id;
+    expect(game().boardState!.panic[id]).toBe(2);
+    expect(game().config.events).toHaveLength(4);
+    click("Confirm board ready");click("Confirm players ready");click("Confirm initial infections");click("Confirm starting hands");click("Confirm turn order");click("Start tracking");
+    click("Campaign");click("Finish campaign game");click("Win");
+    fireEvent.change(screen.getByLabelText("City"),{target:{value:"Miami"}});
+    fireEvent.click(within(screen.getByRole("group",{name:"Permanent panic in Miami"})).getByRole("button",{name:"3"}));
+    fireEvent.click(screen.getByRole("checkbox",{name:/Outcome, progression/}));
+    click("Record game & save campaign");
+    expect(C.activeCampaign(stored())!.history).toHaveLength(1);
+    expect(screen.getByText("Game saved",{exact:true})).toBeTruthy();
+    view.unmount();render(<App/>);
+    expect(screen.getByRole("button",{name:"Start next game"})).toBeTruthy();
+    click("Start next game");click("Begin setup");
+    expect(game().campaign?.month).toBe(2);
+    expect(game().boardState!.panic[id]).toBe(3);
+    expect(C.activeCampaign(stored())!.history).toHaveLength(1);
+  });
+  it("practice games and reset do not change campaign state",()=>{
+    const s=C.createCampaign(C.freshCampaigns(),"Our campaign",configurationFromGame());
+    localStorage.setItem(C.CAMPAIGN_KEY,JSON.stringify(s));render(<App/>);click("Campaign");
+    fireEvent.change(screen.getByLabelText("Active campaign"),{target:{value:""}});
+    click("Guided setup");click("Begin setup");expect(game().campaign).toBeUndefined();
+    click("Reset");expect(stored().campaigns).toEqual(s.campaigns);
+  });
+  it("separates campaign alert acknowledgement across campaigns and practice",()=>{
+    const s=C.createCampaign(C.freshCampaigns(),"First",configurationFromGame());
+    localStorage.setItem(C.CAMPAIGN_KEY,JSON.stringify(s));
+    const alerts=[{id:"revealed-note",title:"Read note",message:"Check physical card",trigger:{kind:"all" as const,conditions:[{kind:"stage" as const,value:"setup" as const}]}}];
+    render(<App campaignAlerts={alerts}/>);click("Begin setup");click("Acknowledge & continue");
+    expect(C.activeCampaign(stored())!.alerts.acknowledged).toContain("revealed-note");
+    click("Reset");click("Campaign");fireEvent.change(screen.getByLabelText("New campaign name"),{target:{value:"Second"}});click("Create campaign");
+    click("Guided setup");click("Begin setup");
+    expect(screen.getByRole("alertdialog",{name:"Read note"})).toBeTruthy();
+    expect(C.activeCampaign(stored())!.alerts.acknowledged).toEqual([]);
+  });
+});

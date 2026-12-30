@@ -1802,3 +1802,19 @@ footer {
 .board-panic-list { display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.4rem;max-height:34rem;overflow:auto;margin-top:.8rem; }
 .board-panic-list button { display:flex;align-items:center;justify-content:space-between;gap:.5rem;text-align:left;padding:.5rem; }
 @media(max-width:760px) { .board-state-grid { grid-template-columns:1fr; } }
+
+/* Campaign records and permanent-state review */
+.campaign-layout { display:grid; gap:16px; min-width:0; }
+.campaign-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px 16px; align-items:center; }
+.campaign-create { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
+.campaign-create label { flex:1; min-width:170px; margin-bottom:0; }
+.campaign-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; margin:16px 0; }
+.campaign-summary span { background:var(--light); border-radius:8px; padding:12px; color:var(--muted); }
+.campaign-summary strong { display:block; color:var(--ink); font-size:1.4rem; }
+.campaign-panic { display:grid; gap:6px; margin:14px 0; }
+.campaign-changes { background:var(--light); padding:12px; border-radius:8px; margin:12px 0; }
+.campaign-history { display:grid; gap:12px; list-style:none; padding:0; margin:0; }
+.campaign-history li { border:1px solid var(--border); padding:14px; border-radius:9px; }
+.campaign-history small { color:var(--muted); }
+.campaign-layout details { margin-top:12px; }
+.header-campaign-status { color:#c0e5d8; border:1px solid #527e73; border-radius:6px; padding:2px 7px; font-size:.72rem; white-space:nowrap; }

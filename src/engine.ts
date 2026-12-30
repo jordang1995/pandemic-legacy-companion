@@ -1,3 +1,4 @@
+import {validateLink,type CampaignLink} from "./campaign";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import * as B from "./cubes";
 import * as H from "./buildings";
@@ -94,6 +95,7 @@ export type SetupGuide = {
   extraConfirmed?: number[];
 };
 export type Game = {
+  campaign?: CampaignLink;
   config: Config;
   ready: boolean;
   cubes?: B.CubeTracker;
@@ -1376,6 +1378,7 @@ export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
   );
 }
 export function check(g: Game) {
+  if(g.campaign!==undefined)validateLink(g.campaign);
   B.validateCubeTracker(g);
   H.validateBuildingTracker(g);
   R.validateBoardState(g);
@@ -1825,6 +1828,8 @@ export function restore(raw: string): Save {
         entry.game.config.connections,
       );
     check(entry.game);
+    const a=saved.game.campaign,b=entry.game.campaign;
+    assert((!a&&!b)||!!a&&!!b&&a.campaignId===b.campaignId&&a.sessionId===b.sessionId&&a.month===b.month&&a.attempt===b.attempt,"History belongs to a different campaign game.");
   }
   // Old acknowledgement-only actions are no longer meaningful undo targets.
   // The intensify confirmation is deliberately retained: it changes the deck.

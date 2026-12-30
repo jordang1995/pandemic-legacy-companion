@@ -1,0 +1,70 @@
+import {describe,it,expect} from "vitest";
+import * as C from "./campaign";
+import * as E from "./engine";
+import {configurationFromGame,newGameConfig} from "./configuration";
+import * as B from "./boardState";
+const cfg=()=>configurationFromGame();
+function start(s:C.CampaignStore){
+  const conf=C.campaignConfiguration(cfg(),C.activeCampaign(s)!);
+  const g=E.init({...newGameConfig(conf),initialInfections:0,handSize:0,cubeSettings:undefined});C.linkGame(g,C.activeCampaign(s)!);E.finishSetup(g);return g;
+}
+function review(s:C.CampaignStore,g:E.Game,outcome:C.Outcome="win"):C.Review {
+  const c=C.activeCampaign(s)!;return {outcome,...C.nextProgress(c.month,c.attempt,outcome),funding:4,panic:C.mergePanic(c,g),notes:"Physical board checked"};
+}
+describe("campaign persistence",()=>{
+  it("uses campaign panic and funding independently from profile defaults, with stable city names",()=>{
+    const profile=cfg(),s=C.createCampaign(C.freshCampaigns(),"Jordan and Pam",profile),c=C.activeCampaign(s)!;
+    const miami=profile.cities.find(city=>city.name==="Miami")!;
+    c.panic.find(p=>p.city==="Miami")!.level=3;c.funding=4;
+    const applied=C.campaignConfiguration(profile,c);
+    expect(applied.boardSettings!.initialPanic[miami.id]).toBe(3);
+    expect(applied.funding).toBe(4);
+    expect(profile.boardSettings!.initialPanic[miami.id]).toBeUndefined();
+    expect(profile.funding).toBe(0);
+    const renamed={...profile,cities:profile.cities.map(city=>city.name==="Miami"?{...city,id:"different"}:city)};
+    expect(C.campaignConfiguration(renamed,c).boardSettings!.initialPanic.different).toBe(3);
+  });
+  it("commits each game once, advances only at review, and restores retained panic",()=>{
+    const s=C.createCampaign(C.freshCampaigns(),"Campaign A",cfg()),g=start(s);
+    const miami=g.config.cities.find(c=>c.name==="Miami")!.id;
+    B.setPanic(g,miami,2);
+    expect(C.activeCampaign(s)!.panic.find(p=>p.city==="Miami")!.level).toBe(0);
+    const next=C.finishCampaignGame(s,g,review(s,g));
+    expect(C.activeCampaign(next)!.month).toBe(2);
+    expect(C.activeCampaign(next)!.history).toHaveLength(1);
+    expect(C.recordedGame(C.activeCampaign(next),g)?.outcome).toBe("win");
+    expect(()=>C.finishCampaignGame(next,g,review(next,g))).toThrow(/already recorded/);
+    const restored=C.restoreCampaigns(JSON.stringify(next)),newGame=start(restored);
+    expect(newGame.boardState!.panic[miami]).toBe(2);
+    expect(newGame.config.events).toHaveLength(4);
+    expect(newGame.campaign!.sessionId).not.toBe(g.campaign!.sessionId);
+    expect(E.restore(JSON.stringify({version:1,game:g,history:[]})).game.campaign).toEqual(g.campaign);
+  });
+  it("retains unknown observations, isolates other campaigns, and exports/imports as a copy",()=>{
+    let s=C.createCampaign(C.freshCampaigns(),"First",cfg());
+    const first=C.activeCampaign(s)!;first.alerts.acknowledged.push("revealed");
+    first.panic.find(p=>p.city==="Miami")!.level=2;
+    const g=start(s);B.setPanic(g,g.config.cities.find(c=>c.name==="Miami")!.id,null);
+    s=C.finishCampaignGame(s,g,review(s,g,"loss"));
+    expect(C.activeCampaign(s)!.attempt).toBe(2);
+    expect(C.activeCampaign(s)!.panic.find(p=>p.city==="Miami")!.level).toBe(2);
+    const backup=C.exportCampaign(C.activeCampaign(s)!);
+    s=C.createCampaign(s,"Second",cfg());
+    expect(C.activeCampaign(s)!.alerts.acknowledged).toEqual([]);
+    expect(C.activeCampaign(s)!.history).toEqual([]);
+    s=C.importCampaign(s,backup);
+    expect(C.activeCampaign(s)!.name).toBe("First (2)");
+    expect(C.activeCampaign(s)!.alerts.acknowledged).toEqual(["revealed"]);
+    expect(C.activeCampaign(s)!.history).toHaveLength(1);
+    expect(s.campaigns).toHaveLength(3);
+  });
+  it("rejects invalid or incompatible data without silently changing permanent state",()=>{
+    const s=C.createCampaign(C.freshCampaigns(),"First",cfg()),c=C.activeCampaign(s)!;
+    c.panic[0].level=6;
+    expect(()=>C.campaignConfiguration(cfg(),c)).toThrow(/maximum/);
+    expect(()=>C.restoreCampaigns(JSON.stringify({...s,activeId:"missing"}))).toThrow();
+    expect(()=>C.importCampaign(s,'{"version":1,"campaign":{}}')).toThrow();
+    expect(C.nextProgress(1,2,"loss")).toEqual({month:2,attempt:1,completed:false});
+    expect(C.nextProgress(12,2,"win").completed).toBe(true);
+  });
+});

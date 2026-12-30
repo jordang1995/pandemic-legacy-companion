@@ -17,6 +17,8 @@ import { INITIAL_EVENTS } from "./eventCatalogue";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import "./style.css";
 import * as P from "./profiles";
+import * as C from "./campaign";
+import { CampaignPanel } from "./CampaignPanel";
 import { defaultLossSettings, lossReasons } from "./loss";
 import { notificationSettings, systemKeys, SYSTEM_NOTIFICATIONS } from "./notificationSettings";
 import * as V from "./events";
@@ -174,8 +176,8 @@ function ExtraEventNames({
     </details>
   );
 }
-function NewGameSetup({ configuration, profileName, recentPlayers, onStart, onTab }: {
-  configuration: Configuration; profileName: string; recentPlayers: string[];
+function NewGameSetup({ configuration, profileName, recentPlayers, onStart, onTab, campaign }: {
+  configuration: Configuration; profileName: string; recentPlayers: string[]; campaign?: C.Campaign;
   onStart: (c: E.Config) => void; onTab: (tab: SetupTab) => void;
 }) {
   const [players, setPlayers] = useState(recentPlayers);
@@ -186,17 +188,19 @@ function NewGameSetup({ configuration, profileName, recentPlayers, onStart, onTa
     <form className="panel new-game-players" onSubmit={e => {
       e.preventDefault();
       try {
-        const config = newGameConfig(configuration, players.map(p => p.trim()), true);
+        const config = newGameConfig(campaign?C.campaignConfiguration(configuration,campaign):configuration, players.map(p => p.trim()), true);
         E.validateConfig(config);
         onStart(config);
       } catch (e) { setError((e as Error).message); }
     }}>
       <div className="section-head"><h2>Choose players</h2><span className="pill">{profileName}</span></div>
+      <p className="muted">{campaign?campaign.name+" · "+C.MONTHS[campaign.month-1]+" · Attempt "+campaign.attempt:"Practice game · no campaign changes"}</p>
+      <button type="button" className="secondary small" onClick={()=>onTab("campaign")}>Choose campaign</button>
       <label>Player count<select value={players.length} onChange={e => setPlayers(Array.from({length: Number(e.target.value)}, (_, i) => players[i] ?? "Player " + (i+1)))}>
         {[2,3,4].map(n => <option key={n} value={n}>{n}</option>)}
       </select></label>
       <div className="new-game-player-grid">{players.map((name,i) => <label key={i}>Player {i+1}<input value={name} onChange={e => setPlayers(p => p.map((n,j) => i===j ? e.target.value : n))} required /></label>)}</div>
-      <p className="muted">{configuration.infectionMode ?? "digital"} infection deck · {configuration.playerMode ?? "digital"} player deck · {configuration.funding ?? 0} funded events · {configuration.initialInfections} initial infections</p>
+      <p className="muted">{configuration.infectionMode ?? "digital"} infection deck · {configuration.playerMode ?? "digital"} player deck · {campaign?.funding ?? configuration.funding ?? 0} funded events · {configuration.initialInfections} initial infections</p>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="primary">Begin setup</button>
     </form>
@@ -751,6 +755,7 @@ function ConfigurationForm({
   );
 }
 type SetupTab =
+  | "campaign"
   | "board-state"
   | "buildings"
   | "cubes"
@@ -771,6 +776,7 @@ const SETUP_TABS: { id: SetupTab; label: string }[] = [
   { id: "player", label: "Player deck setup" },
   { id: "review", label: "Review & start" },
   { id: "alerts", label: "Alerts" },
+  { id: "campaign", label: "Campaign" },
   { id: "configuration", label: "Configuration" },
 ];
 function SetupNavigation({
@@ -791,6 +797,7 @@ function SetupNavigation({
           disabled={
             !configured &&
             id !== "configuration" &&
+            id !== "campaign" &&
             id !== "guided" &&
             id !== "alerts"
           }
@@ -3367,7 +3374,7 @@ export function App({
       };
     }
   });
-  const [alertStore, setAlertStore] = useState(alertInitial.store);
+  const [baseAlertStore, setAlertStore] = useState(alertInitial.store);
   const [alertBlocked, setAlertBlocked] = useState(alertInitial.error);
   const [initial] = useState(() => {
     try {
@@ -3402,6 +3409,16 @@ export function App({
     try { return {store:P.restoreProfiles(localStorage.getItem(P.PROFILES_KEY), legacy), error:""}; }
     catch { return {store:P.restoreProfiles(null, legacy), error:"Saved profiles could not be read. Profile data has not been overwritten."}; }
   });
+  const [campaignInitial] = useState(() => {
+    try {const raw=localStorage.getItem(C.CAMPAIGN_KEY);return {store:raw?C.restoreCampaigns(raw):C.freshCampaigns(),error:""};}
+    catch(e){return {store:C.freshCampaigns(),error:"Could not read saved campaigns. The original data has not been overwritten. "+(e as Error).message};}
+  });
+  const [campaignStore,setCampaignStore]=useState(campaignInitial.store);
+  const updateCampaigns=(next:C.CampaignStore):boolean=>{
+    if(campaignInitial.error){setError(campaignInitial.error);return false;}
+    try{C.restoreCampaigns(JSON.stringify(next));localStorage.setItem(C.CAMPAIGN_KEY,JSON.stringify(next));setCampaignStore(next);setError("");return true;}
+    catch(e){setError("Could not save campaign: "+(e as Error).message);return false;}
+  };
   const [profiles, setProfiles] = useState(profileInitial.store);
   const profile = P.activeProfile(profiles);
   const configuration = profile.configuration;
@@ -3421,6 +3438,7 @@ export function App({
       | "cubes"
       | "buildings"
       | "board-state"
+      | "campaign"
     >("turn"),
     [setupTab, setSetupTab] = useState<SetupTab>(
       "guided",
@@ -3428,6 +3446,12 @@ export function App({
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
   const [eventOpen, setEventOpen] = useState(false);
+  const selectedCampaign=C.activeCampaign(campaignStore);
+  const linkedCampaign=save?.game.campaign?campaignStore.campaigns.find(c=>c.id===save.game.campaign!.campaignId):undefined;
+  const currentCampaign=save?linkedCampaign:selectedCampaign;
+  const finalized=!!C.recordedGame(linkedCampaign,save?.game);
+  const campaignMissing=!!save?.game.campaign&&!linkedCampaign;
+  const alertStore=currentCampaign?{...baseAlertStore,campaign:currentCampaign.alerts}:baseAlertStore;
   useEffect(() => {
     if (save && !blocked) {
       try {
@@ -3457,8 +3481,12 @@ export function App({
   const saveAlertData = (next: A.AlertStore): boolean => {
     try {
       // Acknowledgement must be durably stored before play can resume.
-      localStorage.setItem(A.ALERT_STORAGE_KEY, JSON.stringify(next));
-      setAlertStore(next);
+      // Campaign acknowledgement progress is isolated and included in backups.
+      const baseNext=currentCampaign?{...next,campaign:baseAlertStore.campaign}:next;
+      if(currentCampaign&&JSON.stringify(next.campaign)!==JSON.stringify(currentCampaign.alerts))
+        if(!updateCampaigns(C.putCampaign(campaignStore,{...currentCampaign,alerts:next.campaign})))return false;
+      localStorage.setItem(A.ALERT_STORAGE_KEY, JSON.stringify(baseNext));
+      setAlertStore(baseNext);
       setError("");
       return true;
     } catch {
@@ -3469,18 +3497,19 @@ export function App({
     }
   };
   useEffect(() => {
-    if (blocked || alertBlocked) return;
+    if (blocked || alertBlocked || finalized || campaignMissing) return;
     const next = A.syncSystemAlerts(alertStore,save?.game);
     if (next !== alertStore) saveAlertData(next);
   }, [save,alertStore,blocked,alertBlocked]);
   const pendingAlerts =
-    !blocked && !alertBlocked
+    !blocked && !alertBlocked && !finalized && !campaignMissing
       ? A.pendingAlerts(alertStore, campaignAlerts, save?.game)
       : [];
   const suppressAutomaticSetup = useRef(false);
   useEffect(() => {
     if (
       !save ||
+      finalized || campaignMissing ||
       blocked ||
       alertBlocked ||
       pendingAlerts.length ||
@@ -3524,9 +3553,9 @@ export function App({
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [save, blocked, alertBlocked, pendingAlerts.length, setupTab, eventOpen]);
+  }, [save, blocked, alertBlocked, pendingAlerts.length, setupTab, eventOpen, finalized, campaignMissing]);
   const act = (label: string, fn: (game: E.Game) => void): boolean => {
-    if (!save || alertBlocked || pendingAlerts.length) return false;
+    if (!save || finalized || campaignMissing || alertBlocked || pendingAlerts.length) return false;
     try {
       suppressAutomaticSetup.current = false;
       setSave(E.commit(save, label, fn));
@@ -3538,7 +3567,7 @@ export function App({
     }
   };
   const undo = (index?: number) => {
-    if (!save || !save.history.length || alertBlocked || pendingAlerts.length)
+    if (!save || finalized || campaignMissing || !save.history.length || alertBlocked || pendingAlerts.length)
       return;
     let target = index ?? save.history.length - 1;
     // Auto transitions belong to the user action that triggered them.
@@ -3556,7 +3585,12 @@ export function App({
   const start = (c: E.Config) => {
     if (alertBlocked || pendingAlerts.length) return;
     suppressAutomaticSetup.current = false;
-    setSave(E.fresh(c));
+    const next=E.fresh(c);
+    if(selectedCampaign) C.linkGame(next.game,selectedCampaign);
+    // Persist the link with the initial game before automatic setup can run.
+    try {localStorage.setItem(E.STORAGE_KEY,JSON.stringify(next));}
+    catch(e){setError("Could not start game: "+(e as Error).message);return;}
+    setSave(next);
     setRecentPlayers(c.players);
     setBlocked(false);
     setError("");
@@ -3578,14 +3612,16 @@ export function App({
       ...(g ? E.playerCards(g.config).map((c) => c.name) : []),
     ]),
   ].sort((a, b) => a.localeCompare(b));
-  const reset = () => {
+  const reset = (nextGame=false) => {
     if (
       g &&
       !alertBlocked &&
       !pendingAlerts.length &&
-      confirm(
-        "Reset this game? All observations, per-game choices, undo history and game-only custom alerts will be lost. Saved configuration, campaign alerts and reusable custom alerts will be kept.",
-      )
+      (nextGame&&finalized||confirm(
+        g.campaign&&!finalized
+        ? "Abandon this unrecorded campaign game? Its observations and unsaved permanent changes will be discarded. Existing campaign progress and acknowledgements are kept."
+        : "Reset this game? All observations, per-game choices, undo history and game-only custom alerts will be lost. Saved configuration, campaign progress and reusable custom alerts will be kept.",
+      ))
     ) {
       try {
         if (!saveAlertData(A.resetGameAlerts(alertStore))) return;
@@ -3648,6 +3684,7 @@ export function App({
   const eventDialogVisible = !!g && (eventOpen || !!g.pendingEvent);
   const modalActive = pendingAlerts.length > 0 || eventDialogVisible;
   const gameOver = !!g && lossReasons(g).length > 0;
+  const campaignPanel=<CampaignPanel key={g?.campaign?.sessionId??selectedCampaign?.id??"practice"} store={campaignStore} config={configuration} game={g} error={campaignInitial.error} onSave={updateCampaigns} onNext={()=>reset(true)}/>;
   return (
     <>
       <div inert={modalActive} aria-hidden={modalActive || undefined} className="app-content">
@@ -3660,7 +3697,7 @@ export function App({
             <div>
               <div className="brand-title">
                 <span>Pamdemic</span>
-                {gameOver && <span className="header-loss-status" role="status">Game over</span>}
+                {finalized ? <span className="header-campaign-status" role="status">Game saved</span> : gameOver && <span className="header-loss-status" role="status">Game over</span>}
               </div>
               <small>
                 {g && E.isDigitalInfection(g) && E.isDigitalPlayer(g)
@@ -3676,20 +3713,21 @@ export function App({
           <div className="header-actions">
             {g && (
               <>
+                {g.campaign&&!finalized&&<button className="header-button" onClick={()=>g.ready?setTab("campaign"):setSetupTab("campaign")} title="View linked campaign and finish game">{gameOver?"Review game result":"Campaign details"}</button>}
                 <span className="save-status">
                   {persisted ? "● Saved locally" : "⚠ Not saved"}
                 </span>
-                {g.ready && <button className="header-button header-event-button" aria-label="Play event" disabled={!V.heldEvents(g).length || gameOver}
+                {g.ready && !finalized && <button className="header-button header-event-button" aria-label="Play event" disabled={!V.heldEvents(g).length || gameOver || campaignMissing}
                   title="Play an event from any player's hand"
                   onClick={() => {setError("");setEventOpen(true);}}>Play event <span className="header-event-count">{V.heldEvents(g).length}</span></button>}
                 <button
                   className="header-button"
-                  disabled={!save?.history.length}
+                  disabled={finalized || campaignMissing || !save?.history.length}
                   onClick={() => undo()}
                 >
                   ↶ Undo
                 </button>
-                <button className="header-button" onClick={reset}>
+                <button className="header-button" onClick={()=>reset()}>
                   Reset
                 </button>
               </>
@@ -3738,6 +3776,12 @@ export function App({
               Clear unreadable save
             </button>
           </section>
+        </main>
+      ) : finalized || campaignMissing ? (
+        <main className="setup-main"><section className="game-heading"><h1>Campaign</h1></section>{campaignPanel}</main>
+      ) : (!g || !g.ready) && setupTab === "campaign" ? (
+        <main className="setup-main"><section className="game-heading"><h1>Campaign</h1></section>
+          <SetupNavigation tab="campaign" configured={!!g} onTab={setSetupTab}/>{campaignPanel}
         </main>
       ) : (!g || !g.ready) && setupTab === "alerts" ? (
         <main className="setup-main">
@@ -3794,7 +3838,7 @@ export function App({
           <CubePanel g={g} act={act} savedReference={configuration} />
         </main>
       ) : !g ? (
-        <NewGameSetup key={profile.id} profileName={profile.name} configuration={configuration} recentPlayers={recentPlayers} onStart={start} onTab={setSetupTab} />
+        <NewGameSetup key={profile.id+":"+(selectedCampaign?.id??"practice")} profileName={profile.name} configuration={configuration} campaign={selectedCampaign} recentPlayers={recentPlayers} onStart={start} onTab={setSetupTab} />
       ) : !g.ready ? (
         <Starting
           g={g}
@@ -3810,11 +3854,11 @@ export function App({
         <main>
           <section className="game-heading">
             <div>
-              {tab !== "configuration" && tab !== "alerts" && (
+              {tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
                 <span className="eyebrow">ACTIVE GAME</span>
               )}
               <h1>
-                {tab === "configuration"
+                {tab === "campaign" ? "Campaign" : tab === "configuration"
                   ? "Configuration"
                   : tab === "alerts"
                     ? "Alerts"
@@ -3825,13 +3869,13 @@ export function App({
                       : "Deck tracker"}
               </h1>
             </div>
-            {tab !== "configuration" && tab !== "alerts" && (
+            {tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
               <span className="status">
                 {tab === "turn" ? "Guided tracking" : "Manual tracking"}
               </span>
             )}
           </section>
-          {tab !== "configuration" && tab !== "alerts" && (
+          {tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
             <div className={"stats" + (g.cubes ? " stats-with-outbreaks" : "")}>
               <div>
                 <span>Player deck</span>
@@ -3902,6 +3946,7 @@ export function App({
                 "board-state",
                 "history",
                 "alerts",
+                "campaign",
                 "configuration",
               ] as const
             ).map((t) => (
@@ -3923,6 +3968,7 @@ export function App({
                         ? "Cubes"
                         : t === "history"
                           ? "Activity / corrections"
+                          : t === "campaign" ? "Campaign"
                           : t === "alerts"
                             ? "Alerts"
                             : "Configuration"}
@@ -3952,6 +3998,8 @@ export function App({
               cityNames={alertCityNames}
             buildingNames={alertBuildingNames}
             />
+          ) : tab === "campaign" ? (
+            campaignPanel
           ) : tab === "configuration" ? (
             <ConfigurationForm
               key={profile.id} configuration={configuration} profiles={profiles} onLoad={loadProfile} onDelete={deleteProfile}
