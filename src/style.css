@@ -2092,3 +2092,6 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .share-route { width:100%;text-align:left;min-width:0; }
 .share-route .movement-route-cost small { display:block; }
 @media(max-width:480px) { .action-view-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+.share-current-rule { display:grid;gap:4px;padding:10px;border:1px solid var(--border);border-radius:8px;background:#f5f8f7; }
+.share-current-rule small { color:var(--muted); }

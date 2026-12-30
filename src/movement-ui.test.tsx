@@ -442,3 +442,35 @@ it("previews the received card before spending it for a build",()=>{
   expect(next.game.playerDiscard).toEqual([city("Chicago")]);
   expect(H.buildingCount(next.game,H.RESEARCH_STATION,city("Chicago"))).toBe(1);
 });
+
+it("explains why colocated non-Researchers cannot share an unrelated city card",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:1,playerMode:"physical" as const,cubeSettings:B.defaultCubeSettings(0)};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  E.setupHand(g,0,city("Paris"));E.setupHand(g,1,city("Miami"));
+  E.setCharacterAssignments(g,["Scientist","Medic"]);
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:3,bonus:0};
+  R.setPlayerLocation(g,0,city("Chicago"));R.setPlayerLocation(g,1,city("Chicago"));
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  fireEvent.click(within(screen.getByRole("region",{name:"Legal movement"})).getByRole("button",{name:"Share"}));
+  const share=within(screen.getByRole("region",{name:"Share cards"}));
+  expect(share.getByText("Scientist")).toBeTruthy();
+  expect(share.getByText("Medic")).toBeTruthy();
+  expect(share.getByText("No player holds the Chicago card.")).toBeTruthy();
+  expect(share.getByText(/You are already together in Chicago, but none of the players here holds the Chicago card/)).toBeTruthy();
+  expect(share.getByRole("list",{name:"Possible card shares"}).children).toHaveLength(0);
+});
+
+it("explains no remaining actions even when the Researcher could otherwise share",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:1,playerMode:"physical" as const,cubeSettings:B.defaultCubeSettings(0)};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  E.setupHand(g,0,city("Paris"));E.setupHand(g,1,city("Miami"));
+  E.setCharacterAssignments(g,["Scientist","Researcher"]);
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:4,bonus:0};
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  fireEvent.click(within(screen.getByRole("region",{name:"Legal movement"})).getByRole("button",{name:"Share"}));
+  const share=within(screen.getByRole("region",{name:"Share cards"}));
+  expect(share.getByText("No actions remaining. Sharing costs 1 action.")).toBeTruthy();
+  expect(share.getByText("1 eligible city card to give")).toBeTruthy();
+});

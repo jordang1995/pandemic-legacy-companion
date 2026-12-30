@@ -1,5 +1,5 @@
 import React,{useMemo,useState} from "react";
-import {COLORS,type Game,type Color} from "./engine";
+import {COLORS,getCharacterAssignments,type Game,type Color} from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
 import * as M from "./movement";
@@ -312,6 +312,25 @@ function SharePlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourn
     plans.set(key(p),[...(plans.get(key(p))??[]),p]);
   }
   const groups=[...plans.values()].sort((a,b)=>a[0].cost-b[0].cost||a[0].cards.length-b[0].cards.length);
+  const summary=T.actionSummary(g),remaining=summary?.remaining;
+  const settings=M.movementSettings(g),characters=getCharacterAssignments(g);
+  const colocated=g.config.players.map((_,i)=>i).filter(i=>i!==actor&&!!origin&&g.boardState?.locations[i]===origin);
+  const local=M.shareOptions(g),localDirection=local.filter(s=>direction==="all"||(direction==="give"?s.giver===actor:s.receiver===actor));
+  const cityCardOwner=origin?g.hands.findIndex(h=>h.includes(origin)):-1;
+  const matchingCard=cityCardOwner===actor||colocated.includes(cityCardOwner);
+  const canGiveAny=(i:number)=>settings.shareRequiresCityCard===false||(settings.researcherShareAny!==false&&characters[i]?.trim().toLowerCase()==="researcher");
+  let emptyReason="No legal card shares within the remaining actions.";
+  if(!origin)emptyReason="Record the active player's location in Board before sharing.";
+  else if(g.hands.some(h=>h.length>limit))emptyReason="Resolve the hand limit before sharing.";
+  else if(remaining==null)emptyReason="Record the current action count before sharing.";
+  else if(remaining===0)emptyReason="No actions remaining. Sharing costs 1 action.";
+  else if(!T.canRecordActions(g))emptyReason="Resolve the pending game step before sharing.";
+  else if(query.trim()||all.length>0)emptyReason="No card shares match the selected filters.";
+  else if(colocated.length>0)emptyReason=localDirection.length?"No other sharing plan was found.":settings.shareRequiresCityCard!==false&&!matchingCard&&!local.length?
+    "You are already together in "+name(g,origin)+", but none of the players here holds the "+name(g,origin)+" card."+(settings.researcherShareAny!==false?" Only an eligible Researcher can give another city card.":""):
+    "You are already together in "+name(g,origin)+", but no eligible "+(direction==="all"?"city card can be shared":direction==="give"?"card can be given":"card can be received")+".";
+  else if(g.boardState?.locations.some((c,i)=>i!==actor&&!c))emptyReason="Record the other players’ locations in Board to find sharing plans.";
+  else if(remaining===1)emptyReason="No other player is here. Travel and sharing require at least 2 actions.";
   const execute=(route:M.Journey)=>{
     const share=route.steps.at(-1)!.share!;
     act("Share "+name(g,share.card)+": "+g.config.players[share.giver]+" → "+g.config.players[share.receiver],n=>M.applyJourney(n,route.steps,false,interruptJourney));
@@ -319,13 +338,19 @@ function SharePlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourn
   };
   return <section className="build-planner" aria-label="Share cards">
     <h3>Share cards</h3>
-    <div className="movement-origin"><span>Current location</span><strong>{origin?name(g,origin):"Unknown"}</strong></div>
-    <div className="share-player-list">{g.config.players.map((p,i)=><div key={i}><strong>{p}</strong><span>{g.boardState?.locations[i]?name(g,g.boardState.locations[i]!):"Location unknown"}</span><small>{g.hands[i].length} / {limit} cards</small></div>)}</div>
+    <div className="movement-origin"><span>Current location · {remaining==null?"Action count unknown":remaining+" action"+(remaining===1?"":"s")+" remaining"}</span><strong>{origin?name(g,origin):"Unknown"}</strong></div>
+    <div className="share-player-list">{g.config.players.map((p,i)=>{
+      const here=!!origin&&g.boardState?.locations[i]===origin;
+      const eligible=[...new Set(local.filter(s=>s.giver===i).map(s=>s.card))];
+      return <div key={i}><strong>{p}{i===actor?" (active)":""}</strong><small>{characters[i]||"Character not recorded"}</small><span>{g.boardState?.locations[i]?name(g,g.boardState.locations[i]!):"Location unknown"}</span><small>{g.hands[i].length} / {limit} cards</small>
+        {here&&colocated.length>0&&<small>{eligible.length?eligible.length+" eligible city card"+(eligible.length===1?"":"s")+" to give":canGiveAny(i)?"No city cards to give":"Does not hold "+name(g,origin!)}</small>}
+      </div>;
+    })}</div>
+    {origin&&colocated.length>0&&<div className="share-current-rule"><strong>Sharing in {name(g,origin)}</strong><small>{settings.shareRequiresCityCard===false?"Any city card may be shared.":"Normally only the "+name(g,origin)+" card can be shared."}{settings.shareRequiresCityCard!==false&&settings.researcherShareAny!==false?" A Researcher may give any city card.":""}</small>{settings.shareRequiresCityCard!==false&&<small>{cityCardOwner<0?"No player holds the "+name(g,origin)+" card.":g.config.players[cityCardOwner]+" holds the "+name(g,origin)+" card"+(matchingCard?".":" but is not here.")}</small>}</div>}
     <label className="movement-search">Search cards, players or cities<input type="search" value={query} placeholder="Search" onChange={e=>{setQuery(e.target.value);setSelected(null);}}/></label>
     <div className="selectable treatment-colors" role="group" aria-label="Share direction">{(["all","give","receive"] as const).map(d=><button type="button" key={d} aria-pressed={direction===d} onClick={()=>{setDirection(d);setSelected(null);}}>{d==="all"?"All":d==="give"?"Give":"Receive"}</button>)}</div>
-    {!origin?<p className="notice">Record player locations in Board to share cards.</p>:null}
     {search.limited&&<p className="notice">Route search limit reached. Some sharing plans may be missing.</p>}
-    {!groups.length&&<p className="muted">{query.trim()?"No matching card shares.":"No legal card shares within the remaining actions. Players must meet in the same city."}</p>}
+    {!groups.length&&<p className="muted" role="status">{emptyReason}</p>}
     <div className="movement-destinations" role="list" aria-label="Possible card shares">
       {groups.map(group=>{
         const p=group[0],s=p.share,city=g.config.cities.find(c=>c.id===s.card)!;
