@@ -107,7 +107,7 @@ export function CampaignPanel({store,config,game,error,onSave,onNext,onReview}:{
       {!game&&<>
         <label>Active campaign<select value={store.activeId??""} disabled={!!error} onChange={e=>{setBackup("");save(()=>({...store,activeId:e.target.value||null}));}}><option value="">Practice game (no campaign)</option>{store.campaigns.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <div className="campaign-create"><label>New campaign name<input value={name} onChange={e=>setName(e.target.value)} placeholder="Our campaign"/></label><button className="secondary" disabled={!!error||!name.trim()} onClick={()=>{if(save(()=>C.createCampaign(store,name,config))){setName("");setBackup("");}}}>Create campaign</button></div>
-        <p className="muted">A new campaign starts in January, attempt 1, with funding and city panic copied once from the selected profile.</p>
+        <p className="muted">A new campaign starts in January, attempt 1, with funding {C.DEFAULT_CAMPAIGN_FUNDING} and city panic copied once from the selected profile.</p>
       </>}
       {c&&<div className="campaign-summary"><span>Funding <strong>{c.funding}</strong></span><span>Games <strong>{c.history.length}</strong></span><span>Wins <strong>{c.history.filter(h=>h.outcome==="win").length}</strong></span><span>Losses <strong>{c.history.filter(h=>h.outcome==="loss").length}</strong></span></div>}
       {game?.campaign&&c&&!recorded&&<><p className="muted">Linked game: {label(game.campaign.month,game.campaign.attempt)}. Campaign selection is locked until the game is recorded or reset.</p>{game.ready&&<button className="primary" disabled={!!error||!!game.pendingEvent} onClick={onReview}>Finish campaign game</button>}</>}

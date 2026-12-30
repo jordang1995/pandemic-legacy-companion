@@ -639,7 +639,10 @@ describe("tracker UI integration", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Discard / spend" }),
     );
+    expect(screen.queryByRole("heading",{name:"Manual deck corrections"})).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Activity / corrections"}));
     fireEvent.click(screen.getByRole("button", { name: "Skip next phase" }));
+    fireEvent.click(screen.getByRole("button",{name:"Guided turn"}));
     expect(stored().game.skip).toBe(true);
     expect(
       screen.getByText(/physical infection-rate marker has advanced/),
@@ -971,6 +974,8 @@ describe("tracker UI integration", () => {
     expect(
       screen.queryByRole("searchbox", { name: "Search Bottom card" }),
     ).toBeNull();
+    expect(screen.queryByRole("button",{name:"Remove from discard"})).toBeNull();
+    click("Activity / corrections");
     click("Remove from discard");
     const city = game.config.cities.find((c) => c.id === bottom)!;
     const results = screen.getAllByRole("button", {
@@ -979,8 +984,10 @@ describe("tracker UI integration", () => {
     // If the drawn city is also held as a player card, target the discard picker.
     fireEvent.click(results.at(-1)!);
     expect(stored().game.infectionRemoved).toContain(bottom);
+    click("Guided turn");
     click("Shuffle discard onto deck");
     expect(stored().game.pending).toBe(0);
+    click("Activity / corrections");
     click("Reveal / reorder top");
     const observed = stored().game.digitalInfection!.order.slice(0, 6);
     click("Reveal top cards");
@@ -994,6 +1001,7 @@ describe("tracker UI integration", () => {
       observed[1],
       observed[0],
     ]);
+    click("Guided turn");
     const before = stored();
     click("Continue to infections");
     expect(stored().game.guide?.infected).toBe(2);

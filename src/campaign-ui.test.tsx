@@ -16,7 +16,7 @@ describe("campaign workflow",()=>{
   it("creates and selects campaign, records a game once, retains panic and starts the next game",()=>{
     const view=render(<App/>);click("Campaign");
     fireEvent.change(screen.getByLabelText("New campaign name"),{target:{value:"Our campaign"}});click("Create campaign");
-    fireEvent.change(screen.getByLabelText("Funding"),{target:{value:4}});
+    expect((screen.getByLabelText("Funding") as HTMLInputElement).value).toBe("4");
     fireEvent.change(screen.getByLabelText("City"),{target:{value:"Miami"}});
     fireEvent.click(within(screen.getByRole("group",{name:"Permanent panic in Miami"})).getByRole("button",{name:"2"}));
     click("Save campaign changes");

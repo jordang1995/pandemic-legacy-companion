@@ -2230,10 +2230,11 @@ function InfectionEffects({ g, act }: { g: E.Game; act: Action }) {
   };
   return (
     <section className="panel">
-      <h2>Manual event effects</h2>
+      <h2>Manual deck corrections</h2>
       <p className="muted">
-        Apply only effects explicitly permitted by a card you have played.
-        Record the spent event in the player hand separately.
+        Use Play event for supported event cards. These corrections are only for
+        exceptional physical effects or inaccurate observations. Do not apply an
+        effect twice; these controls do not spend an event card.
       </p>
       <div className="actions">
         <button
@@ -2478,8 +2479,6 @@ function Infection({ g, act }: { g: E.Game; act: Action }) {
             </div>
           </details>
         </section>
-
-        <InfectionEffects g={g} act={act} />
       </div>
       <ProbabilityTable g={g} deck="infection" draws={E.rate(g)} />
     </div>
@@ -3358,9 +3357,6 @@ function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()
               onSelectPlayer={setHandPlayer}
             />
           </div>
-          <div className="guide-events">
-            <InfectionEffects g={g} act={act} />
-          </div>
         </div>
       </div>
     </>
@@ -3981,6 +3977,8 @@ export function App({
               onSave={saveConfiguration}
             />
           ) : (
+            <div className="column">
+            <InfectionEffects g={g} act={act}/>
             <section className="panel">
               <h2>Activity & corrections</h2>
               <p className="muted">
@@ -4018,6 +4016,7 @@ export function App({
                 <p className="muted">No observations yet.</p>
               )}
             </section>
+            </div>
           )}
         </main>
       )}

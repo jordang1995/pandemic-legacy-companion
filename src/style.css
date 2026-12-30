@@ -955,7 +955,6 @@ footer {
   }
   .guide-step-content,
   .guide-hands,
-  .guide-events,
   .guide-probabilities {
     width: 100%;
     min-width: 0;
@@ -966,11 +965,8 @@ footer {
   .guide-hands {
     order: 1;
   }
-  .guide-events {
-    order: 2;
-  }
   .guide-probabilities {
-    order: 3;
+    order: 2;
   }
   .turn-steps {
     gap: 4px;

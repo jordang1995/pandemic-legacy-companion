@@ -14,6 +14,7 @@ function review(s:C.CampaignStore,g:E.Game,outcome:C.Outcome="win"):C.Review {
 describe("campaign persistence",()=>{
   it("uses campaign panic and funding independently from profile defaults, with stable city names",()=>{
     const profile=cfg(),s=C.createCampaign(C.freshCampaigns(),"Jordan and Pam",profile),c=C.activeCampaign(s)!;
+    expect(c.funding).toBe(4);
     const miami=profile.cities.find(city=>city.name==="Miami")!;
     c.panic.find(p=>p.city==="Miami")!.level=3;c.funding=4;
     const applied=C.campaignConfiguration(profile,c);
@@ -23,6 +24,16 @@ describe("campaign persistence",()=>{
     expect(profile.funding).toBe(0);
     const renamed={...profile,cities:profile.cities.map(city=>city.name==="Miami"?{...city,id:"different"}:city)};
     expect(C.campaignConfiguration(renamed,c).boardSettings!.initialPanic.different).toBe(3);
+  });
+  it("defaults only new campaigns to four funded events, independent of practice funding",()=>{
+    const profile=cfg();profile.funding=6;
+    let s=C.createCampaign(C.freshCampaigns(),"First",profile);
+    expect(C.activeCampaign(s)!.funding).toBe(4);
+    C.activeCampaign(s)!.funding=2;
+    s=C.createCampaign(s,"Second",profile);
+    expect(C.activeCampaign(s)!.funding).toBe(4);
+    expect(C.restoreCampaigns(JSON.stringify(s)).campaigns[0].funding).toBe(2);
+    expect(profile.funding).toBe(6);
   });
   it("commits each game once, advances only at review, and restores retained panic",()=>{
     const s=C.createCampaign(C.freshCampaigns(),"Campaign A",cfg()),g=start(s);

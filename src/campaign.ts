@@ -4,6 +4,7 @@ import type { Game } from "./engine";
 import type { AlertStore } from "./alerts";
 import { defaultBoardSettings } from "./boardState";
 
+export const DEFAULT_CAMPAIGN_FUNDING = 4;
 export const CAMPAIGN_KEY = "pamdemic-campaigns-v1";
 export const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 export type CampaignLink = {campaignId:string; sessionId:string; month:number; attempt:number};
@@ -62,7 +63,7 @@ export function putCampaign(s:CampaignStore,c:Campaign):CampaignStore {
 export function createCampaign(s:CampaignStore,name:string,config:Configuration):CampaignStore {
   requireValid(nonempty(name),"Enter a campaign name.");
   requireValid(!s.campaigns.some(c=>cityKey(c.name)===cityKey(name)),"A campaign with that name already exists.");
-  const c:Campaign={id:crypto.randomUUID(),name:name.trim(),month:1,attempt:1,completed:false,funding:config.funding??0,
+  const c:Campaign={id:crypto.randomUUID(),name:name.trim(),month:1,attempt:1,completed:false,funding:DEFAULT_CAMPAIGN_FUNDING,
     rules:defaultCampaignRules(),panic:config.cities.map(city=>({city:city.name,level:config.boardSettings?.initialPanic[city.id]??0})),history:[],alerts:{manual:[],acknowledged:[]}};
   validateCampaign(c);
   return {...s,activeId:c.id,campaigns:[...s.campaigns,c]};
