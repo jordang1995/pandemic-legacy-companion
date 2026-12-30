@@ -1,3 +1,5 @@
+import { decodeSave } from "./saveHistory";
+export { createSaveSerializer, serializeSave } from "./saveHistory";
 import {validateLink,type CampaignLink} from "./campaign";
 import { STARTING_CHARACTERS } from "./characterCatalogue";
 import * as B from "./cubes";
@@ -1777,7 +1779,7 @@ function migrateDigitalShuffles(save: Save) {
   }
 }
 export function restore(raw: string): Save {
-  const saved = JSON.parse(raw) as Save;
+  const saved = decodeSave(raw);
   assert(
     saved.version === 1 && Array.isArray(saved.history) && !!saved.game,
     "Unsupported save format.",

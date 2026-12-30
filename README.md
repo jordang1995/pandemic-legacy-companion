@@ -196,12 +196,13 @@ Assumptions: all initial and subsequent prescribed shuffles are fair, no unseen 
 
 Undo restores the complete previous state, including both decks, hands, known ordering, digital infection order and saved shuffle plans, digital player order and epidemic positions, building inventory and placements, pawn locations, disease states, city panic, and probability constraints. Activity / corrections allows rewinding to immediately before an earlier action. Re-enter subsequent observations in their physical order. Reset asks for confirmation, removes the current game and its undo history, and opens Game flow for a fresh game. Saved profiles, including funding and special rules, are retained; actual event selections, character assignments, per-game overrides, turn order and acknowledgements are cleared. Previous player names are prefilled when resetting in the same session; you can change them before confirming.
 
-A single game and its undo snapshots are saved in localStorage. Only use one tab for recording to avoid independent tabs overwriting the save. Clearing site data, switching origins, changing browser profiles, or private browsing may lose access to the save. Storage failures are reported, and unreadable saves are not overwritten without confirmation.
+A single game and its full undo history are saved in localStorage. The version 2 save format retains one complete current game and compact reverse changes for every recorded action, without a history limit or loss of deck order. Version 1 snapshot saves are still accepted and automatically rewritten in the compact format after a successful restore. In-memory game snapshots remain independent. Only use one tab for recording to avoid independent tabs overwriting the save. Clearing site data, switching origins, changing browser profiles, or private browsing may lose access to the save. Storage failures are reported, and unreadable saves are not overwritten without confirmation.
 
 ## Implementation and tests
 
 - React, TypeScript, Vite and Vitest; responsive CSS without external assets.
-- `src/engine.ts`: observations, optional persisted digital infection deck, card conservation validation, exact probabilities, undo and serialization.
+- `src/engine.ts`: observations, optional persisted digital infection deck, card conservation validation, exact probabilities, undo and save migration.
+- `src/saveHistory.ts`: lossless compact undo serialization and reconstruction; `src/saveHistory.test.ts` covers migration, branching, corruption, and storage size.
 - `src/main.tsx`: local UI.
 - `src/campaign.ts`, `src/CampaignPanel.tsx`: separate named campaign store, permanent panic/funding, progression, end-of-game review, backups and history.
 - `src/connections.ts`, `src/connectionCatalogue.ts`, `src/ConnectionEditor.tsx`: saved undirected connection reference, defaults and editor.

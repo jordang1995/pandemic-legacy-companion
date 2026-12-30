@@ -1242,6 +1242,27 @@ describe("tracker UI integration", () => {
     fireEvent.click(within(screen.getByRole("searchbox",{name:"Search Top card"}).closest(".picker")!).getByRole("button",{name:"Red City 47"}));
     expect(stored().game.guide?.infected).toBe(1);
   });
+  it("migrates legacy saves to compact history and keeps undo after remount", () => {
+    const save = E.commit(E.fresh(cfg()), "Initial infection", g => E.drawInfection(g, "c0"));
+    localStorage.setItem(E.STORAGE_KEY, JSON.stringify(save));
+    const view = render(<App />);
+    expect(JSON.parse(localStorage.getItem(E.STORAGE_KEY)!).version).toBe(2);
+    expect(stored()).toEqual(E.restore(JSON.stringify(save)));
+    view.unmount();
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
+    expect(stored()).toEqual(E.rewind(E.restore(JSON.stringify(save)), 0));
+  });
+  it("does not overwrite unreadable compact history", () => {
+    const save = E.commit(E.fresh(cfg()), "Initial infection", g => E.drawInfection(g, "c0"));
+    const invalid = JSON.parse(E.serializeSave(save));
+    invalid.history[0].delta = ["bad"];
+    const raw = JSON.stringify(invalid);
+    localStorage.setItem(E.STORAGE_KEY, raw);
+    render(<App />);
+    expect(screen.getByRole("heading", { name: "Saved game could not be loaded" })).toBeTruthy();
+    expect(localStorage.getItem(E.STORAGE_KEY)).toBe(raw);
+  });
   it("retains corrupt local save until explicitly cleared", () => {
     localStorage.setItem(E.STORAGE_KEY, "not valid json");
     render(<App />);

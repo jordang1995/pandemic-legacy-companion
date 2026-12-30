@@ -3402,6 +3402,7 @@ export function App({
   });
   const [baseAlertStore, setAlertStore] = useState(alertInitial.store);
   const [alertBlocked, setAlertBlocked] = useState(alertInitial.error);
+  const [serializeSave] = useState(E.createSaveSerializer);
   const [initial] = useState(() => {
     try {
       const raw = localStorage.getItem(E.STORAGE_KEY);
@@ -3484,7 +3485,7 @@ export function App({
   useEffect(() => {
     if (save && !blocked) {
       try {
-        localStorage.setItem(E.STORAGE_KEY, JSON.stringify(save));
+        localStorage.setItem(E.STORAGE_KEY, serializeSave(save));
         setPersisted(true);
       } catch {
         setPersisted(false);
@@ -3620,7 +3621,7 @@ export function App({
     const next=E.fresh(c);
     if(selectedCampaign) C.linkGame(next.game,selectedCampaign);
     // Persist the link with the initial game before automatic setup can run.
-    try {localStorage.setItem(E.STORAGE_KEY,JSON.stringify(next));}
+    try {localStorage.setItem(E.STORAGE_KEY,serializeSave(next));}
     catch(e){setError("Could not start game: "+(e as Error).message);return;}
     setSave(next);
     setReviewRequested(false);
