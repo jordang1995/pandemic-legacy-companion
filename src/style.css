@@ -2058,7 +2058,7 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .movement-build { display:grid;gap:6px;padding:10px;border-radius:9px;background:#eaf5ef;border:1px solid #c2dfd2; }
 
 /* A goal-based action selector keeps construction separate from travel. */
-.action-view-tabs { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:4px;background:#edf2ef;border-radius:10px; }
+.action-view-tabs { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:4px;background:#edf2ef;border-radius:10px; }
 .action-view-tabs button { border:1px solid transparent;background:transparent;color:var(--muted);font-weight:650;min-width:0;padding:10px; }
 .action-view-tabs button[aria-pressed="true"] { background:#fff;border-color:#b8d7cd;color:var(--teal);box-shadow:0 1px 3px #163b3012; }
 .build-planner { display:grid;gap:12px;min-width:0; }
@@ -2084,3 +2084,11 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .treatment-result { display:grid;gap:6px; }
 .treatment-result > div { display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;background:#eef7f3;border-radius:8px; }
 @media(max-width:600px) { .treatment-supply { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+.share-player-list { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px; }
+.share-player-list > div { display:grid;gap:3px;padding:8px;border:1px solid var(--border);border-radius:8px;background:#f5f8f7;min-width:0; }
+.share-player-list small,.movement-share-summary { color:var(--muted); }
+.movement-share-summary { display:grid;gap:2px;overflow-wrap:anywhere; }
+.share-route { width:100%;text-align:left;min-width:0; }
+.share-route .movement-route-cost small { display:block; }
+@media(max-width:480px) { .action-view-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); } }

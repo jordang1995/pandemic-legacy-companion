@@ -515,6 +515,11 @@ function ConfigurationForm({
               <label className="check"><input type="checkbox" checked={form.movementSettings.treatCuredAll!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,treatCuredAll:e.target.checked}}))}/> Cured disease treatment removes all cubes of the chosen color</label>
               <label className="check"><input type="checkbox" checked={form.movementSettings.treatMedicAll!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,treatMedicAll:e.target.checked}}))}/> Medic treatment removes all cubes of the chosen color</label>
             </details>
+            <details className="advanced-options">
+              <summary>Card sharing rules</summary>
+              <label className="check"><input type="checkbox" checked={form.movementSettings.shareRequiresCityCard!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,shareRequiresCityCard:e.target.checked}}))}/> Share only the card matching the meeting city</label>
+              <label className="check"><input type="checkbox" checked={form.movementSettings.researcherShareAny!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,researcherShareAny:e.target.checked}}))}/> Researcher can give any city card</label>
+            </details>
             <h3>Starting cards per player</h3>
             <div className="configuration-rule-numbers">
               {[2,3,4].map(n => <label key={n}>{n} players<input type="number" min={0} max={24} value={form.startingHands[n]} onChange={e => setForm(f => ({...f, startingHands:{...f.startingHands,[n]:Number(e.target.value)}}))} /></label>)}
@@ -2728,6 +2733,7 @@ function HandPanel({
           </button>
         )}
       </div>
+      {g.guide?.phase==="actions"&&<p className="muted">Hand corrections only (no action cost). Use Share in the action planner to transfer cards during play.</p>}
       <div
         className="actions hand-actions"
         role="group"
@@ -3177,10 +3183,12 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
               <section className="panel action-panel">
                 <h2>Actions</h2>
                 <ActionBudgetPanel key={"budget:"+t!.player+":"+t!.number} g={g} act={act}/>
+                {E.excessHands(g).length>0&&<div className="notice" role="alert"><strong>Resolve hand limit before continuing</strong><p>{E.excessHands(g).map(i=>g.config.players[i]+": "+g.hands[i].length+" / "+t!.handLimit+" cards").join(" · ")}</p>Discard excess cards in the corresponding hand or play an eligible event.<div className="actions">{E.excessHands(g).map(i=><button key={i} className="secondary small" type="button" onClick={()=>setHandPlayer(i)}>Review {g.config.players[i]}’s hand</button>)}</div></div>}
                 <MovementPanel key={"movement:"+t!.player+":"+t!.number} g={g} act={act} interruptJourney={interruptJourney}/>
-                <p className="muted">Use the manual counter for actions not yet tracked. Travel, building and treatment spend their actions automatically. Board and hand corrections stay free; you may finish early.</p>
+                <p className="muted">Use the manual counter for actions not yet tracked. Travel, building, treatment and sharing spend their actions automatically. Board and hand corrections stay free; you may finish early.</p>
                 <button
                   className="primary"
+                  disabled={E.excessHands(g).length>0}
                   onClick={() =>
                     act("Finish " + player + "'s actions", E.beginPlayerDraw)
                   }

@@ -394,3 +394,51 @@ it("offers color and amount treatment options, previews travel and removal, then
   fireEvent.click(screen.getByRole("button",{name:/Undo/}));
   expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!).game).toEqual(g);
 });
+
+it("shares a card through the action planner, blocks further actions on hand overflow and resumes after a discard",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:1,handLimit:1,playerMode:"physical" as const,cubeSettings:B.defaultCubeSettings(0)};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  E.setupHand(g,0,city("Paris"));E.setupHand(g,1,city("Miami"));
+  E.setCharacterAssignments(g,["Scientist","Researcher"]);
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,1);g.guide!.actionBudget={spent:0,bonus:0};
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  fireEvent.click(within(screen.getByRole("region",{name:"Legal movement"})).getByRole("button",{name:"Share"}));
+  const share=within(screen.getByRole("region",{name:"Share cards"}));
+  fireEvent.click(share.getByRole("button",{name:"Receive"}));
+  fireEvent.click(share.getByRole("button",{name:/Receive Miami from Player 2 · Atlanta · 1 action · 0 cards/}));
+  const preview=within(screen.getByRole("dialog",{name:"Share in Atlanta"}));
+  expect(preview.getByText(/Resolve the excess cards immediately/)).toBeTruthy();
+  fireEvent.click(preview.getByRole("button",{name:"Confirm share · 1 action"}));
+  const next=E.restore(localStorage.getItem(E.STORAGE_KEY)!);
+  expect(next.game.hands[0]).toContain(city("Miami"));expect(next.game.hands[1]).toEqual([]);
+  expect(next.game.guide!.actionBudget?.spent).toBe(1);
+  expect(screen.getByText("Resolve hand limit before continuing")).toBeTruthy();
+  expect((screen.getByRole("button",{name:"Finish actions & draw"}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button",{name:"Yellow Miami"}));
+  fireEvent.click(screen.getByRole("button",{name:"Discard / spend"}));
+  expect((screen.getByRole("button",{name:"Finish actions & draw"}) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("previews the received card before spending it for a build",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:1,playerMode:"physical" as const,cubeSettings:B.defaultCubeSettings(0)};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  E.setupHand(g,0,city("Paris"));E.setupHand(g,1,city("Chicago"));
+  E.setCharacterAssignments(g,["Scientist","Researcher"]);
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:0,bonus:0};
+  g.config.connections=[[city("Atlanta"),city("Chicago")]];
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  fireEvent.click(within(screen.getByRole("region",{name:"Legal movement"})).getByRole("button",{name:"Build"}));
+  const build=within(screen.getByRole("region",{name:"Build research station"}));
+  fireEvent.click(build.getByRole("button",{name:/Build in Chicago · 3 actions · 1 card · Discard Chicago/}));
+  const preview=within(screen.getByRole("dialog",{name:"Build in Chicago"}));
+  expect(preview.getByText("Share Chicago in Atlanta")).toBeTruthy();
+  expect(preview.getByText("Build research station in Chicago")).toBeTruthy();
+  fireEvent.click(preview.getByRole("button",{name:"Confirm build · 3 actions"}));
+  const next=E.restore(localStorage.getItem(E.STORAGE_KEY)!);
+  expect(next.history).toHaveLength(1);
+  expect(next.game.hands[1]).toEqual([]);
+  expect(next.game.playerDiscard).toEqual([city("Chicago")]);
+  expect(H.buildingCount(next.game,H.RESEARCH_STATION,city("Chicago"))).toBe(1);
+});

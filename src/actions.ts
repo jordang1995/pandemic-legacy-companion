@@ -33,13 +33,15 @@ function requireActionPhase(g:Game) {
   requireValid(g.ready&&g.guide&&!g.guide.paused&&g.guide.phase==="actions"&&!g.pending&&!g.pendingEvent&&!lossReasons(g).length,"Actions can only be recorded during the active action phase.");
   return g.guide;
 }
+const overHandLimit=(g:Game)=>g.hands.some(h=>h.length>(g.guide?.handLimit??g.config.handLimit??7));
 export function canRecordActions(g:Game) {
-  return !!(g.ready&&g.guide&&!g.guide.paused&&g.guide.phase==="actions"&&!g.pending&&!g.pendingEvent&&!g.cubes?.needsReview&&!g.cubes?.pendingOutbreak&&!lossReasons(g).length);
+  return !!(g.ready&&g.guide&&!g.guide.paused&&g.guide.phase==="actions"&&!g.pending&&!g.pendingEvent&&!g.cubes?.needsReview&&!g.cubes?.pendingOutbreak&&!lossReasons(g).length&&!overHandLimit(g));
 }
 /** Validate the cost before applying effects. Call inside the existing
  * transactional commit to save effects and cost together in one undo entry. */
 export function performAction(g:Game,cost:number,effect?:(next:Game)=>void) {
   const guide=requireActionPhase(g);
+  requireValid(!overHandLimit(g),"Resolve hands above the selected hand limit before taking another action.");
   requireValid(validCount(cost),"Enter a nonnegative whole action cost.");
   const b=guide.actionBudget;
   requireValid(cost===0||(b&&b.spent!==null),"Record the current action count first.");

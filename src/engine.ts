@@ -851,6 +851,7 @@ export function setHandLimit(g: Game, limit: number) {
 }
 export function beginPlayerDraw(g: Game) {
   B.assertCubeReady(g);
+  assert(!excessHands(g).length,"Resolve hands above the selected hand limit before drawing.");
   assert(
     g.guide && !g.guide.paused && g.guide.phase === "actions" && !g.pending,
     "Finish or align the current guided step.",
@@ -945,6 +946,7 @@ export function canDrawEpidemic(g: Game) {
 }
 export function drawPlayer(g: Game, player: number, id: string) {
   B.assertCubeReady(g);
+  assert(g.guide?.paused||g.guide?.phase!=="actions"||!excessHands(g).length,"Resolve hands above the selected hand limit before drawing.");
   assert(g.ready && g.hands[player], "Finish setup and select a player.");
   const p = currentPile(g);
   assert(p, "Player deck is empty.");
@@ -988,6 +990,7 @@ export function digitalPlayerDrawTarget(g: Game, player: number): number {
     if (t.player !== player || (t.phase !== "actions" && t.phase !== "draw"))
       return 0;
     if (g.pending && t.phase !== "draw") return 0;
+    if (t.phase==="actions"&&excessHands(g).length) return 0;
     return Math.max(0, 2 - t.drawn);
   }
   return g.pending ? 0 : 2;

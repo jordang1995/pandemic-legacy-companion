@@ -413,3 +413,66 @@ describe("treatment action planning",()=>{
     expect(M.treatmentJourneyOptions(g,0).destinations.size).toBe(0);
   });
 });
+
+describe("legal card sharing and combined action plans",()=>{
+  it("requires colocated players, current city card or Researcher giver, and spends exactly one action",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta"),miami=city(g,"Miami"),chicago=city(g,"Chicago");
+    const choices=M.shareOptions(g);
+    expect(choices).toContainEqual({giver:0,receiver:1,city:atlanta,card:atlanta});
+    expect(choices).toContainEqual({giver:1,receiver:0,city:atlanta,card:miami});
+    expect(choices.some(c=>c.giver===0&&c.card===chicago)).toBe(false);
+    const plan=M.sharingJourneyOptions(g,0).destinations.get(atlanta)!.find(p=>p.share.card===miami&&p.cost===1)!;
+    const next=E.commit(save(g),"Share",n=>M.applyJourney(n,plan.steps));
+    expect(next.game.hands[0]).toContain(miami);expect(next.game.hands[1]).not.toContain(miami);
+    expect(next.game.playerDiscard).toEqual(g.playerDiscard);
+    expect(T.actionSummary(next.game)?.spent).toBe(1);
+    expect(E.restore(JSON.stringify(next))).toEqual(next);expect(E.rewind(next,0).game).toEqual(g);
+    R.setPlayerLocation(g,1,chicago);
+    expect(M.shareOptions(g)).toEqual([]);
+    expect(()=>M.applyJourney(g,plan.steps)).toThrow(/no longer legal/);
+    const remote=M.sharingJourneyOptions(g,0).destinations.get(chicago)!.find(p=>p.share.card===miami&&p.cost===2)!;
+    expect(remote.steps.map(s=>s.method)).toEqual(["road","share"]);
+  });
+  it("uses received cards in travel, building and treatment plans without charging a discard for sharing",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta"),miami=city(g,"Miami"),bogota=city(g,"Bogota");
+    g.config.connections=[[atlanta,miami]];
+    B.setCubeCount(g,bogota,"Yellow",2);
+    const travel=M.journeyOptions(g,0).destinations.get(bogota)!.find(r=>r.steps[0].share?.card===bogota&&r.cost===2)!;
+    expect(travel.steps.map(s=>s.method)).toEqual(["share","direct"]);
+    expect(travel.cards).toEqual([bogota]);
+    const build=M.buildJourneyOptions(g,0).destinations.get(miami)!.find(r=>r.steps[0].share?.card===miami&&r.cost===3)!;
+    expect(build.steps.map(s=>s.method)).toEqual(["share","road","build"]);
+    const next=E.commit(save(g),"Receive and build",n=>M.applyJourney(n,build.steps));
+    expect(H.buildingCount(next.game,H.RESEARCH_STATION,miami)).toBe(1);
+    expect(next.game.playerDiscard).toEqual([miami]);expect(next.game.hands[1]).not.toContain(miami);
+    expect(E.rewind(next,0).game).toEqual(g);
+    const treat=M.treatmentJourneyOptions(g,0).destinations.get(bogota)!.find(r=>r.steps[0].share?.card===bogota&&r.after===0&&r.cost===4)!;
+    expect(treat.steps.map(s=>s.method)).toEqual(["share","direct","treat","treat"]);
+    const treated=M.simulateJourney(g,treat.steps).game;
+    expect(B.cubeCount(treated,bogota,"Yellow")).toBe(0);
+    expect(treated.playerDiscard).toEqual([bogota]);
+    const paused=M.simulateJourney(g,treat.steps,false,n=>n.hands[0].includes(bogota)).game;
+    expect(paused.boardState!.locations[0]).toBe(atlanta);
+    expect(paused.guide!.journeyInterrupted).toBe(true);
+  });
+  it("allows a final share over the hand limit but pauses further actions until resolved",()=>{
+    const g=setup(),atlanta=city(g,"Atlanta"),miami=city(g,"Miami");g.guide!.handLimit=4;
+    const plan=M.sharingJourneyOptions(g,0).destinations.get(atlanta)!.find(p=>p.share.card===miami&&p.cost===1)!;
+    expect(M.journeyOptions(g,0).destinations.get(miami)?.some(p=>p.steps.some(s=>s.share))).not.toBe(true);
+    M.applyJourney(g,plan.steps);
+    expect(E.excessHands(g)).toEqual([0]);expect(T.canRecordActions(g)).toBe(false);
+    expect(()=>E.beginPlayerDraw(g)).toThrow(/hand limit/);
+    expect(()=>T.performAction(g,1)).toThrow(/hand limit/);
+    E.moveHand(g,0,miami,"discard");expect(T.canRecordActions(g)).toBe(true);
+  });
+  it("supports saved sharing rules and only the giver's Researcher exception",()=>{
+    const g=setup("Researcher","Scientist"),atlanta=city(g,"Atlanta"),miami=city(g,"Miami"),chicago=city(g,"Chicago");
+    expect(M.shareOptions(g).some(s=>s.giver===0&&s.card===chicago)).toBe(true);
+    expect(M.shareOptions(g).some(s=>s.giver===1&&s.card===miami)).toBe(false);
+    g.config.movementSettings={...M.defaultMovementSettings(),researcherShareAny:false};
+    expect(M.shareOptions(g)).toEqual([{giver:0,receiver:1,city:atlanta,card:atlanta}]);
+    g.config.movementSettings.shareRequiresCityCard=false;
+    expect(M.shareOptions(g).some(s=>s.giver===1&&s.card===miami)).toBe(true);
+    expect(restoreConfiguration(JSON.stringify(configurationFromGame(g.config))).movementSettings).toEqual(g.config.movementSettings);
+  });
+});

@@ -9,29 +9,32 @@ import {neighbors} from "./connections";
 
 export const MOVEMENT_METHODS = ["road","direct","charter","shuttle","rendezvous"] as const;
 export type MovementMethod = typeof MOVEMENT_METHODS[number];
-export type TravelMethod=MovementMethod|"build"|"treat";
+export type TravelMethod=MovementMethod|"build"|"treat"|"share";
 export const MOVEMENT_LABELS:Record<TravelMethod,string>={
-  road:"Drive / ferry",direct:"Direct flight",charter:"Charter flight",shuttle:"Shuttle flight",rendezvous:"Meet another pawn",build:"Build research station",treat:"Treat disease",
+  road:"Drive / ferry",direct:"Direct flight",charter:"Charter flight",shuttle:"Shuttle flight",rendezvous:"Meet another pawn",build:"Build research station",treat:"Treat disease",share:"Share city card",
 };
 export type MovementSettings = {
   flightBlockAt:number; roadCardAt:number; roadSecondCardAt:number;
   dispatcher:boolean; medicArrival:boolean;
   buildBlockAt?:number; buildRequiresCityCard?:boolean;
   treatCubesPerAction?:number; treatCuredAll?:boolean; treatMedicAll?:boolean;
+  shareRequiresCityCard?:boolean; researcherShareAny?:boolean;
 };
-export const defaultMovementSettings=():MovementSettings=>({flightBlockAt:2,roadCardAt:4,roadSecondCardAt:5,dispatcher:true,medicArrival:true,buildBlockAt:2,buildRequiresCityCard:true,treatCubesPerAction:1,treatCuredAll:true,treatMedicAll:true});
+export const defaultMovementSettings=():MovementSettings=>({flightBlockAt:2,roadCardAt:4,roadSecondCardAt:5,dispatcher:true,medicArrival:true,buildBlockAt:2,buildRequiresCityCard:true,treatCubesPerAction:1,treatCuredAll:true,treatMedicAll:true,shareRequiresCityCard:true,researcherShareAny:true});
 export function movementSettings(g:E.Game):MovementSettings { return {...defaultMovementSettings(),...g.config.movementSettings}; }
 export function validateMovementSettings(s:MovementSettings|undefined){
   if(s===undefined)return;
   E.assert(s&&[s.flightBlockAt,s.roadCardAt,s.roadSecondCardAt,s.buildBlockAt??2].every(n=>Number.isInteger(n)&&n>=0&&n<=99)&&
     (!s.roadCardAt||!s.roadSecondCardAt||s.roadSecondCardAt>=s.roadCardAt)&&typeof s.dispatcher==="boolean"&&typeof s.medicArrival==="boolean"&&(s.buildRequiresCityCard===undefined||typeof s.buildRequiresCityCard==="boolean")&&
     Number.isInteger(s.treatCubesPerAction??1)&&(s.treatCubesPerAction??1)>=1&&(s.treatCubesPerAction??1)<=99&&
-    (s.treatCuredAll===undefined||typeof s.treatCuredAll==="boolean")&&(s.treatMedicAll===undefined||typeof s.treatMedicAll==="boolean"),
+    (s.treatCuredAll===undefined||typeof s.treatCuredAll==="boolean")&&(s.treatMedicAll===undefined||typeof s.treatMedicAll==="boolean")&&
+    (s.shareRequiresCityCard===undefined||typeof s.shareRequiresCityCard==="boolean")&&(s.researcherShareAny===undefined||typeof s.researcherShareAny==="boolean"),
     "Invalid movement rules. Panic thresholds must be 0–99; the second road-card threshold cannot be lower than the first.");
 }
 export type MovementOption={method:MovementMethod;player:number;from:string;to:string;cost:1;cardCount:number;eligibleCards:string[]};
 export type Treatment={color:E.Color;before:number;after:number};
-export type MovementResult={treatment?:Treatment;eradicated?:E.Color[];method:TravelMethod;relocateFrom?:string;player:number;from:string;to:string;cards:string[];removed:{color:E.Color;count:number}[];checkMedic:boolean};
+export type Share={giver:number;receiver:number;card:string;city:string};
+export type MovementResult={share?:Share;treatment?:Treatment;eradicated?:E.Color[];method:TravelMethod;relocateFrom?:string;player:number;from:string;to:string;cards:string[];removed:{color:E.Color;count:number}[];checkMedic:boolean};
 const role=(g:E.Game,p:number,name:string)=>E.getCharacterAssignments(g)[p]?.trim().toLowerCase()===name;
 export function canDirectPawns(g:E.Game){return !!g.guide&&movementSettings(g).dispatcher&&role(g,g.guide.player,"dispatcher");}
 export function movablePlayers(g:E.Game):number[]{
@@ -146,7 +149,43 @@ export function applyTreat(g:E.Game,step:MovementStep){
     next.guide!.lastMovement={method:"treat",player:step.player,from:step.from,to:step.to,cards:[],removed:[{color:tr.color,count:tr.before-tr.after}],checkMedic:false,treatment:{...tr},...eradicationReceipt(next,curedBefore)};
   });
 }
-export type MovementStep={method:TravelMethod;treatment?:Treatment;player:number;from:string;to:string;cards:string[];relocateFrom?:string};
+/** One city card between colocated players; the active player must be
+ * involved, and only the giver's Researcher ability changes the card rule. */
+export function shareOptions(g:E.Game):Share[]{
+  const actor=g.guide?.player,city=actor===undefined?null:g.boardState?.locations[actor];
+  if(actor===undefined||!city)return [];
+  const rules=movementSettings(g),options:Share[]=[];
+  for(const [other,location] of g.boardState!.locations.entries()){
+    if(other===actor||location!==city)continue;
+    for(const [giver,receiver] of [[actor,other],[other,actor]]){
+      const any=rules.shareRequiresCityCard===false||(rules.researcherShareAny!==false&&role(g,giver,"researcher"));
+      for(const card of g.hands[giver])if((any||card===city)&&g.config.cities.some(c=>c.id===card))options.push({giver,receiver,card,city});
+    }
+  }
+  return options;
+}
+export function applyShare(g:E.Game,step:MovementStep,permission=false){
+  const transfer=step.share;
+  E.assert(T.canRecordActions(g)&&step.method==="share"&&step.from===step.to&&g.boardState?.locations[step.player]===step.from&&step.cards.length===0&&transfer&&
+    (step.player===g.guide!.player||(permission&&movablePlayers(g).includes(step.player)))&&
+    shareOptions(g).some(o=>o.card===transfer.card&&o.giver===transfer.giver&&o.receiver===transfer.receiver&&o.city===transfer.city),"That card share is no longer legal on the recorded board.");
+  T.performAction(g,1,next=>{
+    E.moveHand(next,transfer.giver,transfer.card,transfer.receiver);
+    delete next.guide!.lastJourney;delete next.guide!.journeyInterrupted;
+    next.guide!.lastMovement={method:"share",player:step.player,from:step.from,to:step.to,cards:[],removed:[],checkMedic:false,share:{...transfer}};
+  });
+}
+function routeHands(hands:string[][],player:number,steps:MovementStep[]):string[][]{
+  if(!steps.some(s=>s.share||s.cards.length))return hands;
+  const next=hands.map(h=>[...h]);
+  for(const step of steps){
+    if(step.share){const {giver,receiver,card}=step.share;next[giver]=next[giver].filter(id=>id!==card);next[receiver].push(card);}
+    for(const card of step.cards)next[player]=next[player].filter(id=>id!==card);
+  }
+  return next;
+}
+const usefulShares=(steps:MovementStep[])=>steps.every(s=>!s.share||steps.some(other=>other.cards.includes(s.share!.card)));
+export type MovementStep={method:TravelMethod;share?:Share;treatment?:Treatment;player:number;from:string;to:string;cards:string[];relocateFrom?:string};
 export type Journey={player:number;from:string;to:string;steps:MovementStep[];cost:number;cards:string[]};
 export type JourneySearch={destinations:Map<string,Journey[]>;limited:boolean};
 export const JOURNEY_SEARCH_LIMIT=12000;
@@ -155,7 +194,7 @@ function* payments(cards:string[],count:number,start=0,chosen:string[]=[]):Gener
   if(count===0){yield chosen;return;}
   for(let i=start;i<=cards.length-count;i++)yield* payments(cards,count-1,i+1,[...chosen,cards[i]]);
 }
-type RouteState={city:string;spent:Set<string>;cleared:Set<string>;steps:MovementStep[];active:boolean;buildings:E.Game["buildings"];stationKey:string};
+type RouteState={hands:string[][];transferKey:string;city:string;spent:Set<string>;cleared:Set<string>;steps:MovementStep[];active:boolean;buildings:E.Game["buildings"];stationKey:string};
 const stationKey=(buildings:E.Game["buildings"])=>JSON.stringify(buildings?.placements.filter(p=>p.type===H.RESEARCH_STATION).map(p=>[p.city,p.count]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))??[]);
 const subset=(a:Set<string>,b:Set<string>)=>[...a].every(c=>b.has(c));
 
@@ -170,7 +209,7 @@ export function journeyOptions(g:E.Game,player:number):JourneySearch{
 export function buildJourneyOptions(g:E.Game,player:number):JourneySearch{
   return searchRoutes(g,player,"build");
 }
-function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"|"treat"):JourneySearch{
+function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"|"treat"|"share"):JourneySearch{
   const destinations=new Map<string,Journey[]>();
   const buildCandidates=new Map<string,{route:Journey;spent:Set<string>;cleared:Set<string>;relocations:Set<string>}[]>();
   const actor=g.guide?.player,origin=g.boardState?.locations[player],remaining=T.actionSummary(g)?.remaining??0;
@@ -180,7 +219,7 @@ function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"|"treat"):Jour
   if(movementSettings(g).medicArrival&&role(g,player,"medic")&&B.reliableCubes(g)){
     for(const c of g.config.cities)if(E.COLORS.some(color=>g.boardState!.diseases[color]==="cured"&&B.cubeCount(g,c.id,color)>0))medicSites.add(c.id);
   }
-  const initial:RouteState={city:origin,spent:new Set(),cleared:new Set(),steps:[],active:true,buildings:g.buildings,stationKey:stationKey(g.buildings)};
+  const initial:RouteState={hands:g.hands,transferKey:"",city:origin,spent:new Set(),cleared:new Set(),steps:[],active:true,buildings:g.buildings,stationKey:stationKey(g.buildings)};
   const byCity=new Map<string,RouteState[]>([[origin,[initial]]]);
   const queue:RouteState[][]=[[initial]];
   let attempts=0,limited=false;
@@ -188,24 +227,26 @@ function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"|"treat"):Jour
     if(++attempts>JOURNEY_SEARCH_LIMIT){limited=true;return;}
     const cost=state.steps.length+steps.length,city=steps.at(-1)!.to;
     const spent=new Set([...state.spent,...steps.flatMap(s=>s.cards)]),cleared=new Set(state.cleared),key=buildings===state.buildings?state.stationKey:stationKey(buildings);
-    for(const step of steps)if(step.method!=="build"&&medicSites.has(step.to))cleared.add(step.to);
+    const allSteps=[...state.steps,...steps],hands=routeHands(state.hands,actor,steps),transferKey=allSteps.flatMap(s=>s.share?[s.share.card+":"+s.share.giver]:[]).sort().join("|");
+    for(const step of steps)if(step.method!=="build"&&step.method!=="share"&&medicSites.has(step.to))cleared.add(step.to);
     const previous=byCity.get(city)??[];
-    if(previous.some(p=>p.active&&p.stationKey===key&&p.steps.length<=cost&&subset(p.spent,spent)&&subset(cleared,p.cleared)))return;
-    const next:RouteState={city,spent,cleared,steps:[...state.steps,...steps],active:true,buildings,stationKey:key};
-    for(const p of previous)if(p.active&&p.stationKey===key&&cost<=p.steps.length&&subset(spent,p.spent)&&subset(p.cleared,cleared))p.active=false;
+    if(previous.some(p=>p.active&&p.stationKey===key&&p.transferKey===transferKey&&p.steps.length<=cost&&subset(p.spent,spent)&&subset(cleared,p.cleared)))return;
+    const next:RouteState={city,hands,transferKey,spent,cleared,steps:allSteps,active:true,buildings,stationKey:key};
+    for(const p of previous)if(p.active&&p.stationKey===key&&p.transferKey===transferKey&&cost<=p.steps.length&&subset(spent,p.spent)&&subset(p.cleared,cleared))p.active=false;
     byCity.set(city,[...previous.filter(p=>p.active),next]);
     (queue[cost]??=[]).push(next);
   };
   search: for(let depth=0;depth<remaining&&depth<queue.length;depth++){
     for(const state of queue[depth]??[]){
       if(!state.active)continue;
-      const view:E.Game={...g,buildings:state.buildings,hands:g.hands.map((hand,p)=>p===actor?hand.filter(id=>!state.spent.has(id)):hand),
+      const view:E.Game={...g,buildings:state.buildings,hands:state.hands,
         boardState:{...g.boardState!,locations:g.boardState!.locations.map((id,p)=>p===player?state.city:id)}};
       if(goal==="build"){
         for(const option of buildOptions(view,player)){
           if(++attempts>JOURNEY_SEARCH_LIMIT){limited=true;break search;}
           const step:MovementStep={method:"build",player,from:state.city,to:state.city,cards:option.eligibleCards,...(option.relocateFrom?{relocateFrom:option.relocateFrom}:{})};
           const steps=[...state.steps,step],route:Journey={player,from:origin,to:state.city,steps,cost:steps.length,cards:steps.flatMap(s=>s.cards)};
+          if(!usefulShares(steps))continue;
           const plans=buildCandidates.get(state.city)??[];
           plans.push({route,spent:new Set(route.cards),cleared:state.cleared,relocations:new Set(steps.flatMap(s=>s.relocateFrom?[s.relocateFrom]:[]))});
           buildCandidates.set(state.city,plans);
@@ -213,6 +254,14 @@ function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"|"treat"):Jour
         // Reserve one action for construction, and never spend the final
         // action just reaching a city where a station cannot yet be placed.
         if(depth+1>=remaining)continue;
+      }
+      // Only receiving can enable another action. Giving is a separate
+      // sharing goal; do not invent unrelated hand transfers or discards.
+      if(depth+1<remaining&&view.hands[actor].length<g.guide!.handLimit){
+        for(const share of shareOptions(view).filter(s=>s.receiver===actor)){
+          add(state,[{method:"share",player,from:state.city,to:state.city,cards:[],share}]);
+          if(limited)break search;
+        }
       }
       for(const option of movementOptions(view,player)){
         for(const cards of payments(option.eligibleCards,option.cardCount)){
@@ -253,9 +302,32 @@ function searchRoutes(g:E.Game,player:number,goal:"travel"|"build"|"treat"):Jour
   }
   for(const [city,states] of byCity){
     if(city===origin&&goal==="travel")continue;
-    const routes=states.filter(s=>s.active&&(goal==="treat"||s.steps.length>=2)).map(s=>({player,from:origin,to:city,steps:s.steps,cost:s.steps.length,cards:s.steps.flatMap(step=>step.cards)}));
+    const routes=states.filter(s=>s.active&&(goal==="treat"||goal==="share"||s.steps.length>=2)&&(goal==="share"||usefulShares(s.steps))).map(s=>({player,from:origin,to:city,steps:s.steps,cost:s.steps.length,cards:s.steps.flatMap(step=>step.cards)}));
     routes.sort((a,b)=>a.cost-b.cost||a.cards.length-b.cards.length);
     if(routes.length)destinations.set(city,routes);
+  }
+  return {destinations,limited};
+}
+
+export type SharingJourney=Journey&{share:Share};
+export function sharingJourneyOptions(g:E.Game,player:number):{destinations:Map<string,SharingJourney[]>;limited:boolean}{
+  const destinations=new Map<string,SharingJourney[]>(),remaining=T.actionSummary(g)?.remaining??0;
+  if(g.guide?.player!==player||!g.boardState)return {destinations,limited:false};
+  const search=searchRoutes(g,player,"share");
+  let limited=search.limited,attempts=0;
+  outer:for(const [city,routes] of search.destinations){
+    const candidates:SharingJourney[]=[];
+    for(const route of routes){
+      if(route.cost>=remaining||!usefulShares(route.steps))continue;
+      const view:E.Game={...g,hands:routeHands(g.hands,player,route.steps),boardState:{...g.boardState,locations:g.boardState.locations.map((id,p)=>p===player?city:id)}};
+      for(const share of shareOptions(view)){
+        if(++attempts>JOURNEY_SEARCH_LIMIT){limited=true;break outer;}
+        const steps:MovementStep[]=[...route.steps,{method:"share",player,from:city,to:city,cards:[],share}];
+        candidates.push({...route,steps,cost:steps.length,share});
+      }
+    }
+    const kept=candidates.filter(p=>!candidates.some(q=>JSON.stringify(p.share)===JSON.stringify(q.share)&&q.cost<=p.cost&&q.cards.length<=p.cards.length&&(q.cost<p.cost||q.cards.length<p.cards.length)&&q.cards.every(c=>p.cards.includes(c))&&q.steps.every(s=>s.method!=="build"&&s.method!=="share"||p.steps.some(t=>JSON.stringify(s)===JSON.stringify(t)))));
+    if(kept.length)destinations.set(city,kept.sort((a,b)=>a.cost-b.cost||a.cards.length-b.cards.length));
   }
   return {destinations,limited};
 }
@@ -277,7 +349,7 @@ export function treatmentJourneyOptions(g:E.Game,player:number):TreatmentSearch{
       const candidates:{plan:TreatmentJourney;spent:Set<string>;cleared:Set<string>;relocations:Set<string>}[]=[];
       for(const route of routes){
         const steps=[...route.steps];
-        const visited=new Set(steps.filter(s=>s.method!=="build").map(s=>s.to));
+        const visited=new Set(steps.filter(s=>s.method!=="build"&&s.method!=="share").map(s=>s.to));
         const arrival=medicArrival&&status==="cured"&&visited.has(city);
         let after=arrival?0:before;
         const spent=new Set(route.cards),cleared=new Set<string>();
@@ -331,9 +403,10 @@ export function simulateJourney(g:E.Game,steps:MovementStep[],permission=false,i
   for(const step of steps){
     if(step.method==="build")applyBuild(game,step,step.cards);
     else if(step.method==="treat")applyTreat(game,step);
+    else if(step.method==="share")applyShare(game,step,permission);
     else applyMovement(game,{...step,method:step.method},step.cards,permission);
     results.push(game.guide!.lastMovement!);
-    if(results.length<steps.length&&interrupt?.(game)){
+    if(results.length<steps.length&&(E.excessHands(game).length||interrupt?.(game))){
       game.guide!.journeyInterrupted=true;
       break;
     }
@@ -347,11 +420,12 @@ export function applyJourney(g:E.Game,steps:MovementStep[],permission=false,inte
 export function validateLastMovement(g:E.Game){
   const m=g.guide?.lastMovement,journey=g.guide?.lastJourney;
   const ids=new Set(g.config.cities.map(c=>c.id));
-  const valid=(m:MovementResult)=>m&&(m.method==="build"||m.method==="treat"||MOVEMENT_METHODS.includes(m.method))&&Number.isInteger(m.player)&&m.player>=0&&m.player<g.config.players.length&&ids.has(m.from)&&ids.has(m.to)&&(m.method==="build"||m.method==="treat"?m.from===m.to:m.from!==m.to)&&
+  const valid=(m:MovementResult)=>m&&(m.method==="build"||m.method==="treat"||m.method==="share"||MOVEMENT_METHODS.includes(m.method))&&Number.isInteger(m.player)&&m.player>=0&&m.player<g.config.players.length&&ids.has(m.from)&&ids.has(m.to)&&(m.method==="build"||m.method==="treat"||m.method==="share"?m.from===m.to:m.from!==m.to)&&
     (m.relocateFrom===undefined||(m.method==="build"&&ids.has(m.relocateFrom)&&m.relocateFrom!==m.to))&&
     Array.isArray(m.cards)&&m.cards.every(c=>ids.has(c))&&new Set(m.cards).size===m.cards.length&&Array.isArray(m.removed)&&m.removed.every(r=>r&&E.COLORS.includes(r.color)&&Number.isInteger(r.count)&&r.count>0)&&typeof m.checkMedic==="boolean"&&
     (m.eradicated===undefined||(Array.isArray(m.eradicated)&&m.eradicated.every(c=>E.COLORS.includes(c))&&new Set(m.eradicated).size===m.eradicated.length))&&
-    (m.method==="treat"?!!m.treatment&&E.COLORS.includes(m.treatment.color)&&Number.isInteger(m.treatment.before)&&Number.isInteger(m.treatment.after)&&m.treatment.after>=0&&m.treatment.before>m.treatment.after&&m.cards.length===0&&m.removed.length===1&&m.removed[0].color===m.treatment.color&&m.removed[0].count===m.treatment.before-m.treatment.after:m.treatment===undefined);
+    (m.method==="treat"?!!m.treatment&&E.COLORS.includes(m.treatment.color)&&Number.isInteger(m.treatment.before)&&Number.isInteger(m.treatment.after)&&m.treatment.after>=0&&m.treatment.before>m.treatment.after&&m.cards.length===0&&m.removed.length===1&&m.removed[0].color===m.treatment.color&&m.removed[0].count===m.treatment.before-m.treatment.after:m.treatment===undefined)&&
+    (m.method==="share"?!!m.share&&Number.isInteger(m.share.giver)&&Number.isInteger(m.share.receiver)&&m.share.giver>=0&&m.share.receiver>=0&&m.share.giver<g.hands.length&&m.share.receiver<g.hands.length&&m.share.giver!==m.share.receiver&&ids.has(m.share.card)&&ids.has(m.share.city)&&m.cards.length===0&&m.removed.length===0:m.share===undefined);
   if(m!==undefined)E.assert(valid(m),"Invalid recorded movement.");
   E.assert(g.guide?.journeyInterrupted===undefined||(g.guide.journeyInterrupted===true&&journey!==undefined),"Invalid journey interruption.");
   if(journey!==undefined)E.assert(Array.isArray(journey)&&journey.length>=(g.guide?.journeyInterrupted?1:2)&&journey.length<=T.MAX_ACTION_COUNT&&journey.every((step,i)=>valid(step)&&step.player===journey[0].player&&(i===0||step.from===journey[i-1].to))&&
