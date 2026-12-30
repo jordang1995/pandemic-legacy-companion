@@ -57,7 +57,7 @@ describe("profiles and simplified guided setup",()=>{
     const c={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:0,cubeSettings:B.defaultCubeSettings(0)};
     const game=E.init(c);E.finishSetup(game);B.setOutbreakCount(game,7);
     localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game,history:[]}));
-    render(<App/>);click("Cubes");click("Increase outbreak marker");
+    render(<App/>);click("Board");click("Increase outbreak marker");
     expect(screen.getByRole("heading",{name:"Game over — loss detected"})).toBeTruthy();
     click("Acknowledge & continue");click("↶ Undo");expect(screen.queryByRole("heading",{name:"Game over — loss detected"})).toBeNull();
   });

@@ -32,7 +32,7 @@ describe("building profile and setup UI",()=>{
     expect(screen.getByRole("heading",{name:"Starting buildings"})).toBeTruthy();
     const initial=stored().game;
     expect(H.buildingCount(initial,research,id(initial,"Atlanta"))).toBe(1);
-    click("Buildings");
+    click("Board");
     selectCity("Destination city","Miami");click("Construct building");
     expect(H.builtCount(stored().game,research)).toBe(2);
     expect(stored().game.config.buildingSettings!.initial).toHaveLength(1);
@@ -73,7 +73,7 @@ describe("building profile and setup UI",()=>{
   });
   it("uses explicit observations to initialize a legacy game and restores the untracked state with Undo",()=>{
     const g=ready(false,true);
-    render(<App/>);click("Buildings");
+    render(<App/>);click("Board");
     expect(button("Enable building tracking").hasAttribute("disabled")).toBe(true);
     expect(stored().game.buildings).toBeUndefined();
     fireEvent.change(screen.getByLabelText("Research station observed city"),{target:{value:id(g,"Miami")}});
@@ -88,14 +88,14 @@ describe("building profile and setup UI",()=>{
 });
 describe("building gameplay UI",()=>{
   it("relocates a full pool building in one action, supports removal and restores on reload and Undo",()=>{
-    const g=ready(false,false,1);const view=render(<App/>);click("Buildings");
+    const g=ready(false,false,1);const view=render(<App/>);click("Board");
     expect(screen.getByText(/pool is empty/)).toBeTruthy();
     selectCity("Destination city","Miami");
     selectCity("Relocate from city","Atlanta");
     click("Relocate building");
     expect(stored().history).toHaveLength(1);
     expect(H.buildingCount(stored().game,research,id(g,"Miami"))).toBe(1);
-    view.unmount();render(<App/>);click("Buildings");
+    view.unmount();render(<App/>);click("Board");
     click("Remove");selectCity("City to remove from","Miami");click("Remove building");
     expect(H.availableCount(stored().game,research)).toBe(1);
     click("↶ Undo");
@@ -113,7 +113,7 @@ describe("building gameplay UI",()=>{
     fireEvent.change(screen.getByLabelText("City"),{target:{value:"Miami"}});
     click("Save alert");
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    click("Buildings");selectCity("Destination city","Miami");click("Construct building");
+    click("Board");selectCity("Destination city","Miami");click("Construct building");
     expect(screen.getByRole("alertdialog",{name:"Building observed"})).toBeTruthy();
     click("Acknowledge & continue");
     expect(screen.queryByRole("alertdialog")).toBeNull();

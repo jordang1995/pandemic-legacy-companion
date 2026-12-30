@@ -755,11 +755,9 @@ function ConfigurationForm({
 }
 const GAME_TABS = [
   { id: "flow", label: "Game flow" },
-  { id: "board", label: "Board & players" },
+  { id: "board", label: "Board" },
   { id: "infection", label: "Infection deck" },
   { id: "player", label: "Player deck" },
-  { id: "cubes", label: "Cubes" },
-  { id: "buildings", label: "Buildings" },
   { id: "history", label: "Activity / corrections" },
   { id: "alerts", label: "Alerts" },
   { id: "campaign", label: "Campaign" },
@@ -1705,6 +1703,33 @@ function SetupReview({ g, onFinish }: { g: E.Game; onFinish: () => void }) {
     </section>
   );
 }
+function BoardWorkspace({g,act,savedReference,children}: {
+  g:E.Game; act:Action; savedReference:Configuration; children?:React.ReactNode;
+}) {
+  return <div className="board-workspace">
+    <div className="board-jump-links" aria-label="Board sections">
+      <a href="#board-state">Players, disease &amp; panic</a>
+      <a href="#board-cubes">Cubes</a>
+      <a href="#board-buildings">Buildings</a>
+      {children&&<a href="#board-setup">Setup tasks</a>}
+    </div>
+    <section id="board-state" aria-label="Players, disease and panic" className="board-workspace-section">
+      <BoardStatePanel g={g} act={act}/>
+    </section>
+    <section id="board-cubes" aria-label="Cubes" className="board-workspace-section">
+      <h2 className="board-section-heading">Cubes &amp; outbreaks</h2>
+      <CubePanel g={g} act={act} savedReference={savedReference}/>
+    </section>
+    <section id="board-buildings" aria-label="Buildings" className="board-workspace-section">
+      <h2 className="board-section-heading">Buildings</h2>
+      <BuildingPanel g={g} act={act} savedReference={savedReference}/>
+    </section>
+    {children&&<section id="board-setup" aria-label="Setup tasks" className="board-workspace-section">
+      <h2 className="board-section-heading">Setup tasks</h2>
+      {children}
+    </section>}
+  </div>;
+}
 function Starting({
   g,
   act,
@@ -1712,10 +1737,12 @@ function Starting({
   focus,
   onSelect,
   onFinish,
+  savedReference,
 }: {
   g: E.Game;
   act: Action;
   tab: GameTab;
+  savedReference: Configuration;
   focus: SetupFocus;
   onSelect: (step: SetupFocus) => void;
   onFinish: () => void;
@@ -1727,15 +1754,7 @@ function Starting({
   const visibleSteps = tab==="flow"
     ? selected&&steps.includes(selected)?[selected]:[]
     : steps.filter(step=>SETUP_INFO[step].tab===tab);
-  return (
-    <main>
-      <section className="game-heading">
-        <div>
-          <span className="eyebrow">SETUP IN PROGRESS</span>
-          <h1>{tab==="board"?"Board & players":"Game setup"}</h1>
-        </div>
-      </section>
-      {tab==="board"&&<><BoardStatePanel g={g} act={act}/><h2 className="board-setup-heading">Setup tasks</h2></>}
+  const tasks = (
       <div className="setup-guide-layout">
         <div className="column">
           {tab === "flow" && selected && (
@@ -1753,8 +1772,14 @@ function Starting({
         </div>
         <SetupChecklist g={g} current={current} focus={focus} onSelect={onSelect} />
       </div>
-    </main>
   );
+  return <main>
+    <section className="game-heading"><div>
+      <span className="eyebrow">SETUP IN PROGRESS</span>
+      <h1>{tab==="board"?"Board":"Game setup"}</h1>
+    </div></section>
+    {tab==="board"?<BoardWorkspace g={g} act={act} savedReference={savedReference}>{tasks}</BoardWorkspace>:tasks}
+  </main>;
 }
 function ProbabilityTable({
   g,
@@ -1973,7 +1998,7 @@ function InfectionDrawPanel({
           alignedGuide?.lastInfection) && <CubePlacementList g={g} act={act} />}
       {g.cubes?.needsReview ? (
         <p className="notice">
-          Reconcile the physical board in Cubes before continuing infections.
+          Reconcile the physical board in Board before continuing infections.
         </p>
       ) : g.intensifying ? (
         <>
@@ -3150,7 +3175,7 @@ function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()
                 <h2>Record observed actions</h2>
                 {g.cubes && (
                   <p className="muted">
-                    Record any cube changes in the Cubes tab.
+                    Record any cube changes in Board → Cubes.
                   </p>
                 )}
                 <p className="muted">
@@ -3807,18 +3832,6 @@ export function App({
             onSave={saveConfiguration}
           />
         </main>
-      ) : g && !g.ready && tab === "buildings" ? (
-        <main className="setup-main">
-          <section className="game-heading"><h1>Buildings</h1></section>
-          <BuildingPanel g={g} act={act} savedReference={configuration}/>
-        </main>
-      ) : g && !g.ready && tab === "cubes" ? (
-        <main className="setup-main">
-          <section className="game-heading">
-            <h1>Cubes</h1>
-          </section>
-          <CubePanel g={g} act={act} savedReference={configuration} />
-        </main>
       ) : !g ? (
         <NewGameSetup key={profile.id+":"+(selectedCampaign?.id??"practice")} profileName={profile.name} configuration={configuration} campaign={selectedCampaign} recentPlayers={recentPlayers} onStart={start} onTab={setTab} />
       ) : !g.ready ? (
@@ -3826,6 +3839,7 @@ export function App({
           g={g}
           act={act}
           tab={tab}
+          savedReference={configuration}
           focus={setupFocus}
           onSelect={focus=>{setSetupFocus(focus);setTab("flow");if(window.scrollY>0)window.scrollTo(0,0);}}
           onFinish={() => {
@@ -3840,15 +3854,11 @@ export function App({
                 <span className="eyebrow">ACTIVE GAME</span>
               )}
               <h1>
-                {tab==="flow" ? (showCampaignReview?"Campaign game result":"Game flow") : tab==="board" ? "Board & players" : tab === "campaign" ? "Campaign" : tab === "configuration"
+                {tab==="flow" ? (showCampaignReview?"Campaign game result":"Game flow") : tab==="board" ? "Board" : tab === "campaign" ? "Campaign" : tab === "configuration"
                   ? "Configuration"
                   : tab === "alerts"
                     ? "Alerts"
-                    : tab === "buildings"
-                      ? "Buildings"
-                    : tab === "cubes"
-                      ? "Cubes"
-                      : "Deck tracker"}
+                    : "Deck tracker"}
               </h1>
             </div>
             {!(tab==="flow"&&showCampaignReview) && tab !== "configuration" && tab !== "alerts" && tab !== "campaign" && (
@@ -3895,7 +3905,7 @@ export function App({
                     {g.cubes.needsReview
                       ? "Reconciliation pending"
                       : g.cubes.outbreaks === undefined
-                        ? "Set in Cubes"
+                        ? "Set in Board"
                         : "Tracked outbreaks"}
                   </small>
                 </div>
@@ -3931,11 +3941,7 @@ export function App({
           ) : tab === "player" ? (
             <Player g={g} act={act} draws={draws} setDraws={setDraws} />
           ) : tab === "board" ? (
-            <BoardStatePanel g={g} act={act}/>
-          ) : tab === "buildings" ? (
-            <BuildingPanel g={g} act={act} savedReference={configuration}/>
-          ) : tab === "cubes" ? (
-            <CubePanel g={g} act={act} savedReference={configuration} />
+            <BoardWorkspace g={g} act={act} savedReference={configuration}/>
           ) : tab === "alerts" ? (
             <AlertPanel
               store={alertStore}

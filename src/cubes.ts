@@ -132,7 +132,7 @@ export function reliableCubes(g: Game): boolean {
 export function assertCubeReady(g: Game) {
   requireValid(
     !g.cubes?.needsReview,
-    "Reconcile the physical board in Cubes before continuing infection draws or advancing the turn.",
+    "Reconcile the physical board in Board before continuing infection draws or advancing the turn.",
   );
 }
 export function setCubeCount(

@@ -555,7 +555,7 @@ export function CubePlacementList({
         ) : (
           <p className="notice">
             Resolve the remaining infections on the physical board, update all
-            affected city counts in Cubes and panic levels in Board &amp; players, then confirm reconciliation.
+            affected city counts and panic levels in Board, then confirm reconciliation.
             Placements after the first exception have not been applied
             automatically.
           </p>

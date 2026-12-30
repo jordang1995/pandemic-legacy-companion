@@ -235,7 +235,7 @@ describe("tracker UI integration", () => {
     click("Begin setup");
     expect(stored().game.config.characters).not.toContain("Medic");
     expect(stored().game.config.characters).toContain("My revealed role");
-    click("Board & players");
+    click("Board");
     click("Randomize characters");
     click("Reset");
     click("Begin setup");
@@ -438,7 +438,7 @@ describe("tracker UI integration", () => {
     const button = (name: string) =>
       screen.getByRole("button", { name }) as HTMLButtonElement;
     const click = (name: string) => fireEvent.click(button(name));
-    click("Board & players");
+    click("Board");
     expect(button("Confirm special rules").disabled).toBe(true);
     fireEvent.click(
       screen.getByRole("checkbox", { name: "Check custom token" }),

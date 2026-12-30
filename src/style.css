@@ -1863,3 +1863,13 @@ footer {
 .campaign-review .button-row { display:flex; flex-wrap:wrap; gap:10px; }
 .board-setup-heading { margin:24px 0 12px; }
 @media(max-width:1180px) { .app-layout .board-state-grid { grid-template-columns:1fr; } }
+
+
+/* The board is one workspace; jump links keep the full page easy to navigate. */
+.board-workspace { display: grid; gap: 24px; min-width: 0; }
+.board-jump-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.board-jump-links a { color: var(--teal); border: 1px solid var(--border); background: white; border-radius: 8px; padding: 9px 13px; font-weight: 600; text-decoration: none; }
+.board-jump-links a:hover, .board-jump-links a:focus-visible { background: var(--light); text-decoration: underline; }
+.board-workspace-section { min-width: 0; scroll-margin-top: 110px; }
+.board-section-heading { margin: 0 0 12px; }
+@media (max-width: 1200px) { .app-layout .board-workspace .cube-panel-layout { grid-template-columns: minmax(0,1fr); } }

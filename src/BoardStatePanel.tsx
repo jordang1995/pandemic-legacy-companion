@@ -73,7 +73,7 @@ export function StartingBoardState({g}:{g:E.Game}) {
     <DiseaseSummary g={g}/>
     <h3>City panic</h3>
     <p>{overrides.length?overrides.map(c=>c.name+" · "+g.boardState!.panic[c.id]).join(", "):"No recorded nonzero panic levels."}{unknown? " "+unknown+" cities not recorded.":" All other cities are at zero."}</p>
-    <p className="muted">Match the physical disease markers and city panic levels. Adjust in Board &amp; players if necessary.</p>
+    <p className="muted">Match the physical disease markers and city panic levels. Adjust in Board if necessary.</p>
   </div>;
 }
 export function CityStateSummary({g,city}:{g:E.Game;city:string}) {

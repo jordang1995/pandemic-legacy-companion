@@ -68,7 +68,7 @@ describe("saved automatic setup preferences", () => {
     expect(assigned.every(Boolean)).toBe(true);
     expect(new Set(assigned).size).toBe(2);
     expect(save.game.setup!.confirmed).toEqual([]);
-    fireEvent.click(button("Board & players"));
+    fireEvent.click(button("Board"));
     expect(stored()).toEqual(save);
     fireEvent.click(button("Review & start"));
     expect(stored()).toEqual(save);

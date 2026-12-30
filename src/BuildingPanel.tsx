@@ -102,12 +102,12 @@ function PlacementList({g}:{g:Game}) {
   </div>;
 }
 export function StartingBuildings({g}:{g:Game}) {
-  if(!g.buildings)return <div className="notice">Building tracking was not initialized for this save. Record actual placements in the Buildings tab if desired.</div>;
+  if(!g.buildings)return <div className="notice">Building tracking was not initialized for this save. Record actual placements in Board → Buildings if desired.</div>;
   return <div className="starting-buildings">
     <h3>Starting buildings</h3>
     <PlacementList g={g}/>
     <BuildingPool g={g}/>
-    <p className="muted">Match these placements on the physical board. Use Buildings to adjust the starting locations for this game if necessary.</p>
+    <p className="muted">Match these placements on the physical board. Use Board → Buildings to adjust the starting locations for this game if necessary.</p>
   </div>;
 }
 /** Searchable, visible city choices rather than a long action dropdown. */

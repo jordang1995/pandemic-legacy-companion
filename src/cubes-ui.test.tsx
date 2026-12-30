@@ -78,12 +78,13 @@ describe("cube tracking integration", () => {
     const result = screen.getByLabelText("Physical cube placements");
     expect(within(result).getByText(first.name)).toBeTruthy();
     expect(within(result).getAllByText(/Place 1/)).toHaveLength(2);
-    fireEvent.click(button("Cubes"));
-    fireEvent.change(screen.getByLabelText("Find city"), {
+    fireEvent.click(button("Board"));
+    const cubes=within(screen.getByRole("region",{name:"Cubes"}));
+    fireEvent.change(cubes.getByLabelText("Find city"), {
       target: { value: first.name },
     });
     fireEvent.click(
-      screen.getByRole("button", {
+      cubes.getByRole("button", {
         name: new RegExp("^" + first.name + "\\b"),
       }),
     );
@@ -134,7 +135,7 @@ describe("cube tracking integration", () => {
     expect((button("Start Two's turn") as HTMLButtonElement).disabled).toBe(
       true,
     );
-    fireEvent.click(button("Cubes"));
+    fireEvent.click(button("Board"));
     fireEvent.click(button("Confirm cube reconciliation"));
     expect(stored().game.cubes?.needsReview).toBe(false);
     fireEvent.click(button("Game flow"));
@@ -259,7 +260,7 @@ describe("cube tracking integration", () => {
       JSON.stringify({ version: 1, game, history: [] }),
     );
     render(<App />);
-    fireEvent.click(button("Cubes"));
+    fireEvent.click(button("Board"));
     expect(screen.getByText("Not recorded")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Current outbreak marker"), {
       target: { value: "2" },

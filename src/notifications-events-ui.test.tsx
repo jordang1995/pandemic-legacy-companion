@@ -25,7 +25,7 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();});
 describe("notifications and persistent event access",()=>{
   it("keeps a loss acknowledgement mandatory and durable, then reopens after Undo and a new loss",()=>{
     const g=ready();B.setOutbreakCount(g,7);load(g);
-    const view=render(<App/>);click("Cubes");click("Increase outbreak marker");
+    const view=render(<App/>);click("Board");click("Increase outbreak marker");
     const alert=screen.getByRole("alertdialog",{name:"Game over — loss detected"});
     expect(screen.queryByRole("button",{name:"↶ Undo"})).toBeNull();
     fireEvent.keyDown(alert,{key:"Escape"});
@@ -34,7 +34,7 @@ describe("notifications and persistent event access",()=>{
     expect(screen.queryByRole("alertdialog")).toBeNull();
     view.unmount();render(<App/>);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    click("↶ Undo");expect(screen.queryByText("Game over")).toBeNull();click("Cubes");click("Increase outbreak marker");
+    click("↶ Undo");expect(screen.queryByText("Game over")).toBeNull();click("Board");click("Increase outbreak marker");
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
   it("uses configured popup rules and message without changing game loss detection",()=>{
@@ -51,7 +51,7 @@ describe("notifications and persistent event access",()=>{
     expect(button("Play event").hasAttribute("disabled")).toBe(true);
   });
   it("offers an event from a different player's hand on a manual tab and records the effect in one action",()=>{
-    load(ready("One Quiet Night"));render(<App/>);click("Cubes");click("Play event");
+    load(ready("One Quiet Night"));render(<App/>);click("Board");click("Play event");
     const modal=screen.getByRole("dialog",{name:"Play an event"});
     expect(within(modal).getByRole("heading",{name:"Two"})).toBeTruthy();
     click("One Quiet Night");click("Play event");
