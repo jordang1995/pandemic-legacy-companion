@@ -10,6 +10,8 @@ import {
 } from "@testing-library/react";
 import * as E from "./engine";
 import * as B from "./cubes";
+import * as R from "./boardState";
+import * as P from "./profiles";
 import { App } from "./main";
 import { CONFIGURATION_KEY, configurationFromGame } from "./configuration";
 
@@ -273,5 +275,49 @@ describe("cube tracking integration", () => {
     fireEvent.click(button("↶ Undo"));
     expect(stored().game.config.connections).toBeUndefined();
     expect(stored().game.cubes?.outbreaks).toBe(2);
+  });
+});
+
+describe("outbreak selection UI",()=>{
+  it("persists the random-choice configuration and uses it for a new game",()=>{
+    render(<App/>);
+    fireEvent.click(button("Configuration"));
+    const choice=screen.getByRole("checkbox",{name:/Randomly select the next chained outbreak/}) as HTMLInputElement;
+    expect(choice.checked).toBe(false);
+    fireEvent.click(choice);
+    fireEvent.click(button("Save configuration"));
+    expect(P.activeProfile(JSON.parse(localStorage.getItem(P.PROFILES_KEY)!)).configuration.cubeSettings?.randomizeOutbreakChoice).toBe(true);
+    fireEvent.click(button("Game flow"));fireEvent.click(button("Begin setup"));
+    expect(stored().game.config.cubeSettings?.randomizeOutbreakChoice).toBe(true);
+  });
+  it("requires choosing a pending city after reload and displays the loss only after the choice",()=>{
+    const config=cfg(0);
+    config.connections=[["c0","c1"],["c0","c2"],["c1","c12"],["c2","c13"]];
+    const rest=config.cities.map(c=>c.id).filter(id=>!["c0","c1","c2","c12","c13"].includes(id));
+    for(let i=0;i<rest.length;i+=2)config.connections.push([rest[i],rest[i+1]??rest[i-1]]);
+    config.boardSettings=R.defaultBoardSettings(config.cities);
+    const game=E.init(config);E.finishSetup(game);
+    E.alignGuide(game,0,"infection",2,0,7);
+    game.digitalInfection!.order=["c0","c12",...game.digitalInfection!.order.filter(id=>id!=="c0"&&id!=="c12")];
+    for(const id of ["c0","c1","c2"])B.setCubeCount(game,id,"Blue",3);
+    B.setOutbreakCount(game,6);
+    localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game,history:[]}));
+    const view=render(<App/>);
+    expect(screen.getByRole("dialog",{name:"Choose the next outbreak"})).toBeTruthy();
+    expect(stored().game.cubes?.outbreaks).toBe(7);
+    view.unmount();render(<App/>);
+    const dialog=within(screen.getByRole("dialog",{name:"Choose the next outbreak"}));
+    expect(dialog.getByRole("button",{name:/City 1/})).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button",{name:/City 2/}));
+    expect(stored().game.cubes?.outbreaks).toBe(8);
+    expect(stored().game.boardState?.panic.c2).toBe(1);
+    expect(stored().game.boardState?.panic.c1).toBe(0);
+    expect(stored().game.cubes?.placements[1].result).toBe("cancelled");
+    expect(screen.getByRole("alertdialog",{name:/Game over/})).toBeTruthy();
+    fireEvent.click(button("Acknowledge & continue"));
+    expect(screen.queryByRole("dialog",{name:"Choose the next outbreak"})).toBeNull();
+    fireEvent.click(button("↶ Undo"));
+    expect(screen.getByRole("dialog",{name:"Choose the next outbreak"})).toBeTruthy();
+    expect(stored().game.cubes?.outbreaks).toBe(7);
   });
 });

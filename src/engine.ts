@@ -355,7 +355,7 @@ export function canConfirmSetup(g: Game, step: SetupStep): boolean {
       setupProgress(g).extraConfirmed?.includes(i),
     );
   if (step === "initial-infections")
-    return initialInfectionsReady(g) && !g.cubes?.needsReview;
+    return initialInfectionsReady(g) && !g.cubes?.needsReview && !g.cubes?.pendingOutbreak && !B.cubeLoss(g);
   if (step === "starting-hands" || step === "epidemic-piles")
     return startingHandsReady(g);
   return true;
@@ -1130,7 +1130,7 @@ export function intensify(g: Game) {
 }
 export function resolveEpidemic(g: Game, bottom: string) {
   recordEpidemicBottom(g, bottom);
-  intensify(g);
+  if (!g.cubes?.needsReview && !g.cubes?.pendingOutbreak && !B.cubeLoss(g)) intensify(g);
 }
 export function removeInfectionDiscard(g: Game, id: string) {
   assert(
@@ -1182,7 +1182,7 @@ export function drawDigitalInitialInfections(g: Game) {
 export function pendingDigitalSetup(
   g: Game,
 ): "initial-infections" | "starting-hands" | undefined {
-  if (g.ready) return;
+  if (g.ready || g.cubes?.pendingOutbreak || B.cubeLoss(g)) return;
   const confirmed = setupProgress(g).confirmed;
   if (
     isDigitalInfection(g) &&

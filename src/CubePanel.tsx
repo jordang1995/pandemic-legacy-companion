@@ -74,6 +74,12 @@ export function CubeSettingsEditor({
             />
             Automatically resolve outbreaks using city connections
           </label>
+          <label className="check">
+            <input type="checkbox" checked={settings.randomizeOutbreakChoice===true}
+              disabled={settings.autoOutbreaks===false} onChange={e=>set({...settings,randomizeOutbreakChoice:e.target.checked})}/>
+            Randomly select the next chained outbreak when order matters
+          </label>
+          <p className="muted">When several pending outbreaks compete before a loss limit, choose manually unless random selection is enabled.</p>
           <details className="advanced-options">
             <summary>Cube supply and placement amounts</summary>
             <div className="cube-config-section">
@@ -487,10 +493,10 @@ export function CubePlacementList({
               <span className="digital-draw-position">{i + 1}</span>
               <span className={"dot " + p.color.toLowerCase()} />
               <strong>{city.name}</strong>
-              {p.result === "outbreak" ? (
+              {p.result === "outbreak" || (p.result==="supply"&&!!p.steps?.length) ? (
                 <>
                   <span className="danger-text cube-placement-amount">
-                    Outbreak resolved
+                    {p.result==="supply" ? "Insufficient supply at "+cityName(p.shortageCity??p.city) : board.pendingOutbreak?.placementIndex===board.placements.indexOf(p) ? "Awaiting outbreak choice" : "Outbreak recorded"}
                   </span>
                   <ol
                     className="outbreak-steps"
@@ -525,7 +531,7 @@ export function CubePlacementList({
                     "cube-placement-amount"
                   }
                 >
-                  {p.result==="prevented" ? "Eradicated · no cubes to place" : !board.needsReview && p.result !== "placed"
+                  {p.result==="prevented" ? "Eradicated · no cubes to place" : p.result==="cancelled" ? "Not resolved · game ended" : p.result==="deferred"&&board.pendingOutbreak ? "Waiting for outbreak choice" : !board.needsReview && p.result !== "placed" && p.result!=="supply"
                     ? "Reconciled manually"
                     : p.result === "placed"
                       ? p.placed
@@ -543,15 +549,16 @@ export function CubePlacementList({
           );
         })}
       </ol>
+      {B.cubeLoss(g)&&<p className="notice"><strong>Resolution stopped at the loss limit.</strong> Apply only the recorded changes; do not resolve later cards or spread additional cubes.</p>}
       <p className="muted">
         Apply the listed placements once, in draw order.{" "}
         {outbreakTotal > 0 &&
-          "Do not spread additional cubes for a listed outbreak; its chain is already calculated. "}
-        {board.needsReview && act
+          "Do not spread additional cubes beyond the recorded instructions. "}
+        {board.needsReview && act && !B.cubeLoss(g)
           ? "Resolve the remaining infections below."
-          : "Use Cubes to correct the tracker for physical effects or exceptions."}
+          : "Use Board to correct the tracker for physical effects or exceptions."}
       </p>
-      {board.needsReview &&
+      {board.needsReview && !B.cubeLoss(g) &&
         (act ? (
           <InlineCubeReview g={g} act={act} />
         ) : (
@@ -576,6 +583,7 @@ export function OutbreakPanel({g,act,savedReference}:{
   return <section className="panel board-outbreak-panel">
     <OutbreakMarker g={g} act={act}/>
     <div className="section-head"><span>Resolution</span><span className={"pill "+(auto?"good":"")}>{auto?"Automatic":"Manual"}</span></div>
+    {auto&&<p className="muted">Outbreak choice: {g.config.cubeSettings.randomizeOutbreakChoice?"Random":"Manual when order matters"}</p>}
     {!auto&&<p className="muted">{g.config.cubeSettings.autoOutbreaks===false?"Automatic resolution is off for this game.":"A complete city connection reference is required for automatic spread."}</p>}
     {available&&<button type="button" className="secondary" disabled={g.cubes.needsReview} onClick={()=>{
       if(confirm("Use the saved city connections for future infections in this game? Check that they match your board. Existing observations will not be recalculated."))

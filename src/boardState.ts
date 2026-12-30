@@ -75,7 +75,7 @@ export function setDiseaseState(g:Game,color:Color,state:DiseaseStatus|null) {
   updateEradication(g);
 }
 export function updateEradication(g:Game) {
-  if (!g.ready || !g.boardState || !g.config.boardSettings?.autoEradication || !g.cubes || g.cubes.needsReview) return;
+  if (!g.ready || !g.boardState || !g.config.boardSettings?.autoEradication || !g.cubes || g.cubes.needsReview || g.cubes.pendingOutbreak) return;
   for (const color of colors) if (g.boardState.diseases[color]==="cured" && cubeTotal(g,color)===0)
     g.boardState.diseases[color]="eradicated";
 }

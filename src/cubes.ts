@@ -1,5 +1,6 @@
 // Observed board counts and placement instructions, independent of deck order.
-import type { Color, Game, City } from "./engine";
+import { secureRandomIndex, type Color, type Game, type City } from "./engine";
+import { defaultLossSettings } from "./loss";
 import * as R from "./boardState";
 import {
   neighbors,
@@ -17,6 +18,7 @@ export type CubeSettings = {
   epidemic: number;
   initial: number[];
   autoOutbreaks?: boolean;
+  randomizeOutbreakChoice?: boolean;
 };
 export type CubeResolutionStep =
   | { kind: "place"; city: string; amount: number; before?: number; after?: number }
@@ -27,7 +29,7 @@ export type CubePlacement = {
   kind: "initial" | "regular" | "epidemic";
   requested: number;
   placed: number;
-  result: "placed" | "outbreak" | "limit" | "supply" | "deferred" | "prevented";
+  result: "placed" | "outbreak" | "limit" | "supply" | "deferred" | "prevented" | "cancelled";
   steps?: CubeResolutionStep[];
   shortageCity?: string;
   before?: number;
@@ -41,6 +43,7 @@ export type CubeTracker = {
   needsReview: boolean;
   // Older active saves have no recorded physical outbreak marker.
   outbreaks?: number;
+  pendingOutbreak?: {placementIndex:number; queue:string[]; resolved:string[]};
 };
 function requireValid(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error(message);
@@ -96,6 +99,7 @@ export function validateCubeSettings(settings: CubeSettings, count: number) {
       typeof settings.autoOutbreaks === "boolean",
     "Invalid automatic outbreak setting.",
   );
+  requireValid(settings.randomizeOutbreakChoice===undefined||typeof settings.randomizeOutbreakChoice==="boolean","Invalid outbreak choice setting.");
   requireValid(
     Array.isArray(settings.initial) &&
       settings.initial.length === count &&
@@ -127,9 +131,17 @@ export function remainingCubes(g: Game, color: Color): number | undefined {
     : undefined;
 }
 export function reliableCubes(g: Game): boolean {
-  return !!g.cubes && !g.cubes.needsReview;
+  return !!g.cubes && !g.cubes.needsReview && !g.cubes.pendingOutbreak;
+}
+export function cubeLoss(g:Game):boolean {
+  const limit=g.config.lossSettings??defaultLossSettings();
+  const board=g.cubes;
+  return !!board && ((limit.outbreakLimit!==null && board.outbreaks!==undefined && board.outbreaks>=limit.outbreakLimit) ||
+    (limit.cubeSupply && board.placements.some((p,i)=>p.supplyFailure||(board.needsReview&&p.result==="supply"&&i>=board.lastBatchStart))));
 }
 export function assertCubeReady(g: Game) {
+  requireValid(!g.cubes?.pendingOutbreak,"Choose the next chained outbreak before continuing.");
+  requireValid(!cubeLoss(g),"Game over: the configured cube supply or outbreak limit was reached. Undo an incorrect observation.");
   requireValid(
     !g.cubes?.needsReview,
     "Reconcile the physical board in Board before continuing infection draws or advancing the turn.",
@@ -144,6 +156,7 @@ export function setCubeCount(
   const board = g.cubes,
     settings = g.config.cubeSettings;
   requireValid(board && settings, "Cube tracking is disabled.");
+  requireValid(!board.pendingOutbreak,"Choose the next chained outbreak before correcting cubes.");
   requireValid(
     g.config.cities.some((c) => c.id === city) && CUBE_COLORS.includes(color),
     "Choose a valid city and cube color.",
@@ -223,8 +236,8 @@ export function connectionsForGame(
 export function adoptConnections(g: Game, connections: CityConnection[]) {
   requireValid(g.cubes && g.config.cubeSettings, "Cube tracking is disabled.");
   requireValid(
-    !g.cubes.needsReview,
-    "Finish reconciliation before changing the connection reference.",
+    !g.cubes.needsReview && !g.cubes.pendingOutbreak,
+    "Finish reconciliation or the pending outbreak before changing the connection reference.",
   );
   validateConnections(g.config.cities, connections);
   requireValid(
@@ -236,7 +249,7 @@ export function adoptConnections(g: Game, connections: CityConnection[]) {
 }
 export function setOutbreakCount(g: Game, count: number) {
   requireValid(
-    g.cubes && Number.isSafeInteger(count) && count >= 0,
+    g.cubes && !g.cubes.pendingOutbreak && Number.isSafeInteger(count) && count >= 0,
     "Enter a nonnegative outbreak marker count.",
   );
   g.cubes.outbreaks = count;
@@ -245,124 +258,111 @@ export function outbreakCount(g: Game): number | undefined {
   return reliableCubes(g) ? g.cubes?.outbreaks : undefined;
 }
 
-/** Project one overflow event on a copy of the physical cube counts. A city
- * can spread at most once per source infection, even through a cyclic graph.
- * Every propagated placement uses the source color, regardless of city label.
- * If there is insufficient supply, discard this whole projection and reconcile
- * the observed physical outcome instead of committing fictitious cubes.
- */
-function projectOverflow(
-  g: Game,
-  source: string,
-  color: Color,
-  requested: number,
-) {
-  const settings = g.config.cubeSettings!;
-  const cities = structuredClone(g.cubes!.cities);
-  const steps: CubeResolutionStep[] = [];
-  const outbroken = new Set<string>();
-  let supply = remainingCubes(g, color) ?? 0;
-  let shortageCity: string | undefined;
-  const neighborsByCity = new Map(
-    g.config.cities.map((city) => [
-      city.id,
-      neighbors(g.config.connections, city.id).sort((a, b) =>
-        a.localeCompare(b),
-      ),
-    ]),
-  );
-  function apply(city: string, amount: number) {
-    if (shortageCity !== undefined || outbroken.has(city)) return;
-    const existing = cities[city]?.[color] ?? 0;
-    const placed = Math.min(settings.cityLimit - existing, amount);
-    if (placed > supply) {
-      shortageCity = city;
-      return;
-    }
-    if (placed > 0) {
-      cities[city] = { ...cities[city], [color]: existing + placed };
-      steps.push({ kind: "place", city, amount: placed, before: existing, after: existing + placed });
-      supply -= placed;
-    }
-    if (amount > placed) {
-      outbroken.add(city);
-      steps.push({ kind: "outbreak", city });
-      for (const next of neighborsByCity.get(city) ?? []) apply(next, 1);
+/** Simulate the remaining queue without limits to decide whether ordering
+ * could change the recorded outcome. No hidden deck information is used. */
+function choiceMatters(g:Game,color:Color,queue:string[],resolved:string[]):boolean {
+  const board=g.cubes!, settings=g.config.cubeSettings!;
+  const loss=g.config.lossSettings??defaultLossSettings();
+  const counts=new Map(g.config.cities.map(c=>[c.id,cubeCount(g,c.id,color)]));
+  const pending=[...queue], seen=new Set([...resolved,...queue]);
+  let outbreaks=0, needed=0;
+  for(let i=0;i<pending.length;i++){
+    outbreaks++;
+    for(const city of neighbors(g.config.connections,pending[i])){
+      if(seen.has(city))continue;
+      const count=counts.get(city)??0;
+      if(count>=settings.cityLimit){seen.add(city);pending.push(city);}
+      else {counts.set(city,count+1);needed++;}
     }
   }
-  apply(source, requested);
-  if (shortageCity !== undefined) return { shortageCity } as const;
-  return {
-    cities,
-    steps,
-    outbreaks: outbroken.size,
-    placed:
-      steps[0]?.kind === "place" && steps[0].city === source
-        ? steps[0].amount
-        : 0,
-  } as const;
+  return (loss.outbreakLimit!==null&&board.outbreaks!==undefined&&outbreaks>loss.outbreakLimit-board.outbreaks)
+    || needed>(remainingCubes(g,color)??0);
 }
-
-// Direct and propagated placements use only revealed cards and the tracked
-// board. Once a batch needs review, later cards are observed but not applied.
-export function recordCubePlacement(
-  g: Game,
-  id: string,
-  kind: CubePlacement["kind"],
-) {
-  const board = g.cubes,
-    settings = g.config.cubeSettings;
-  if (!board || !settings) return;
-  const city = g.config.cities.find((c) => c.id === id);
-  requireValid(city, "Unknown infection city.");
-  const requested =
-    kind === "initial"
-      ? settings.initial[g.initialDrawn]
-      : kind === "regular"
-        ? settings.regular
-        : settings.epidemic;
-  requireValid(whole(requested), "Invalid cube placement amount.");
-  const placement: CubePlacement = {
-    city: id,
-    color: city.color,
-    kind,
-    requested,
-    placed: 0,
-    result: "placed",
-  };
-  const before = cubeCount(g, id, city.color);
-  if (board.needsReview) placement.result = "deferred";
-  else if (g.boardState?.diseases[city.color]==="eradicated") placement.result="prevented";
-  else if (cubeCount(g, id, city.color) + requested > settings.cityLimit) {
-    if (!automaticOutbreaks(g)) placement.result = "limit";
-    else {
-      const projection = projectOverflow(g, id, city.color, requested);
-      if ("shortageCity" in projection) {
-        placement.result = "supply";
-        placement.shortageCity = projection.shortageCity;
-      } else {
-        board.cities = projection.cities;
-        placement.result = "outbreak";
-        placement.placed = projection.placed;
-        placement.steps = projection.steps.map(step => step.kind==="outbreak" && kind!=="initial" ? {...step,...R.recordOutbreakPanic(g,step.city)} : step);
-        if (board.outbreaks !== undefined)
-          board.outbreaks += projection.outbreaks;
+function shortage(g:Game,p:CubePlacement,city:string){
+  p.result="supply";p.shortageCity=city;p.supplyFailure=true;
+  if(!(g.config.lossSettings??defaultLossSettings()).cubeSupply)g.cubes!.needsReview=true;
+}
+/** Apply only actual placements, keeping every completed instruction even
+ * when the next required cube is unavailable. Queue overflow instead of
+ * recursively skipping unfinished neighbors of the current city. */
+function applyPlacement(g:Game,p:CubePlacement,city:string,amount:number,queue:string[],resolved:string[]){
+  if(resolved.includes(city)||queue.includes(city))return;
+  const before=cubeCount(g,city,p.color);
+  const requested=Math.min(g.config.cubeSettings!.cityLimit-before,amount);
+  const placed=Math.min(requested,remainingCubes(g,p.color)??0);
+  if(placed){
+    changeCubeCount(g,city,p.color,placed);
+    p.steps!.push({kind:"place",city,amount:placed,before,after:before+placed});
+    if(city===p.city)p.placed+=placed;
+  }
+  if(placed<requested){shortage(g,p,city);return;}
+  if(amount>requested)queue.push(city);
+}
+function resolveQueue(g:Game,index:number,queue:string[],resolved:string[],chosen?:string){
+  const board=g.cubes!,p=board.placements[index];
+  while(queue.length && !cubeLoss(g) && !board.needsReview){
+    let city:string;
+    if(chosen!==undefined){city=chosen;chosen=undefined;}
+    else if(queue.length>1&&choiceMatters(g,p.color,queue,resolved)){
+      if(g.config.cubeSettings!.randomizeOutbreakChoice===true)city=queue[secureRandomIndex(queue.length)];
+      else {
+        board.pendingOutbreak={placementIndex:index,queue:[...queue],resolved:[...resolved]};
+        return;
       }
+    }else city=queue[0];
+    queue.splice(queue.indexOf(city),1);
+    resolved.push(city);
+    p.steps!.push({kind:"outbreak",city,...(p.kind!=="initial"?R.recordOutbreakPanic(g,city):{})});
+    if(board.outbreaks!==undefined)board.outbreaks++;
+    // The last permitted outbreak is recorded, including panic. No further
+    // propagation or queued outbreak happens after the configured loss.
+    if(cubeLoss(g))break;
+    for(const next of neighbors(g.config.connections,city).sort((a,b)=>a.localeCompare(b))){
+      applyPlacement(g,p,next,1,queue,resolved);
+      if(p.result==="supply")break;
     }
-  } else if (requested > (remainingCubes(g, city.color) ?? 0))
-    placement.result = "supply";
-  else if (requested) {
-    changeCubeCount(g, id, city.color, requested);
-    placement.placed = requested;
+    if(p.result==="supply")break;
   }
-  if (placement.result === "placed" || placement.result === "outbreak") {
-    placement.before = before;
-    placement.after = cubeCount(g, id, city.color);
+}
+function resolvePlacement(g:Game,index:number){
+  const board=g.cubes!,p=board.placements[index],settings=g.config.cubeSettings!;
+  if(cubeLoss(g)){p.result="cancelled";return;}
+  if(board.needsReview||board.pendingOutbreak){p.result="deferred";return;}
+  if(g.boardState?.diseases[p.color]==="eradicated"){p.result="prevented";return;}
+  const before=cubeCount(g,p.city,p.color);
+  const overflow=before+p.requested>settings.cityLimit;
+  if(overflow&&!automaticOutbreaks(g)){p.result="limit";board.needsReview=true;return;}
+  p.result=overflow?"outbreak":"placed";
+  p.before=before;
+  p.steps=[];
+  const queue:string[]=[],resolved:string[]=[];
+  applyPlacement(g,p,p.city,p.requested,queue,resolved);
+  p.after=cubeCount(g,p.city,p.color);
+  if(!p.supplyFailure&&queue.length)resolveQueue(g,index,queue,resolved);
+  if(p.result==="placed")delete p.steps;
+}
+export function chooseOutbreak(g:Game,city:string){
+  const board=g.cubes,pending=board?.pendingOutbreak;
+  requireValid(board&&pending&&pending.queue.includes(city),"Choose one of the pending outbreak cities.");
+  delete board.pendingOutbreak;
+  resolveQueue(g,pending.placementIndex,[...pending.queue],[...pending.resolved],city);
+  if(board.pendingOutbreak)return;
+  // Later cards in the same observed batch were revealed but not applied.
+  for(let i=pending.placementIndex+1;i<board.placements.length;i++){
+    if(board.placements[i].result==="deferred")resolvePlacement(g,i);
+    if(board.pendingOutbreak)break;
   }
-  if (placement.result === "supply") placement.supplyFailure = true;
-  if (placement.result !== "placed" && placement.result !== "outbreak" && placement.result !== "prevented")
-    board.needsReview = true;
-  board.placements.push(placement);
+  R.updateEradication(g);
+}
+export function recordCubePlacement(g:Game,id:string,kind:CubePlacement["kind"]){
+  const board=g.cubes,settings=g.config.cubeSettings;
+  if(!board||!settings)return;
+  const city=g.config.cities.find(c=>c.id===id);
+  requireValid(city,"Unknown infection city.");
+  const requested=kind==="initial"?settings.initial[g.initialDrawn]:kind==="regular"?settings.regular:settings.epidemic;
+  requireValid(whole(requested),"Invalid cube placement amount.");
+  board.placements.push({city:id,color:city.color,kind,requested,placed:0,result:"placed"});
+  resolvePlacement(g,board.placements.length-1);
 }
 export function confirmCubeReconciliation(g: Game) {
   requireValid(g.cubes?.needsReview, "No board reconciliation is pending.");
@@ -417,10 +417,10 @@ export function validateCubeTracker(g: Game) {
         ["initial", "regular", "epidemic"].includes(p.kind) &&
         whole(p.requested) &&
         whole(p.placed) &&
-        ["placed", "outbreak", "limit", "supply", "deferred", "prevented"].includes(
+        ["placed", "outbreak", "limit", "supply", "deferred", "prevented", "cancelled"].includes(
           p.result,
         ) &&
-        (p.result === "outbreak"
+        (p.result === "outbreak" || p.result === "supply"
           ? p.placed <= p.requested && p.placed <= settings.cityLimit
           : p.placed === (p.result === "placed" ? p.requested : 0)) &&
         (p.shortageCity === undefined ||
@@ -429,4 +429,13 @@ export function validateCubeTracker(g: Game) {
       "Invalid saved cube placement.",
     );
   }
+  if(board.pendingOutbreak){
+    const p=board.pendingOutbreak;
+    const validCity=(id:string)=>g.config.cities.some(c=>c.id===id);
+    requireValid(!board.needsReview&&!cubeLoss(g)&&Number.isInteger(p.placementIndex)&&p.placementIndex>=0&&p.placementIndex<board.placements.length&&
+      board.placements[p.placementIndex].result==="outbreak"&&Array.isArray(p.queue)&&p.queue.length>=2&&Array.isArray(p.resolved)&&p.resolved.length>0&&
+      [...p.queue,...p.resolved].every(validCity)&&new Set([...p.queue,...p.resolved]).size===p.queue.length+p.resolved.length,
+      "Invalid saved pending outbreak choice.");
+  }
+
 }

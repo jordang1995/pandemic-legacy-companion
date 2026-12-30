@@ -164,7 +164,7 @@ export const METRICS = {
   },
   highestPanic: {
     label: "Highest city panic level",
-    read: (g:Game) => g.boardState && !g.cubes?.needsReview && Object.values(g.boardState.panic).every(n=>n!==null) ? Math.max(...Object.values(g.boardState.panic).map(n=>n!)) : undefined,
+    read: (g:Game) => g.boardState && !g.cubes?.needsReview && !g.cubes?.pendingOutbreak && Object.values(g.boardState.panic).every(n=>n!==null) ? Math.max(...Object.values(g.boardState.panic).map(n=>n!)) : undefined,
   },
   fundedEvents: {
     label: "Funded events selected",
@@ -423,7 +423,7 @@ export function matchesCondition(c: Condition, g?: Game): boolean {
   const buildingType = c.kind==="building-count" && g.buildings && g.config.buildingSettings?.types.find(t=>t.name.trim().toLowerCase()===c.name.trim().toLowerCase());
   const buildingCity = c.kind==="building-count" && c.scope==="city" && g.config.cities.find(city=>city.name.trim().toLowerCase()===c.city?.trim().toLowerCase());
   const value =
-    c.kind === "city-panic" ? (city && !g.cubes?.needsReview ? g.boardState?.panic[city.id]??undefined : undefined) :
+    c.kind === "city-panic" ? (city && !g.cubes?.needsReview && !g.cubes?.pendingOutbreak ? g.boardState?.panic[city.id]??undefined : undefined) :
     c.kind === "building-count"
       ? buildingType ? c.scope==="built" ? H.builtCount(g,buildingType.id) : c.scope==="available" ? H.availableCount(g,buildingType.id) : buildingCity ? H.buildingCount(g,buildingType.id,buildingCity.id) : undefined : undefined
       : c.kind === "city-cubes"
@@ -452,7 +452,7 @@ export function acknowledged(store: AlertStore, alert: ActiveAlert): boolean {
 export function systemFact(key: SystemNotificationKey, g: Game): boolean {
   switch (key) {
     case "loss": return lossReasons(g).length > 0;
-    case "reconciliation": return !!g.cubes?.needsReview;
+    case "reconciliation": return !!g.cubes?.needsReview && !g.cubes?.pendingOutbreak;
     case "epidemic": return g.ready && g.pending > 0;
     case "hand": return g.ready && (g.guide?.phase === "hand" || !!g.guide?.paused) && (METRICS.excessHands.read(g) ?? 0) > 0;
     case "paused": return g.ready && !!g.guide?.paused;

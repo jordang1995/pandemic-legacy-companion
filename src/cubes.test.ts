@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as E from "./engine";
 import * as B from "./cubes";
 import * as A from "./alerts";
+import * as R from "./boardState";
+import {lossReasons} from "./loss";
 
 function cfg(initial = 0, digital = false): E.Config {
   return {
@@ -119,6 +121,7 @@ describe("physical cube tracking", () => {
     config.cubeSettings!.supply.Blue = 1;
     config.cubeSettings!.regular = 1;
     config.cubeSettings!.epidemic = 2;
+    config.lossSettings={cubeSupply:false,outbreakLimit:8,playerDeck:true};
     const game = E.init(config);
     E.finishSetup(game);
     E.drawInfection(game, "c0");
@@ -301,7 +304,7 @@ describe("automatic physical outbreak instructions", () => {
     expect(game.cubes).toEqual(board);
     E.check(game);
   });
-  it("rolls back a projected chain on shortage without partially applying it, and requires reconciliation", () => {
+  it("preserves completed steps on shortage and stops at the loss", () => {
     const config = linkedConfig([
       ["c0", "c12"],
       ["c0", "c13"],
@@ -310,21 +313,20 @@ describe("automatic physical outbreak instructions", () => {
     const game = E.init(config);
     E.finishSetup(game);
     B.setCubeCount(game, "c0", "Blue", 3);
-    const board = structuredClone(game.cubes!.cities);
     E.drawInfection(game, "c0");
     expect(game.cubes!.placements.at(-1)).toMatchObject({
       result: "supply",
       shortageCity: "c13",
       placed: 0,
     });
-    expect(game.cubes!.cities).toEqual(board);
-    expect(game.cubes!.outbreaks).toBe(0);
-    expect(game.cubes!.needsReview).toBe(true);
-    expect(B.outbreakCount(game)).toBeUndefined();
-    expect(() => E.drawInfection(game, "c13")).toThrow(/Reconcile/);
-    B.setOutbreakCount(game, 1);
-    B.confirmCubeReconciliation(game);
+    expect(B.cubeCount(game,"c12","Blue")).toBe(1);
+    expect(B.cubeCount(game,"c13","Blue")).toBe(0);
+    expect(game.cubes!.outbreaks).toBe(1);
+    expect(game.cubes!.needsReview).toBe(false);
     expect(B.outbreakCount(game)).toBe(1);
+    expect(() => E.drawInfection(game, "c13")).toThrow(/Game over/);
+    expect(lossReasons(game)[0]).toMatch(/Not enough blue cubes/);
+    E.check(game);
   });
   it("uses manual overflow reconciliation if automatic resolution is disabled or the graph is incomplete", () => {
     for (const config of [
@@ -368,5 +370,87 @@ describe("automatic physical outbreak instructions", () => {
     expect(
       E.restore(JSON.stringify({ version: 1, game, history: [] })).game,
     ).toEqual(game);
+  });
+});
+
+describe("bounded outbreak chains",()=>{
+  const branch=(random=false,limit:number|null=8,digital=false)=>{
+    const config=linkedConfig([["c0","c1"],["c0","c2"],["c1","c12"],["c2","c13"]],digital);
+    config.boardSettings=R.defaultBoardSettings(config.cities);
+    config.cubeSettings!.randomizeOutbreakChoice=random;
+    config.lossSettings={cubeSupply:true,outbreakLimit:limit,playerDeck:true};
+    const g=E.init(config);E.finishSetup(g);
+    for(const city of ["c0","c1","c2"])B.setCubeCount(g,city,"Blue",3);
+    B.setOutbreakCount(g,6);
+    return g;
+  };
+  it("pauses only when ordering matters, saves and undoes a choice, and stops at the configured marker",()=>{
+    const g=branch(),before:E.Save={version:1,game:g,history:[]};
+    const drawn=E.commit(before,"Infect",n=>E.drawInfection(n,"c0"));
+    expect(drawn.game.cubes!.outbreaks).toBe(7);
+    expect(drawn.game.boardState!.panic["c0"]).toBe(1);
+    expect(drawn.game.cubes!.pendingOutbreak?.queue).toEqual(["c1","c2"]);
+    expect(lossReasons(drawn.game)).toEqual([]);
+    expect(()=>E.commit(drawn,"Wrong city",n=>B.chooseOutbreak(n,"c12"))).toThrow(/pending/);
+    expect(()=>E.commit(drawn,"Next card",n=>E.drawInfection(n,"c12"))).toThrow(/Choose/);
+    const restored=E.restore(JSON.stringify(drawn));
+    const chosen=E.commit(restored,"Choice",n=>B.chooseOutbreak(n,"c2"));
+    expect(chosen.game.cubes!.outbreaks).toBe(8);
+    expect(chosen.game.cubes!.pendingOutbreak).toBeUndefined();
+    expect(chosen.game.boardState!.panic["c2"]).toBe(1);
+    expect(chosen.game.boardState!.panic["c1"]).toBe(0);
+    expect(B.cubeCount(chosen.game,"c13","Blue")).toBe(0);
+    expect(lossReasons(chosen.game)).toContain("Outbreak limit reached (8 / 8).");
+    expect(E.rewind(chosen,1)).toEqual(drawn);
+    expect(E.rewind(drawn,0)).toEqual(before);
+  });
+  it("randomly selects a valid pending city without prompting",()=>{
+    for(let i=0;i<8;i++){
+      const g=branch(true);
+      E.drawInfection(g,"c0");
+      expect(g.cubes!.outbreaks).toBe(8);
+      expect(g.cubes!.pendingOutbreak).toBeUndefined();
+      expect(g.boardState!.panic["c1"]!+g.boardState!.panic["c2"]!).toBe(1);
+      E.check(g);
+    }
+  });
+  it("resolves automatically without a choice when all branches can finish, or the limit is disabled",()=>{
+    for(const limit of [9,null]){
+      const g=branch(false,limit);
+      E.drawInfection(g,"c0");
+      expect(g.cubes!.outbreaks).toBe(9);
+      expect(g.cubes!.pendingOutbreak).toBeUndefined();
+      expect(g.boardState!.panic["c1"]).toBe(1);
+      expect(g.boardState!.panic["c2"]).toBe(1);
+      E.check(g);
+    }
+  });
+  it("defers the other revealed card until the current chain ends, then cancels it on loss",()=>{
+    const g=branch(false,8,true);
+    E.alignGuide(g,0,"infection",2,0,7);
+    g.digitalInfection!.order=["c0","c12",...g.digitalInfection!.order.filter(id=>id!=="c0"&&id!=="c12")];
+    const drawn=E.commit({version:1,game:g,history:[]},"Batch",E.drawDigitalInfectionPhase);
+    expect(drawn.game.cubes!.placements.map(p=>p.result)).toEqual(["outbreak","deferred"]);
+    expect(drawn.game.infectionDiscard).toContain("c12");
+    const ended=E.commit(drawn,"Choose",n=>B.chooseOutbreak(n,"c1"));
+    expect(ended.game.cubes!.placements.map(p=>p.result)).toEqual(["outbreak","cancelled"]);
+    expect(B.cubeCount(ended.game,"c12","Yellow")).toBe(0);
+    expect(ended.game.cubes!.lastBatchStart).toBe(0);
+    expect(E.restore(JSON.stringify(ended))).toEqual(ended);
+  });
+  it("keeps all completed panic changes and stops the chain when supply runs out",()=>{
+    const g=branch(false,null);
+    g.config.cubeSettings!.supply.Blue=9;
+    E.drawInfection(g,"c0");
+    expect(g.cubes!.pendingOutbreak?.queue).toEqual(["c1","c2"]);
+    B.chooseOutbreak(g,"c2");
+    expect(g.cubes!.outbreaks).toBe(8);
+    expect(g.boardState!.panic["c0"]).toBe(1);
+    expect(g.boardState!.panic["c2"]).toBe(1);
+    expect(g.boardState!.panic["c1"]).toBe(0);
+    expect(g.cubes!.placements[0]).toMatchObject({result:"supply",shortageCity:"c13",supplyFailure:true});
+    expect(g.cubes!.needsReview).toBe(false);
+    expect(B.cubeLoss(g)).toBe(true);
+    E.check(g);
   });
 });

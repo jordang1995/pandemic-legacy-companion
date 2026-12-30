@@ -98,13 +98,13 @@ describe("board state",()=>{
     expect(R.recordOutbreakPanic(g,atlanta)).toEqual({});
     E.check(g);
   });
-  it("does not apply projected panic when outbreak placement requires reconciliation",()=>{
+  it("preserves recorded panic when supply runs out during an outbreak",()=>{
     const g=started(),atlanta=id(g,"Atlanta");
     g.config.cubeSettings!.supply.Blue=3;
     B.setCubeCount(g,atlanta,"Blue",3);
     E.drawInfection(g,atlanta);
     expect(g.cubes!.placements.at(-1)?.result).toBe("supply");
-    expect(g.boardState!.panic[atlanta]).toBe(0);
+    expect(g.boardState!.panic[atlanta]).toBe(1);
   });
   it("moves a chosen pawn atomically when Airlift is played",()=>{
     const c={...base(),events:[{id:"airlift",name:"Airlift"}],handSize:1};

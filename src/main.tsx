@@ -24,6 +24,7 @@ import { defaultLossSettings, lossReasons } from "./loss";
 import { notificationSettings, systemKeys, SYSTEM_NOTIFICATIONS } from "./notificationSettings";
 import * as V from "./events";
 import { EventPlayDialog } from "./EventPlayDialog";
+import { Modal } from "./Modal";
 import { defaultStartingHands } from "./configuration";
 import {
   CONFIGURATION_KEY,
@@ -3500,7 +3501,7 @@ export function App({
       blocked ||
       alertBlocked ||
       pendingAlerts.length ||
-      eventOpen || save.game.pendingEvent ||
+      eventOpen || save.game.pendingEvent || save.game.cubes?.pendingOutbreak ||
       suppressAutomaticSetup.current
     )
       return;
@@ -3541,8 +3542,8 @@ export function App({
       setError((e as Error).message);
     }
   }, [save, blocked, alertBlocked, pendingAlerts.length, tab, setupFocus, eventOpen, finalized, campaignMissing, reviewRequested]);
-  const act = (label: string, fn: (game: E.Game) => void): boolean => {
-    if (!save || finalized || campaignMissing || alertBlocked || pendingAlerts.length) return false;
+  const act = (label: string, fn: (game: E.Game) => void, outbreakChoice=false): boolean => {
+    if (!save || finalized || campaignMissing || alertBlocked || pendingAlerts.length || (save.game.cubes?.pendingOutbreak&&!outbreakChoice)) return false;
     try {
       suppressAutomaticSetup.current = false;
       setSave(E.commit(save, label, fn));
@@ -3674,7 +3675,8 @@ export function App({
       </main>
     );
   const eventDialogVisible = !!g && (eventOpen || !!g.pendingEvent);
-  const modalActive = pendingAlerts.length > 0 || eventDialogVisible;
+  const pendingOutbreak = !finalized&&!campaignMissing ? g?.cubes?.pendingOutbreak : undefined;
+  const modalActive = pendingAlerts.length > 0 || eventDialogVisible || !!pendingOutbreak;
   const campaignPanel=<CampaignPanel key={g?.campaign?.sessionId??selectedCampaign?.id??"practice"} store={campaignStore} config={configuration} game={g} error={campaignInitial.error} onSave={updateCampaigns} onNext={()=>reset(true)} onReview={requestReview}/>;
   return (
     <>
@@ -3991,6 +3993,28 @@ export function App({
         <AlertInterruption key={pendingAlerts[0].source + ":" + pendingAlerts[0].definition.id}
           alert={pendingAlerts[0]} count={pendingAlerts.length} error={error}
           onAcknowledge={() => saveAlertData(A.acknowledgeAlert(alertStore,pendingAlerts[0]))}/>
+      ) : pendingOutbreak && g ? (
+        <Modal labelId="outbreak-choice-title" descriptionId="outbreak-choice-description" className="outbreak-choice-dialog">
+          <h2 id="outbreak-choice-title">Choose the next outbreak</h2>
+          <p id="outbreak-choice-description">Several cities have pending outbreaks. Their order can affect which outbreaks and physical changes happen before the configured loss limit. Choose the next city to resolve.</p>
+          <div className="chips">
+            <span><strong>Outbreak marker:</strong> {g.cubes?.outbreaks??"Not recorded"}{(g.config.lossSettings??defaultLossSettings()).outbreakLimit!==null?" / "+(g.config.lossSettings??defaultLossSettings()).outbreakLimit:""}</span>
+            <span><strong>Cube supply:</strong> {B.remainingCubes(g,g.cubes!.placements[pendingOutbreak.placementIndex].color)} {g.cubes!.placements[pendingOutbreak.placementIndex].color.toLowerCase()}</span>
+          </div>
+          <p className="muted">Already recorded in this chain: {pendingOutbreak.resolved.map(id=>g.config.cities.find(c=>c.id===id)?.name??id).join(", ")}. Apply the final ordered instructions once the selection is complete.</p>
+          <div className="outbreak-choice-list">
+            {pendingOutbreak.queue.map(id=>{
+              const city=g.config.cities.find(c=>c.id===id)!;
+              const panic=g.boardState?.panic[id];
+              return <button className="secondary" type="button" key={id} onClick={()=>act("Choose chained outbreak: "+city.name,next=>B.chooseOutbreak(next,id),true)}>
+                <span><span className={"dot "+g.cubes!.placements[pendingOutbreak.placementIndex].color.toLowerCase()}/>{city.name}</span>
+                {g.boardState&&<small>Panic {panic??"unknown"}</small>}
+              </button>;
+            })}
+          </div>
+          {error&&<p className="error" role="alert">{error}</p>}
+          <button className="secondary" type="button" disabled={!save?.history.length} onClick={()=>undo()}>Undo last action</button>
+        </Modal>
       ) : eventDialogVisible && g ? (
         <EventPlayDialog g={g} commit={act} error={error} onClose={() => {setEventOpen(false);setError("");}}/>
       ) : null}

@@ -28,6 +28,7 @@ export function eventUnavailable(g: E.Game, event: HeldEvent): string | undefine
   if (lossReasons(g).length) return "The game has ended.";
   if (g.pendingEvent) return "Finish the current event first.";
   if (!g.hands[event.player]?.includes(event.card.id) || !g.config.events.some(c => c.id === event.card.id)) return "This event is no longer in that player's hand.";
+  if (g.cubes?.pendingOutbreak) return "Choose the next chained outbreak first.";
   if (g.cubes?.needsReview) return "Finish reconciling the current infection first.";
   if (g.pending && !(g.intensifying && event.card.name === "Resilient Population"))
     return "Finish resolving the drawn epidemic. Only Resilient Population has a recorded exception at the infect/intensify boundary.";

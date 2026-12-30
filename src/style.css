@@ -1931,3 +1931,7 @@ footer {
   .board-disease-grid,.board-city-grid { grid-template-columns:minmax(0,1fr); }
   .board-city-directory { max-height:240px; }
 }
+
+.outbreak-choice-list { display:grid; gap:8px; margin:16px 0; }
+.outbreak-choice-list button { display:flex; align-items:center; justify-content:space-between; gap:12px; text-align:left; }
+.outbreak-choice-list button small { color:var(--muted); }
