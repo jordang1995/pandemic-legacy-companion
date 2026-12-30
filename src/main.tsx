@@ -28,7 +28,7 @@ import { Modal } from "./Modal";
 import * as T from "./actions";
 import { ActionBudgetPanel } from "./ActionBudgetPanel";
 import {MovementPanel} from "./MovementPanel";
-import {defaultMovementSettings} from "./movement";
+import {defaultMovementSettings} from "./gameRules";
 import { defaultStartingHands } from "./configuration";
 import {
   CONFIGURATION_KEY,

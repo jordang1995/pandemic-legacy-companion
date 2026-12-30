@@ -3,7 +3,7 @@ import * as E from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
 import * as R from "./boardState";
-import {defaultMovementSettings,type MovementSettings} from "./movement";
+import {defaultMovementSettings,type MovementSettings} from "./gameRules";
 import {DEFAULT_ACTIONS_PER_TURN} from "./actions";
 import { DEFAULT_CITIES } from "./cityCatalogue";
 import { graphDefaults } from "./connectionCatalogue";

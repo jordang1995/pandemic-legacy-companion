@@ -7,6 +7,7 @@ import * as E from "./engine";
 import {configurationFromGame,newGameConfig} from "./configuration";
 import * as B from "./cubes";
 import * as H from "./buildings";
+import * as R from "./boardState";
 const click=(name:string)=>fireEvent.click(screen.getByRole("button",{name}));
 const stored=()=>E.restore(localStorage.getItem(E.STORAGE_KEY)!);
 const id=(g:E.Game,name:string)=>g.config.cities.find(c=>c.name===name)!.id;
@@ -84,6 +85,22 @@ describe("board state UI",()=>{
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:"Play event"}));
     expect(stored().game.boardState!.locations[1]).toBe(id(g,"Miami"));
     expect(stored().game.playerDiscard).toContain("air");
+  });
+  it("previews the Medic's Airlift arrival and records removal with the event",()=>{
+    const g=ready(true),miami=id(g,"Miami");
+    g.characterAssignments=["Researcher","Medic"];
+    B.setCubeCount(g,miami,"Blue",2);R.setDiseaseState(g,"Blue","cured");
+    localStorage.setItem(E.STORAGE_KEY,E.serializeSave({version:1,game:g,history:[]}));
+    render(<App/>);click("Play event");click("Airlift");
+    fireEvent.click(within(screen.getByRole("group",{name:"Pawn to move"})).getByRole("button",{name:"Player 2"}));
+    fireEvent.click(within(screen.getByRole("group",{name:"Destination city"})).getByRole("button",{name:"Miami"}));
+    expect(screen.getByText(/Medic arrival: remove 2 blue cubes/)).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:"Play event"}));
+    expect(B.cubeCount(stored().game,miami,"Blue")).toBe(0);
+    expect(stored().game.boardState!.diseases.Blue).toBe("eradicated");
+    click("↶ Undo");
+    expect(B.cubeCount(stored().game,miami,"Blue")).toBe(2);
+    expect(stored().game.hands[0]).toContain("air");
   });
   it("does not assume old pawn positions or city panic",()=>{
     ready(false,true);render(<App/>);click("Board");click("Enable board state tracking");

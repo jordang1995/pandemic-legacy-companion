@@ -331,7 +331,7 @@ function SharePlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourn
   const local=M.shareOptions(g),localDirection=local.filter(s=>direction==="all"||(direction==="give"?s.giver===actor:s.receiver===actor));
   const cityCardOwner=origin?g.hands.findIndex(h=>h.includes(origin)):-1;
   const matchingCard=cityCardOwner===actor||colocated.includes(cityCardOwner);
-  const canGiveAny=(i:number)=>settings.shareRequiresCityCard===false||(settings.researcherShareAny!==false&&characters[i]?.trim().toLowerCase()==="researcher");
+  const canGiveAny=(i:number)=>M.canShareAnyCityCard(g,i);
   let emptyReason="No legal card shares within the remaining actions.";
   if(!origin)emptyReason="Record the active player's location in Board before sharing.";
   else if(g.hands.some(h=>h.length>limit))emptyReason="Resolve the hand limit before sharing.";

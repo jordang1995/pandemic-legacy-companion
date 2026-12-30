@@ -3,7 +3,7 @@
 import * as E from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
-import * as R from "./boardState";
+import {arrivePawn, discardCards, heldCityCards, validCardPayment} from "./gameRules";
 import { lossReasons } from "./loss";
 import {grantBonusActions} from "./actions";
 
@@ -37,7 +37,7 @@ export function eventUnavailable(g: E.Game, event: HeldEvent): string | undefine
     case "One Quiet Night": return g.skip ? "An infection phase skip is already pending." : undefined;
     case "Resilient Population": return g.infectionDiscard.length === 0 ? "There are no infection discard cards to remove." : undefined;
     case "Forecast": return E.infectionCount(g) === 0 ? "There are no infection cards to reveal." : undefined;
-    case "Flexible Aid Package": return !g.hands[event.player].some(id => g.config.cities.some(c => c.id === id)) ? "This player has no city cards to spend." : undefined;
+    case "Flexible Aid Package": return !heldCityCards(g,event.player).length ? "This player has no city cards to spend." : undefined;
     case "Government Grant": return g.buildings && H.eligibleBuildingCities(g,H.RESEARCH_STATION).length===0 ? "No eligible research station destination is recorded." : undefined;
     case "Remote Treatment": return g.cubes && B.CUBE_COLORS.every(color => B.usedCubes(g,color) === 0) ? "No cubes are recorded on the board." : undefined;
   }
@@ -73,15 +73,15 @@ export function playEvent(g: E.Game, player: number, id: string, input: EventInp
       break;
     case "Flexible Aid Package": {
       const ids = input.cityCards ?? [];
-      E.assert(ids.length >= 1 && ids.length <= 3 && new Set(ids).size === ids.length && ids.every(city => g.hands[player].includes(city) && g.config.cities.some(c => c.id === city)), "Choose one to three city cards from the event owner's hand.");
-      for (const city of ids) E.moveHand(g,player,city,"discard");
+      E.assert(ids.length >= 1 && ids.length <= 3 && validCardPayment(ids,ids.length,heldCityCards(g,player)), "Choose one to three city cards from the event owner's hand.");
+      discardCards(g,player,ids);
       grantBonusActions(g,ids.length);
       break;
     }
     case "Airlift":
       if(g.boardState) {
         E.assert(input.movePlayer!==undefined && input.moveCity && g.boardState.locations[input.movePlayer]!==input.moveCity,"Choose a pawn and a different destination.");
-        R.setPlayerLocation(g,input.movePlayer,input.moveCity);
+        arrivePawn(g,input.movePlayer,input.moveCity);
       }
       break;
     case "Government Grant":

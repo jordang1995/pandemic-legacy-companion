@@ -7,7 +7,8 @@ import * as H from "./buildings";
 import * as R from "./boardState";
 import type { LossSettings } from "./loss";
 import * as T from "./actions";
-import * as M from "./movement";
+import * as M from "./gameRules";
+import {moveHeldCard} from "./handState";
 import { validNotificationSettings, type NotificationSettings } from "./notificationSettings";
 import { validateConnections, type CityConnection } from "./connections";
 
@@ -1027,18 +1028,12 @@ export function moveHand(
   id: string,
   to: number | "discard" | "removed",
 ) {
-  assert(
-    g.ready && g.hands[from]?.includes(id),
-    "This card is not in the selected hand.",
-  );
-  assert(
-    to === "discard" || to === "removed" || (to !== from && !!g.hands[to]),
-    "Choose another player or a destination.",
-  );
-  g.hands[from] = g.hands[from].filter((x) => x !== id);
+  assert(g.ready, "This card is not in the selected hand.");
+  assert(to === "discard" || to === "removed" || typeof to === "number",
+    "Choose another player or a destination.");
+  moveHeldCard(g.hands, from, id, typeof to === "number" ? to : undefined);
   if (to === "discard") g.playerDiscard.push(id);
   else if (to === "removed") g.playerRemoved.push(id);
-  else g.hands[to].push(id);
 }
 export function recoverDiscard(g: Game, id: string, player: number) {
   assert(
