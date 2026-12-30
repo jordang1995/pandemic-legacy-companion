@@ -116,3 +116,72 @@ describe("legal physical movement",()=>{
     expect(()=>E.init({...newGameConfig(c),movementSettings:{...M.defaultMovementSettings(),roadCardAt:6,roadSecondCardAt:5}})).toThrow(/movement rules/);
   });
 });
+
+describe("multi-action route planning",()=>{
+  const line=(g:E.Game,names:string[])=>{g.config.connections=names.slice(1).map((n,i)=>[city(g,names[i]),city(g,n)]);};
+  it("offers a longer card-free journey instead of spending the origin card, within the available budget",()=>{
+    const g=setup();line(g,["Atlanta","Chicago","Montreal"]);
+    const montreal=city(g,"Montreal"),chicago=city(g,"Chicago");
+    expect(M.journeyOptions(g,0).destinations.get(montreal)).toContainEqual(expect.objectContaining({cost:2,cards:[],steps:[expect.objectContaining({to:chicago,method:"road"}),expect.objectContaining({to:montreal,method:"road"})]}));
+    expect(M.journeyOptions(g,0).destinations.has(chicago)).toBe(false);
+    T.correctActionBudget(g,3,0);
+    expect(M.journeyOptions(g,0).destinations.size).toBe(0);
+    T.grantBonusActions(g,1);
+    expect(M.journeyOptions(g,0).destinations.get(montreal)?.some(r=>r.cost===2)).toBe(true);
+  });
+  it("keeps exact distinct payments for panic costs and never spends the same card twice",()=>{
+    const g=setup();line(g,["Atlanta","Chicago","Montreal"]);
+    const chicago=city(g,"Chicago"),montreal=city(g,"Montreal");
+    R.setPanic(g,chicago,4);R.setPanic(g,montreal,4);
+    const routes=M.journeyOptions(g,0).destinations.get(montreal)!;
+    const two=routes.filter(r=>r.cost===2);
+    expect(two).toHaveLength(6);
+    expect(two.every(r=>r.cards.length===2&&new Set(r.cards).size===2)).toBe(true);
+    const route=two[0],bad=structuredClone(route.steps);bad[1].cards=[bad[0].cards[0]];
+    const before=structuredClone(g);
+    expect(()=>M.applyJourney(g,bad)).toThrow(/distinct/);
+    expect(g).toEqual(before);
+    M.applyJourney(g,route.steps);
+    expect(g.playerDiscard).toEqual(route.cards);
+    expect(g.boardState!.locations[0]).toBe(montreal);
+    expect(T.actionSummary(g)?.spent).toBe(2);
+  });
+  it("handles road, shuttle and charter combinations with the live hand",()=>{
+    const g=setup();line(g,["Atlanta","Chicago"]);
+    const chicago=city(g,"Chicago"),paris=city(g,"Paris"),tokyo=city(g,"Tokyo");
+    H.constructBuilding(g,H.RESEARCH_STATION,paris);
+    const routes=M.journeyOptions(g,0).destinations.get(tokyo)!;
+    expect(routes).toEqual(expect.arrayContaining([
+      expect.objectContaining({cost:2,cards:[chicago],steps:[expect.objectContaining({method:"road"}),expect.objectContaining({method:"charter"})]}),
+      expect.objectContaining({cost:2,cards:[paris],steps:[expect.objectContaining({method:"shuttle"}),expect.objectContaining({method:"charter"})]})]));
+    R.setPanic(g,chicago,2);
+    expect(M.journeyOptions(g,0).destinations.get(tokyo)?.some(r=>r.cards.includes(chicago))).toBe(false);
+  });
+  it("applies intermediate Medic effects and saves and undoes the entire journey",()=>{
+    const g=setup("Medic");line(g,["Atlanta","Chicago","Montreal"]);
+    const chicago=city(g,"Chicago"),montreal=city(g,"Montreal");
+    B.setCubeCount(g,chicago,"Blue",2);B.setCubeCount(g,montreal,"Blue",1);
+    R.setDiseaseState(g,"Blue","cured");
+    const route=M.journeyOptions(g,0).destinations.get(montreal)!.find(r=>r.cost===2&&r.cards.length===0)!;
+    const preview=M.simulateJourney(g,route.steps);
+    expect(B.cubeCount(g,chicago,"Blue")).toBe(2);
+    expect(preview.results.map(s=>s.removed)).toEqual([[{color:"Blue",count:2}],[{color:"Blue",count:1}]]);
+    const saved=E.commit(save(g),"Journey",n=>M.applyJourney(n,route.steps));
+    expect(saved.history).toHaveLength(1);expect(saved.game.boardState!.diseases.Blue).toBe("eradicated");
+    expect(saved.game.guide!.lastJourney).toEqual(preview.results);
+    expect(E.restore(JSON.stringify(saved))).toEqual(saved);
+    expect(E.rewind(saved,0).game).toEqual(g);
+  });
+  it("requires Dispatcher permission and stops at a notification boundary",()=>{
+    const g=setup("Dispatcher","Medic");line(g,["Atlanta","Chicago","Montreal"]);
+    const chicago=city(g,"Chicago"),montreal=city(g,"Montreal");
+    const route=M.journeyOptions(g,1).destinations.get(montreal)!.find(r=>r.cost===2&&r.cards.length===0)!;
+    expect(()=>M.applyJourney(g,route.steps)).toThrow(/permission/);
+    const next=E.commit(save(g),"Journey",n=>M.applyJourney(n,route.steps,true,state=>state.boardState!.locations[1]===chicago));
+    expect(next.game.boardState!.locations).toEqual([city(g,"Atlanta"),chicago]);
+    expect(next.game.guide!.journeyInterrupted).toBe(true);
+    expect(next.game.guide!.lastJourney).toHaveLength(1);
+    expect(T.actionSummary(next.game)?.remaining).toBe(3);
+    expect(E.restore(JSON.stringify(next))).toEqual(next);
+  });
+});

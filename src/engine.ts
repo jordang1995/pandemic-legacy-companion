@@ -78,6 +78,8 @@ export type TurnGuide = {
   handLimitCorrected?: true;
   actionBudget?: T.ActionBudget;
   lastMovement?: M.MovementResult;
+  lastJourney?: M.MovementResult[];
+  journeyInterrupted?: true;
   paused: boolean;
   deferSkip: boolean;
   lastInfection?: string;

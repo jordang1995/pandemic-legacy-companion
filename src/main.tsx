@@ -3059,7 +3059,7 @@ function TurnAlignment({
     </section>
   );
 }
-function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()=>void }) {
+function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Action; onFinish?:()=>void;interruptJourney?:(g:E.Game)=>boolean }) {
   const t = g.guide;
   const [adjusting, setAdjusting] = useState(false);
   const [handPlayer, setHandPlayer] = useState(t?.player ?? 0);
@@ -3170,7 +3170,7 @@ function GuidedTurn({ g, act, onFinish }: { g: E.Game; act: Action; onFinish?:()
               <section className="panel action-panel">
                 <h2>Actions</h2>
                 <ActionBudgetPanel key={"budget:"+t!.player+":"+t!.number} g={g} act={act}/>
-                <MovementPanel key={"movement:"+t!.player+":"+t!.number} g={g} act={act}/>
+                <MovementPanel key={"movement:"+t!.player+":"+t!.number} g={g} act={act} interruptJourney={interruptJourney}/>
                 <p className="muted">Use the manual counter for actions not yet tracked. Movement already spends an action. Board and hand corrections stay free; you may finish early.</p>
                 <button
                   className="primary"
@@ -3925,7 +3925,7 @@ export function App({
               onFinish={review=>{const ok=updateCampaigns(C.finishCampaignGame(campaignStore,g,review));if(ok)setTab("flow");return ok;}}
               onCancel={()=>setReviewRequested(false)}
               onCorrect={()=>{setTab("board");if(window.scrollY>0)window.scrollTo(0,0);}}
-            /> : <GuidedTurn g={g} act={act} onFinish={linkedCampaign?requestReview:undefined}/>
+            /> : <GuidedTurn g={g} act={act} onFinish={linkedCampaign?requestReview:undefined} interruptJourney={next=>A.pendingAlerts(A.syncSystemAlerts(alertStore,next),campaignAlerts,next).length>0}/>
           ) : tab === "infection" ? (
             <Infection g={g} act={act} />
           ) : tab === "player" ? (

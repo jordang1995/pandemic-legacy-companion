@@ -24,7 +24,7 @@ it("shows legal movement choices, spends the selected card and action, and undoe
   render(<App/>);
   const region=within(screen.getByRole("region",{name:"Legal movement"}));
   expect(region.getByRole("button",{name:/Chicago.*Drive.*1 action.*0 cards/})).toBeTruthy();
-  expect(region.queryByRole("button",{name:/Paris.*0 cards/})).toBeNull();
+  expect(region.queryByRole("button",{name:/Paris.*1 action · 0 cards/})).toBeNull();
   expect(region.queryByRole("group",{name:"Movement method"})).toBeNull();
   expect(region.queryByRole("button",{name:/Chicago.*Discard/})).toBeNull();
   const search=region.getByRole("searchbox",{name:"Search destinations"});
@@ -119,7 +119,7 @@ it("ranks destinations by cost, then single-color risk and total cube load",()=>
   const rows=within(region.getByRole("list",{name:"Possible destination cities"})).getAllByRole("listitem");
   const destinations=rows.map(row=>within(row).getByRole("group").getAttribute("aria-label"));
   expect(destinations.slice(0,3)).toEqual(["Routes to Miami","Routes to Washington","Routes to Chicago"]);
-  expect(destinations.at(-1)).toBe("Routes to Paris");
+  expect(destinations[3]).toBe("Routes to Paris");
 });
 it("opens one charter card at the top, searches eligible cities, and spends the origin card only for an actual charter flight",()=>{
   const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:2,cubeSettings:undefined,playerMode:"physical" as const};
@@ -136,7 +136,7 @@ it("opens one charter card at the top, searches eligible cities, and spends the 
   const green=within(list).getByRole("button",{name:/Charter flight · 46 eligible cities/});
   expect(within(list.children[0] as HTMLElement).getByRole("button")).toBe(green);
   expect(within(green).getByText("Atlanta")).toBeTruthy();
-  expect(region.queryByRole("group",{name:"Routes to Tokyo"})).toBeNull();
+  expect(within(region.getByRole("group",{name:"Routes to Tokyo"})).queryByRole("button",{name:/Tokyo · Charter flight/})).toBeNull();
   const chicago=within(region.getByRole("group",{name:"Routes to Chicago"}));
   expect(chicago.queryByRole("button",{name:/Charter flight/})).toBeNull();
   fireEvent.click(green);
@@ -194,4 +194,53 @@ it("shows per-color cube counts on both city cards and charter picker rows",()=>
   const tokyo=dialog.getByRole("button",{name:/Tokyo.*Charter flight.*1 red cube/});
   expect(within(tokyo).getByLabelText("1 red cube")).toBeTruthy();
   expect(within(dialog.getByRole("button",{name:/Miami.*Drive.*0 cubes/})).getByText("0 cubes")).toBeTruthy();
+});
+
+it("previews multi-action travel, then spends all actions and undoes the journey in one entry",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:1,cubeSettings:B.defaultCubeSettings(0),playerMode:"physical" as const};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  E.setupHand(g,0,city("Paris"));E.setupHand(g,1,city("London"));
+  E.setCharacterAssignments(g,["Medic","Researcher"]);
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:0,bonus:0};
+  g.config.connections=[[city("Atlanta"),city("Chicago")],[city("Chicago"),city("Montreal")]];
+  B.setCubeCount(g,city("Chicago"),"Blue",2);B.setCubeCount(g,city("Montreal"),"Blue",1);
+  R.setDiseaseState(g,"Blue","cured");
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App/>);
+  const region=within(screen.getByRole("region",{name:"Legal movement"}));
+  fireEvent.change(region.getByRole("searchbox",{name:"Search destinations"}),{target:{value:"Montreal"}});
+  fireEvent.click(region.getByRole("button",{name:/Montreal · Multi-action travel · 2 actions · 0 cards/}));
+  const dialog=within(screen.getByRole("dialog",{name:"Travel to Montreal"}));
+  expect(dialog.getByText(/Remove 2 blue cubes at Chicago/)).toBeTruthy();
+  expect(dialog.getByText(/Remove 1 blue cube at Montreal/)).toBeTruthy();
+  expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!).game.boardState!.locations[0]).toBe(city("Atlanta"));
+  fireEvent.click(dialog.getByRole("button",{name:"Confirm travel · 2 actions"}));
+  const saved=E.restore(localStorage.getItem(E.STORAGE_KEY)!);
+  expect(saved.history).toHaveLength(1);
+  expect(saved.game.boardState!.locations[0]).toBe(city("Montreal"));
+  expect(saved.game.guide!.lastJourney).toHaveLength(2);
+  expect(screen.getByRole("status",{name:"Actions remaining"}).textContent).toBe("2 / 4");
+  fireEvent.click(screen.getByRole("button",{name:/Undo/}));
+  expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!).game).toEqual(g);
+});
+
+it("interrupts at an intermediate campaign alert before applying the next movement",()=>{
+  const config={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:1,cubeSettings:undefined,playerMode:"physical" as const};
+  const g=E.init(config),city=(name:string)=>config.cities.find(c=>c.name===name)!.id;
+  E.setupHand(g,0,city("Paris"));E.setupHand(g,1,city("London"));
+  E.setCharacterAssignments(g,["Scientist","Researcher"]);
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:0,bonus:0};
+  g.config.connections=[[city("Atlanta"),city("Chicago")],[city("Chicago"),city("Montreal")]];
+  localStorage.setItem(E.STORAGE_KEY,JSON.stringify({version:1,game:g,history:[]}));
+  render(<App campaignAlerts={[{id:"arrival-alert",title:"Arrival instruction",message:"Check the campaign card.",trigger:{kind:"all",conditions:[{kind:"player-location",player:1,city:"Chicago"}]}}]}/>);
+  const region=within(screen.getByRole("region",{name:"Legal movement"}));
+  fireEvent.click(region.getByRole("button",{name:/Montreal · Multi-action travel · 2 actions · 0 cards/}));
+  fireEvent.click(screen.getByRole("button",{name:"Confirm travel · 2 actions"}));
+  expect(screen.getByRole("alertdialog",{name:"Arrival instruction"})).toBeTruthy();
+  const saved=E.restore(localStorage.getItem(E.STORAGE_KEY)!);
+  expect(saved.game.boardState!.locations[0]).toBe(city("Chicago"));
+  expect(saved.game.guide!.actionBudget?.spent).toBe(1);
+  fireEvent.click(screen.getByRole("button",{name:"Acknowledge & continue"}));
+  expect(screen.getByText(/Travel paused for a notification/)).toBeTruthy();
+  expect(screen.getByRole("status",{name:"Actions remaining"}).textContent).toBe("3 / 4");
 });

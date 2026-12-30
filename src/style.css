@@ -2024,3 +2024,24 @@ button.charter-picker-city.cheaper-movement { border-color:#b3d4cb;background:#f
   .charter-picker-alternate { justify-items:start;text-align:left; }
   .charter-picker-payment .movement-route-cost { margin-left:0; }
 }
+
+/* Multi-action travel reuses the destination list and modal rather than
+   creating a second navigation surface. */
+button.movement-journey { background:#f0f7f5;border-color:#c6ddd5; }
+button.movement-journey:hover:not(:disabled) { background:#e1f0ea; }
+.journey-picker { display:flex;flex-direction:column;gap:12px; }
+.journey-picker > * + * { margin-top:0; }
+.journey-picker > * { flex-shrink:0;min-width:0; }
+.journey-picker .section-head { flex-wrap:wrap; }
+.journey-picker .section-head h2 { margin:0;overflow-wrap:anywhere; }
+.journey-picker-city,.journey-total { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px;background:#eaf5ef;border-radius:8px; }
+.journey-choices { display:grid;grid-auto-rows:max-content;gap:5px;max-height:25dvh;overflow:auto;padding:2px; }
+button.journey-choice { display:grid;justify-items:start;text-align:left;gap:5px;min-width:0;overflow-wrap:anywhere; }
+button.journey-choice[aria-pressed="true"] { border-color:var(--teal);background:#e1f2eb; }
+.journey-choice small { color:var(--muted);font-weight:400; }
+.journey-preview { display:grid;gap:8px;min-width:0;overflow-wrap:anywhere; }
+.journey-steps { margin:0;padding-left:1.6rem;display:grid;gap:6px; }
+.journey-steps li { padding:7px 9px;border-radius:7px;background:#f3f6f5;overflow-wrap:anywhere; }
+.journey-steps li > span,.journey-steps li > strong { display:block; }
+.journey-steps li > .movement-card-cost { display:flex;margin-top:4px; }
+.journey-removal { font-size:.86rem;color:var(--teal); }

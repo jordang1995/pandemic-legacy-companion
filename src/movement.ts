@@ -85,14 +85,100 @@ export function applyMovement(g:E.Game,choice:Pick<MovementOption,"method"|"play
         if(count){B.setCubeCount(next,option.to,color,0);removed.push({color,count});}
       }
     }
+    delete next.guide!.lastJourney;
+    delete next.guide!.journeyInterrupted;
     next.guide!.lastMovement={method:option.method,player:option.player,from:option.from,to:option.to,cards:[...cards],removed,checkMedic};
   });
 }
+export type MovementStep=Pick<MovementOption,"method"|"player"|"from"|"to">&{cards:string[]};
+export type Journey={player:number;from:string;to:string;steps:MovementStep[];cost:number;cards:string[]};
+export type JourneySearch={destinations:Map<string,Journey[]>;limited:boolean};
+export const JOURNEY_SEARCH_LIMIT=12000;
+
+function* payments(cards:string[],count:number,start=0,chosen:string[]=[]):Generator<string[]>{
+  if(count===0){yield chosen;return;}
+  for(let i=start;i<=cards.length-count;i++)yield* payments(cards,count-1,i+1,[...chosen,cards[i]]);
+}
+type RouteState={city:string;spent:Set<string>;cleared:Set<string>;steps:MovementStep[];active:boolean};
+const subset=(a:Set<string>,b:Set<string>)=>[...a].every(c=>b.has(c));
+
+/** Breadth-first search over the recorded pawn location and still-held cards.
+ * A cheaper state with a subset of spent cards can perform every onward move
+ * of a more expensive state. Keep one representative of equivalent states;
+ * preserve distinct card sets and materially different Medic arrivals, even
+ * when they have the same numeric cost. */
+export function journeyOptions(g:E.Game,player:number):JourneySearch{
+  const destinations=new Map<string,Journey[]>();
+  const actor=g.guide?.player,origin=g.boardState?.locations[player],remaining=T.actionSummary(g)?.remaining??0;
+  if(actor===undefined||!origin||remaining<2||!T.canRecordActions(g)||!movablePlayers(g).includes(player))return {destinations,limited:false};
+  const medicSites=new Set<string>();
+  if(movementSettings(g).medicArrival&&role(g,player,"medic")&&B.reliableCubes(g)){
+    for(const c of g.config.cities)if(E.COLORS.some(color=>g.boardState!.diseases[color]==="cured"&&B.cubeCount(g,c.id,color)>0))medicSites.add(c.id);
+  }
+  const initial:RouteState={city:origin,spent:new Set(),cleared:new Set(),steps:[],active:true};
+  const byCity=new Map<string,RouteState[]>([[origin,[initial]]]);
+  const queue=[initial];
+  let attempts=0,limited=false;
+  search: for(let i=0;i<queue.length;i++){
+    const state=queue[i];
+    if(!state.active||state.steps.length>=remaining)continue;
+    // Only location and the active hand affect future movement legality.
+    // Cube/disease consequences are simulated when previewing/executing a route.
+    const view:E.Game={...g,hands:g.hands.map((hand,p)=>p===actor?hand.filter(id=>!state.spent.has(id)):hand),
+      boardState:{...g.boardState!,locations:g.boardState!.locations.map((id,p)=>p===player?state.city:id)}};
+    for(const option of movementOptions(view,player)){
+      for(const cards of payments(option.eligibleCards,option.cardCount)){
+        if(++attempts>JOURNEY_SEARCH_LIMIT){limited=true;break search;}
+        const spent=new Set([...state.spent,...cards]),cost=state.steps.length+1;
+        const cleared=new Set(state.cleared);
+        if(medicSites.has(option.to))cleared.add(option.to);
+        const previous=byCity.get(option.to)??[];
+        if(previous.some(p=>p.active&&p.steps.length<=cost&&subset(p.spent,spent)&&subset(cleared,p.cleared)))continue;
+        const step:MovementStep={method:option.method,player,from:state.city,to:option.to,cards};
+        const next:RouteState={city:option.to,spent,cleared,steps:[...state.steps,step],active:true};
+        for(const p of previous)if(p.active&&cost<=p.steps.length&&subset(spent,p.spent)&&subset(p.cleared,cleared))p.active=false;
+        byCity.set(option.to,[...previous.filter(p=>p.active),next]);
+        queue.push(next);
+      }
+    }
+  }
+  for(const [city,states] of byCity){
+    const routes=states.filter(s=>s.active&&s.steps.length>=2).map(s=>({player,from:origin,to:city,steps:s.steps,cost:s.steps.length,cards:s.steps.flatMap(step=>step.cards)}));
+    routes.sort((a,b)=>a.cost-b.cost||a.cards.length-b.cards.length);
+    if(routes.length)destinations.set(city,routes);
+  }
+  return {destinations,limited};
+}
+
+/** Revalidate every hop against the evolving state before publishing any
+ * change. All consequences and card payments form a single undo entry. */
+export function simulateJourney(g:E.Game,steps:MovementStep[],permission=false,interrupt?:(g:E.Game)=>boolean):{game:E.Game;results:MovementResult[]}{
+  E.assert(steps.length>=2,"Choose a journey with at least two moves.");
+  E.assert(T.canRecordActions(g),"Movement requires an active action phase.");
+  E.assert(steps.length<=(T.actionSummary(g)?.remaining??0),"Not enough actions remaining.");
+  E.assert(steps.every((s,i)=>s.player===steps[0].player&&(i===0||s.from===steps[i-1].to)),"A journey must move one pawn along consecutive cities.");
+  const game=structuredClone(g),results:MovementResult[]=[];
+  for(const step of steps){
+    applyMovement(game,step,step.cards,permission);
+    results.push(game.guide!.lastMovement!);
+    if(results.length<steps.length&&interrupt?.(game)){
+      game.guide!.journeyInterrupted=true;
+      break;
+    }
+  }
+  game.guide!.lastJourney=results;
+  return {game,results};
+}
+export function applyJourney(g:E.Game,steps:MovementStep[],permission=false,interrupt?:(g:E.Game)=>boolean){
+  Object.assign(g,simulateJourney(g,steps,permission,interrupt).game);
+}
 export function validateLastMovement(g:E.Game){
-  const m=g.guide?.lastMovement;
-  if(m===undefined)return;
+  const m=g.guide?.lastMovement,journey=g.guide?.lastJourney;
   const ids=new Set(g.config.cities.map(c=>c.id));
-  E.assert(m&&MOVEMENT_METHODS.includes(m.method)&&Number.isInteger(m.player)&&m.player>=0&&m.player<g.config.players.length&&ids.has(m.from)&&ids.has(m.to)&&m.from!==m.to&&
-    Array.isArray(m.cards)&&m.cards.every(c=>ids.has(c))&&new Set(m.cards).size===m.cards.length&&Array.isArray(m.removed)&&m.removed.every(r=>E.COLORS.includes(r.color)&&Number.isInteger(r.count)&&r.count>0)&&typeof m.checkMedic==="boolean",
-    "Invalid recorded movement.");
+  const valid=(m:MovementResult)=>m&&MOVEMENT_METHODS.includes(m.method)&&Number.isInteger(m.player)&&m.player>=0&&m.player<g.config.players.length&&ids.has(m.from)&&ids.has(m.to)&&m.from!==m.to&&
+    Array.isArray(m.cards)&&m.cards.every(c=>ids.has(c))&&new Set(m.cards).size===m.cards.length&&Array.isArray(m.removed)&&m.removed.every(r=>r&&E.COLORS.includes(r.color)&&Number.isInteger(r.count)&&r.count>0)&&typeof m.checkMedic==="boolean";
+  if(m!==undefined)E.assert(valid(m),"Invalid recorded movement.");
+  E.assert(g.guide?.journeyInterrupted===undefined||(g.guide.journeyInterrupted===true&&journey!==undefined),"Invalid journey interruption.");
+  if(journey!==undefined)E.assert(Array.isArray(journey)&&journey.length>=(g.guide?.journeyInterrupted?1:2)&&journey.length<=T.MAX_ACTION_COUNT&&journey.every((step,i)=>valid(step)&&step.player===journey[0].player&&(i===0||step.from===journey[i-1].to))&&
+    new Set(journey.flatMap(step=>step.cards)).size===journey.flatMap(step=>step.cards).length&&m&&journey.at(-1)!.from===m.from&&journey.at(-1)!.to===m.to&&journey.at(-1)!.player===m.player&&journey.at(-1)!.method===m.method,"Invalid recorded journey.");
 }
