@@ -23,6 +23,8 @@ it("shows live board state and connections, shares selection with the city edito
   const node=()=>within(graph).getByRole("button",{name:/^Map: Miami,/});
   expect(node().getAttribute("aria-label")).toContain("1 blue cube, 2 yellow cubes, Panic 2, 1 building, Player 2");
   expect(graph.querySelectorAll("path[data-from]")).toHaveLength(g.config.connections!.length);
+  expect(graph.querySelectorAll("[data-city-anchor]")).toHaveLength(g.config.cities.length);
+  expect(graph.querySelectorAll(".graph-leader")).toHaveLength(g.config.cities.length);
   const mapToggle=within(graph).getByRole("button",{name:"Map outline"});
   expect(mapToggle.getAttribute("aria-pressed")).toBe("true");
   expect(graph.querySelectorAll(".graph-land path").length).toBeGreaterThan(20);
@@ -42,7 +44,7 @@ it("shows live board state and connections, shares selection with the city edito
   const wrapLabels=[...graph.querySelectorAll(".graph-wrap-terminal text")].map(el=>el.textContent);
   expect(wrapLabels.length).toBeGreaterThan(0);
   expect([...new Set(wrapLabels)].every(label=>wrapLabels.filter(l=>l===label).length===2)).toBe(true);
-  fireEvent.click(node());
+  fireEvent.click(graph.querySelector(`[data-city-anchor="${miami}"]`)!);
   const details=within(screen.getByRole("region",{name:"City details: Miami"}));
   expect(node().getAttribute("aria-pressed")).toBe("true");
   expect(graph.querySelectorAll("path.incident").length).toBeGreaterThan(0);
@@ -73,6 +75,7 @@ it("shows a custom city and no invented links when the recorded graph is empty",
   const graph=screen.getByRole("region",{name:"Interactive city graph"});
   expect(within(graph).getByRole("button",{name:/^Map: Custom city,/})).toBeTruthy();
   expect(graph.querySelectorAll("path[data-from]")).toHaveLength(0);
+  expect(graph.querySelectorAll("[data-city-anchor]")).toHaveLength(47);
   expect(within(graph).getByText(/No city connections are recorded/)).toBeTruthy();
 });
 

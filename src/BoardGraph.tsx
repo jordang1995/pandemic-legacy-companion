@@ -43,9 +43,12 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
     if(!point||!el)return;
     const next=Math.max(1,zoom);
     setCustomZoom(next);
-    requestAnimationFrame(()=>{el.scrollLeft=point.x*next-el.clientWidth/2;el.scrollTop=point.y*next-el.clientHeight/2;});
+    const anchor=selected?layout.anchors.get(selected):undefined;
+    const center=anchor?{x:(point.x+anchor.x)/2,y:(point.y+anchor.y)/2}:point;
+    requestAnimationFrame(()=>{el.scrollLeft=center.x*next-el.clientWidth/2;el.scrollTop=center.y*next-el.clientHeight/2;});
   }
   const visibleEdge=(from:string,to:string)=>visible.has(from)&&visible.has(to);
+  const dimCity=(id:string)=>id!==selected&&(onlyNeighbors?!adjacent.has(id):!visible.has(id));
   return <section className="board-graph" aria-label="Interactive city graph">
     <div className="board-graph-toolbar">
       <div className="board-graph-info"><strong>City network</strong><span>{layout.points.size} cities · {edges.length} connections</span></div>
@@ -61,7 +64,7 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
     </div>
     {!g.config.connections?.length&&<p className="notice">No city connections are recorded. Cities remain visible without routes.</p>}
     <div ref={viewport} className={"board-graph-viewport"+(dragging?" dragging":"")} aria-label="Scrollable city network"
-      onPointerDown={e=>{if(e.pointerType==="touch"||e.button!==0||(e.target as HTMLElement).closest?.("button"))return;const el=e.currentTarget;drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,left:el.scrollLeft,top:el.scrollTop};el.setPointerCapture?.(e.pointerId);setDragging(true);}}
+      onPointerDown={e=>{if(e.pointerType==="touch"||e.button!==0||(e.target as HTMLElement).closest?.("button,[data-city-anchor]"))return;const el=e.currentTarget;drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,left:el.scrollLeft,top:el.scrollTop};el.setPointerCapture?.(e.pointerId);setDragging(true);}}
       onPointerMove={e=>{const d=drag.current;if(d&&d.id===e.pointerId){e.currentTarget.scrollLeft=d.left+d.x-e.clientX;e.currentTarget.scrollTop=d.top+d.y-e.clientY;}}}
       onPointerUp={()=>{drag.current=null;setDragging(false);}} onPointerCancel={()=>{drag.current=null;setDragging(false);}} onLostPointerCapture={()=>{drag.current=null;setDragging(false);}}>
       <div className="board-graph-scaled" style={{width:layout.width*zoom,height:layout.height*zoom}}>
@@ -79,6 +82,18 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
                 {edge.wrap?.ends.map((end,i)=><g key={i} className={"graph-wrap-terminal"+(incident?" incident":"")} transform={`translate(${end.x} ${end.y})`}><circle r="16"/><text dy=".35em">{edge.wrap!.label}</text></g>)}
               </g>;
             })}
+            {/* Callouts are annotations, not new route endpoints. Draw all
+                leaders first, then the real city markers above the network. */}
+            {g.config.cities.map(city=>{
+              const anchor=layout.anchors.get(city.id),label=layout.points.get(city.id);
+              if(!anchor||!label)return null;
+              return <line key={city.id} className={["graph-leader",city.id===selected?"incident":"",dimCity(city.id)?"dimmed":""].join(" ")} x1={anchor.x} y1={anchor.y} x2={label.x} y2={label.y}/>;
+            })}
+            {g.config.cities.map(city=>{
+              const anchor=layout.anchors.get(city.id);
+              if(!anchor)return null;
+              return <circle key={city.id} data-city-anchor={city.id} className={["graph-anchor",city.color.toLowerCase(),city.id===selected?"selected":"",dimCity(city.id)?"dimmed":""].join(" ")} cx={anchor.x} cy={anchor.y} r={city.id===selected?9:7} onClick={()=>onSelect(city.id)}><title>{city.name}</title></circle>;
+            })}
           </svg>
           {g.config.cities.map(city=>{
             const point=layout.points.get(city.id)!;
@@ -88,12 +103,12 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
             const buildingCount=buildings.reduce((sum,p)=>sum+p.count,0);
             const panic=g.boardState?.panic[city.id]??null;
             const active=city.id===selected,neighbor=adjacent.has(city.id);
-            const dim=onlyNeighbors?!active&&!neighbor:!visible.has(city.id);
+            const dim=dimCity(city.id);
             const cubeText=g.cubes?counts.filter(c=>c.count).map(c=>c.count+" "+c.color.toLowerCase()+" cube"+(c.count===1?"":"s")).join(", ")||"0 cubes":"Cubes untracked";
             const aria=[city.name,cubeText,g.boardState?"Panic "+(panic??"unknown"):"Panic untracked",g.buildings?buildingCount+" building"+(buildingCount===1?"":"s"):"Buildings untracked",players.length?players.map(p=>p.name).join(", "):g.boardState?"No players":"Players untracked"].join(", ");
             return <button key={city.id} type="button" className={["graph-city",city.color.toLowerCase(),active?"selected":"",neighbor?"neighbor":"",dim?"dimmed":""].join(" ")} style={{left:point.x-NODE_WIDTH/2,top:point.y-NODE_HEIGHT/2,width:NODE_WIDTH,height:NODE_HEIGHT}} aria-label={"Map: "+aria} aria-pressed={active} title={aria} onClick={()=>onSelect(city.id)}>
               <span className="graph-city-cubes">{g.cubes&&counts.filter(c=>c.count>0).map(c=><span className={"graph-cube "+c.color.toLowerCase()} key={c.color}><i/>{c.count}</span>)}</span>
-              <span className={"graph-city-title"+(city.name.length>11?" long-name":"")}>{city.name}</span>
+              <span className={"graph-city-title"+(city.name.length>9?" long-name":"")}>{city.name}</span>
               <span className="graph-city-state">
                 {g.boardState&&(panic===null||panic>0)&&<span className={"graph-panic"+(panic!==null&&panic>0?" alert":"")} title={"Panic "+(panic??"unknown")}>P{panic??"?"}</span>}
                 {!!buildingCount&&<span className="graph-building" title={buildings.map(p=>(g.config.buildingSettings?.types.find(t=>t.id===p.type)?.name??p.type)+" × "+p.count).join(", ")}>▥{buildingCount}</span>}
@@ -105,10 +120,10 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
       </div>
     </div>
     <div className="board-graph-footer">
-      <div className="board-graph-legend"><span><i className="graph-legend-link"/> Connection</span><span><i className="graph-legend-link long"/> Matching letters connect opposite edges</span><span><i className="graph-legend-cube"/> Cube count</span><span>▥ Building</span><span>P = Panic</span>{g.config.players.map((name,i)=><span key={i}><i className={"graph-pawn pawn-"+i}>{i+1}</i>{name}</span>)}</div>
+      <div className="board-graph-legend"><span><i className="graph-legend-link"/> Connection</span><span><i className="graph-legend-link leader"/> City label</span><span><i className="graph-legend-link long"/> Matching letters connect opposite edges</span><span><i className="graph-legend-cube"/> Cube count</span><span>▥ Building</span><span>P = Panic</span>{g.config.players.map((name,i)=><span key={i}><i className={"graph-pawn pawn-"+i}>{i+1}</i>{name}</span>)}</div>
       <small className="muted">Empty cube counts and zero panic are hidden. {(!g.cubes||!g.boardState||!g.buildings)&&"Some board data is not tracked in this game; inspect a city for details."}</small>
       {selectedCity&&<div className="board-graph-neighbors"><strong>{selectedCity.name}</strong><button type="button" className="secondary small" onClick={onInspect}>Inspect city</button><span>{adjacent.size?adjacent.size+" connected cities:":"No recorded connections."}</span>{[...adjacent].map(id=>{const city=g.config.cities.find(c=>c.id===id);return city&&<button className="secondary small" type="button" key={id} onClick={()=>onSelect(id)}>{city.name}</button>;})}</div>}
-      <small className="muted">City and connection reference: <a href="https://commons.wikimedia.org/wiki/File:Pandemic_game_graph.svg" target="_blank" rel="noreferrer">Cmglee, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>. Original schematic layout. {layout.hasGeography&&<>Map outline: <a href={WORLD_OUTLINE_SOURCE} target="_blank" rel="noreferrer">Natural Earth</a> (public domain), distorted to fit the schematic.</>}</small>
+      <small className="muted">City and connection reference: <a href="https://commons.wikimedia.org/wiki/File:Pandemic_game_graph.svg" target="_blank" rel="noreferrer">Cmglee, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>. Independent geographic layout. {layout.hasGeography&&<>Map outline: <a href={WORLD_OUTLINE_SOURCE} target="_blank" rel="noreferrer">Natural Earth</a> (public domain), equirectangular projection. City labels are offset from their geographic markers.</>}</small>
     </div>
   </section>;
 }

@@ -1,72 +1,77 @@
-"""Generate the optional schematic backdrop from Natural Earth's 110m land GeoJSON.
+"""Generate the equirectangular basemap from Natural Earth's 110m land data.
 
 Usage: python scripts/generate_world_outline.py path/to/ne_110m_land.geojson
-Development-only dependencies: numpy, scipy. The app loads the generated path offline.
+Development-only dependency: numpy. The app loads generated paths offline.
 Source: https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson
-Public domain; not a navigation map.
+Public domain. Antarctica is omitted because it contains no standard cities.
 """
-import json,re,sys
+import json
+import sys
 from pathlib import Path
+
 import numpy as np
-from scipy.interpolate import RBFInterpolator
-root=Path(__file__).resolve().parents[1]
-data=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-s=(root/"src/boardGraphLayout.ts").read_text(encoding="utf-8")
-nodes={n:(int(x)+40,int(y)) for n,x,y in re.findall(r'\["([^"]+)",(\d+),(\d+)\]',s)}
-geo={
-"San Francisco":(-122.4,37.8),"Chicago":(-87.6,41.9),"Montreal":(-73.6,45.5),"New York":(-74,40.7),"Washington":(-77,38.9),"Atlanta":(-84.4,33.7),"Miami":(-80.2,25.8),"Los Angeles":(-118.2,34.1),"Mexico City":(-99.1,19.4),"Bogota":(-74.1,4.7),"Lima":(-77,-12),"Santiago":(-70.7,-33.5),"Buenos Aires":(-58.4,-34.6),"São Paulo":(-46.6,-23.6),
-"London":(-.1,51.5),"Madrid":(-3.7,40.4),"Paris":(2.35,48.9),"Essen":(7,51.5),"Milan":(9.19,45.5),"St Petersburg":(30.3,59.9),"Moscow":(37.6,55.8),"Istanbul":(29,41),"Algiers":(3.1,36.8),"Cairo":(31.2,30),"Lagos":(3.4,6.5),"Khartoum":(32.5,15.6),"Kinshasa":(15.3,-4.3),"Johannesburg":(28,-26.2),
-"Baghdad":(44.4,33.3),"Tehran":(51.4,35.7),"Riyadh":(46.7,24.7),"Karachi":(67,24.9),"Mumbai":(72.9,19.1),"Delhi":(77.2,28.6),"Kolkata":(88.4,22.6),"Chennai":(80.3,13.1),"Beijing":(116.4,39.9),"Seoul":(127,37.6),"Shanghai":(121.5,31.2),"Tokyo":(139.7,35.7),"Osaka":(135.5,34.7),"Taipei":(121.6,25),"Hong Kong":(114.2,22.3),"Bangkok":(100.5,13.8),"Ho Chi Minh City":(106.7,10.8),"Manila":(121,14.6),"Jakarta":(106.8,-6.2),"Sydney":(151.2,-33.9)
-}
-# Anchor the outer frame and unpopulated land. Points are schematic, not navigation coordinates.
-extra=[
-(-180,83,-240,-20),(-180,0,-240,490),(-180,-60,-240,980),(180,83,2140,-20),(180,0,2140,490),(180,-60,2140,980),
-(-135,75,125,0),(-100,75,300,0),(-45,75,555,0),(-20,75,680,0),(40,75,1120,0),(100,75,1540,0),(150,75,1900,0),
-(-75,-55,235,940),(-30,0,580,510),(-5,-35,700,930),(20,-35,865,930),(50,-35,1070,930),(115,-35,1480,880),(114,-22,1460,815),(131,-11,1680,780),(142.5,-10.7,1830,775),(140,-5,1775,700),(114,-8,1635,722),(160,-45,1920,925),
-]
-def project(sm):
- a=np.array([geo[k] for k in nodes]+[(lon,lat) for lon,lat,x,y in extra])/np.array([180,90])
- b=np.array(list(nodes.values())+[(x,y) for lon,lat,x,y in extra])
- return RBFInterpolator(a,b,smoothing=sm,kernel='thin_plate_spline')
-def rings():
- for f in data['features']:
-  g=f['geometry']; pols=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
-  for p in pols:
-   if max(x[1] for x in p[0])<-60:continue
-   yield p
-def warped(sm):
- r=project(sm)
- for p in rings():
-  yield [r(np.array(ring)/np.array([180,90])) for ring in p]
+
+ROOT = Path(__file__).resolve().parents[1]
+# Both coastlines and city anchors use these same projection constants.
+WIDTH, HEIGHT = 2400, 1000
+SCALE, LEFT, TOP, NORTH = 6.5, 30, 20, 84
+
+
+def project(ring):
+    points = np.asarray(ring)
+    return np.column_stack((
+        LEFT + (points[:, 0] + 180) * SCALE,
+        TOP + (NORTH - points[:, 1]) * SCALE,
+    ))
+
 
 def simplify(points, tolerance=1.1):
-    """Ramer–Douglas–Peucker simplification in schematic pixel coordinates."""
-    if len(points)<3:
+    """Ramer–Douglas–Peucker simplification in projected pixel coordinates."""
+    if len(points) < 3:
         return points
-    a,b=points[0],points[-1]
-    delta=b-a
-    length=np.dot(delta,delta)
-    t=np.clip((points-a)@delta/length,0,1) if length else np.zeros(len(points))
-    distances=np.linalg.norm(points-(a+t[:,None]*delta),axis=1)
-    i=int(np.argmax(distances))
-    if distances[i]<=tolerance:
-        return points[[0,-1]]
-    return np.concatenate([simplify(points[:i+1],tolerance)[:-1],simplify(points[i:],tolerance)])
+    a, b = points[0], points[-1]
+    delta = b - a
+    length = np.dot(delta, delta)
+    t = np.clip((points - a) @ delta / length, 0, 1) if length else np.zeros(len(points))
+    distances = np.linalg.norm(points - (a + t[:, None] * delta), axis=1)
+    i = int(np.argmax(distances))
+    if distances[i] <= tolerance:
+        return points[[0, -1]]
+    return np.concatenate([simplify(points[:i+1], tolerance)[:-1], simplify(points[i:], tolerance)])
+
 
 def path_ring(ring):
-    pts=simplify(ring)
-    if len(pts)<4:
+    pts = simplify(project(ring))
+    if len(pts) < 4:
         return ""
-    # Closed integer paths compress well and keep the app independent of GIS code.
-    pts=np.rint(pts[:-1]).astype(int)
-    if len(set(map(tuple,pts)))<3:
+    pts = np.rint(pts[:-1]).astype(int)
+    if len(set(map(tuple, pts))) < 3:
         return ""
-    return "M"+"L".join(f"{x} {y}" for x,y in pts)+"Z"
+    return "M" + "L".join(f"{x} {y}" for x, y in pts) + "Z"
 
-paths=["".join(path_ring(ring) for ring in polygon) for polygon in warped(.0005)]
-paths=[p for p in paths if p]
-out=root/"src/worldOutline.ts"
-out.write_text("// Generated by scripts/generate_world_outline.py from public-domain Natural Earth 110m land.\n"
-               "// Warped to the schematic city network; not geographically accurate.\n"
-               "export const WORLD_OUTLINE_SOURCE = \"https://www.naturalearthdata.com/\";\n"
-               "export const WORLD_OUTLINE_PATHS: readonly string[] = "+json.dumps(paths,indent=2)+";\n",encoding="utf-8")
+
+def main():
+    data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    paths = []
+    for feature in data["features"]:
+        geometry = feature["geometry"]
+        polygons = [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]
+        for polygon in polygons:
+            if max(point[1] for point in polygon[0]) < -60:
+                continue
+            path = "".join(path_ring(ring) for ring in polygon)
+            if path:
+                paths.append(path)
+    out = ROOT / "src/worldOutline.ts"
+    out.write_text(
+        "// Generated from public-domain Natural Earth 110m land.\n"
+        "// Consistent equirectangular projection; no local geographic warping.\n"
+        f"export const MAP_WIDTH={WIDTH},MAP_HEIGHT={HEIGHT},MAP_SCALE={SCALE},MAP_LEFT={LEFT},MAP_TOP={TOP},MAP_NORTH={NORTH};\n"
+        'export const WORLD_OUTLINE_SOURCE = "https://www.naturalearthdata.com/";\n'
+        "export const WORLD_OUTLINE_PATHS: readonly string[] = " + json.dumps(paths, indent=2) + ";\n",
+        encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    main()
