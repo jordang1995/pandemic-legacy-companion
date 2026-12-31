@@ -9,6 +9,7 @@ import * as R from "./boardState";
 import type { LossSettings } from "./loss";
 import * as T from "./actions";
 import * as M from "./gameRules";
+import {validateCharacterModifiers,type CharacterModifierEntry} from "./characterModifiers";
 import {moveHeldCard} from "./handState";
 import { validNotificationSettings, type NotificationSettings } from "./notificationSettings";
 import { validateConnections, type CityConnection } from "./connections";
@@ -38,6 +39,7 @@ export type Config = {
   handLimit?: number;
   actionsPerTurn?: number;
   movementSettings?: M.MovementSettings;
+  characterModifiers?: CharacterModifierEntry[];
   infectionMode?: "physical" | "digital";
   playerMode?: "physical" | "digital";
   cubeSettings?: B.CubeSettings;
@@ -174,6 +176,7 @@ export function validateConfig(c: Config): void {
   assert(c.objectiveSettings===undefined||O.validObjectives(c.objectiveSettings),"Invalid objective settings.");
   T.validateActionsPerTurn(c.actionsPerTurn);
   M.validateMovementSettings(c.movementSettings);
+  validateCharacterModifiers(c.characterModifiers,c.actionsPerTurn??T.DEFAULT_ACTIONS_PER_TURN);
   assert(c.notifications === undefined || validNotificationSettings(c.notifications), "Invalid notification settings.");
   assert(c.autoInfectionDraws === undefined || typeof c.autoInfectionDraws === "boolean", "Invalid automatic infection setting.");
   const loss = c.lossSettings;
@@ -1415,6 +1418,7 @@ export function check(g: Game) {
   O.validateObjectiveState(g);
   T.validateActionBudget(g);
   M.validateMovementSettings(g.config.movementSettings);
+  validateCharacterModifiers(g.config.characterModifiers,g.config.actionsPerTurn??T.DEFAULT_ACTIONS_PER_TURN);
   M.validateLastMovement(g);
   if(g.campaign!==undefined)validateLink(g.campaign);
   B.validateCubeTracker(g);

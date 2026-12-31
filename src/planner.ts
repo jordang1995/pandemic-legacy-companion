@@ -6,7 +6,7 @@ import * as T from "./actions";
 import * as B from "./cubes";
 import * as H from "./buildings";
 import {moveHeldCard} from "./handState";
-import {movementSettings,movablePlayers,movementOptions,buildOptions,cureOptions,
+import {requiresCureStation,movablePlayers,movementOptions,buildOptions,cureOptions,
   cureCardsRequired,shareOptions,treatmentAfter,medicArrivalPreview,
   type MovementStep,type BuildOption,type Share,type Treatment} from "./gameRules";
 
@@ -80,7 +80,7 @@ const goals:Record<ActionGoal,GoalSpec>={
       g.hands.flat().filter(id=>g.config.cities.some(c=>c.id===id&&c.color===color)).length>=cureCardsRequired(g,player,color)),
     *finish(ctx,state,view){
       yield* cures(view,ctx.player,[]);
-      if(state.cost+2<=ctx.remaining&&movementSettings(ctx.game).cureRequiresStation!==false){
+      if(state.cost+2<=ctx.remaining&&requiresCureStation(ctx.game,ctx.player)){
         for(const option of buildOptions(view,ctx.player))yield* cures(projectBuild(view,option),ctx.player,[buildStep(option)]);
       }
     }},

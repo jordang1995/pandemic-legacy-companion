@@ -6,6 +6,7 @@ import * as T from "./actions";
 import * as H from "./buildings";
 import * as R from "./boardState";
 import * as B from "./cubes";
+import {modifiersFor} from "./characterModifiers";
 import {neighbors} from "./connections";
 
 export const MOVEMENT_METHODS = ["road","direct","charter","shuttle","rendezvous"] as const;
@@ -42,8 +43,7 @@ export type Treatment={color:E.Color;before:number;after:number};
 export type Share={giver:number;receiver:number;card:string;city:string};
 export type CureRemoval={city:string;count:number};
 export type MovementResult={cureColor?:E.Color;cureRemovals?:CureRemoval[];cureManualMedicCities?:string[];share?:Share;treatment?:Treatment;eradicated?:E.Color[];method:TravelMethod;relocateFrom?:string;player:number;from:string;to:string;cards:string[];removed:{color:E.Color;count:number}[];checkMedic:boolean};
-const role=(g:E.Game,p:number,name:string)=>E.getCharacterAssignments(g)[p]?.trim().toLowerCase()===name;
-export function canDirectPawns(g:E.Game){return !!g.guide&&movementSettings(g).dispatcher&&role(g,g.guide.player,"dispatcher");}
+export function canDirectPawns(g:E.Game){return !!g.guide&&!!modifiersFor(g,g.guide.player).directOtherPawns;}
 export function movablePlayers(g:E.Game):number[]{
   if(!g.guide)return [];
   return canDirectPawns(g)?g.config.players.map((_,i)=>i):[g.guide.player];
@@ -51,7 +51,7 @@ export function movablePlayers(g:E.Game):number[]{
 /** Character and card predicates are also used by the UI and planner. */
 export function canShareAnyCityCard(g:E.Game,giver:number) {
   const rules=movementSettings(g);
-  return rules.shareRequiresCityCard===false||(rules.researcherShareAny!==false&&role(g,giver,"researcher"));
+  return rules.shareRequiresCityCard===false||!!modifiersFor(g,giver).shareAnyCityCard;
 }
 export function heldCityCards(g:E.Game,player:number,color?:E.Color):string[] {
   return (g.hands[player]??[]).filter(id=>g.config.cities.some(c=>c.id===id&&(color===undefined||c.color===color)));
@@ -66,7 +66,7 @@ export function discardCards(g:E.Game,player:number,cards:string[]) {
 /** Preview and execution share precisely the same automatic arrival rule.
  * Unknown/untracked cube or disease state stays a physical-board reminder. */
 export function medicArrivalPreview(g:E.Game,player:number,city:string) {
-  const medic=movementSettings(g).medicArrival&&role(g,player,"medic");
+  const medic=!!modifiersFor(g,player).removeCuredOnArrival;
   const reliable=B.reliableCubes(g);
   const checkMedic=medic&&(!reliable||!g.boardState||E.COLORS.some(c=>g.boardState!.diseases[c]===null));
   const removed=medic&&reliable?E.COLORS.flatMap(color=>{
@@ -123,7 +123,7 @@ export function movementOptions(g:E.Game,player:number):MovementOption[]{
       // An out-of-date station observation must not make a closed city usable.
       if(station(from)&&station(city.id))add("shuttle",city.id);
     }
-    if(canDirectPawns(g)&&g.boardState!.locations.some((id,i)=>i!==player&&id===city.id))add("rendezvous",city.id);
+    if(modifiersFor(g,actor).rendezvous&&g.boardState!.locations.some((id,i)=>i!==player&&id===city.id))add("rendezvous",city.id);
   }
   return options;
 }
@@ -142,6 +142,8 @@ export function applyMovement(g:E.Game,choice:Pick<MovementOption,"method"|"play
 /** Ordinary construction uses the active pawn and the recorded station pool.
  * Other building types remain manual until their actual rules are supplied. */
 export type BuildOption={method:"build";player:number;from:string;to:string;cost:1;cardCount:number;eligibleCards:string[];relocateFrom?:string};
+export const requiresBuildCityCard=(g:E.Game,player:number)=>movementSettings(g).buildRequiresCityCard!==false&&!modifiersFor(g,player).buildWithoutCityCard;
+export const requiresCureStation=(g:E.Game,player:number)=>movementSettings(g).cureRequiresStation!==false&&!modifiersFor(g,player).cureWithoutStation;
 export function buildOptions(g:E.Game,player:number):BuildOption[]{
   if(g.guide?.player!==player)return [];
   const city=g.boardState?.locations[player];
@@ -149,7 +151,7 @@ export function buildOptions(g:E.Game,player:number):BuildOption[]{
   const settings=movementSettings(g),panic=g.boardState!.panic[city];
   const threshold=settings.buildBlockAt??2;
   if(threshold!==0&&(panic===null||panic===undefined||panic>=threshold))return [];
-  const cards=settings.buildRequiresCityCard!==false?[city]:[];
+  const cards=requiresBuildCityCard(g,player)?[city]:[];
   if(cards.some(id=>!g.hands[player].includes(id)))return [];
   const option:BuildOption={method:"build",player,from:city,to:city,cost:1,cardCount:cards.length,eligibleCards:cards};
   return H.availableCount(g,H.RESEARCH_STATION)>0?[option]:H.buildingOrigins(g,H.RESEARCH_STATION,city).map(relocateFrom=>({...option,relocateFrom}));
@@ -172,7 +174,7 @@ function eradicationReceipt(g:E.Game,curedBefore:E.Color[]){
 export function treatmentAfter(g:E.Game,player:number,color:E.Color,before:number):number|undefined{
   const status=g.boardState?.diseases[color],settings=movementSettings(g);
   if(status==null||status==="eradicated"||before<=0)return undefined;
-  return (status==="cured"&&settings.treatCuredAll!==false)||(role(g,player,"medic")&&settings.treatMedicAll!==false)?0:Math.max(0,before-(settings.treatCubesPerAction??1));
+  return (status==="cured"&&settings.treatCuredAll!==false)||modifiersFor(g,player).treatAll?0:Math.max(0,before-(settings.treatCubesPerAction??1));
 }
 export function applyTreat(g:E.Game,step:MovementStep){
   E.assert(T.canRecordActions(g)&&B.reliableCubes(g),"Treatment requires verified cube counts during the active action phase.");
@@ -214,11 +216,11 @@ export function applyShare(g:E.Game,step:MovementStep,permission=false){
  * including cards received in earlier steps of a combined plan. */
 export function cureCardsRequired(g:E.Game,player:number,color:E.Color){
   const rules=movementSettings(g);
-  return Math.max(1,(rules.cureCardsByColor?.[color]??rules.cureCardsRequired??5)-(role(g,player,"scientist")?(rules.scientistCureDiscount??1):0));
+  return Math.max(1,(rules.cureCardsByColor?.[color]??rules.cureCardsRequired??5)-(modifiersFor(g,player).cureCardDiscount??0));
 }
 export function cureOptions(g:E.Game,player:number){
   const city=g.boardState?.locations[player];
-  if(g.guide?.player!==player||!city||(movementSettings(g).cureRequiresStation!==false&&H.buildingCount(g,H.RESEARCH_STATION,city)===0))return [];
+  if(g.guide?.player!==player||!city||(requiresCureStation(g,player)&&H.buildingCount(g,H.RESEARCH_STATION,city)===0))return [];
   return E.COLORS.flatMap(color=>{
     if(g.boardState!.diseases[color]!=="uncured")return [];
     const cardCount=cureCardsRequired(g,player,color);
@@ -229,7 +231,7 @@ export function cureOptions(g:E.Game,player:number){
 /** Cure marker and automatic removal at any Medic's recorded location. */
 export function discoverCure(g:E.Game,color:E.Color) {
   const curedBefore=[...E.COLORS.filter(c=>g.boardState!.diseases[c]==="cured"),color];
-  const medicCities=movementSettings(g).medicCureRemoval!==false?[...new Set(g.boardState!.locations.flatMap((id,p)=>id&&role(g,p,"medic")?[id]:[]))]:[];
+  const medicCities=[...new Set(g.boardState!.locations.flatMap((id,p)=>id&&modifiersFor(g,p).removeOnCure?[id]:[]))];
   const cureRemovals:CureRemoval[]=[];
   R.setDiseaseState(g,color,"cured");
   const reliable=B.reliableCubes(g);

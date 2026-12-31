@@ -77,6 +77,14 @@ The **Configuration** tab is available before and during setup and active tracki
 
 Deck modes, cube quantities, building types, building pools and starting building placements, funding, fixed event selections, initial infection counts, starting-hand sizes by player count, infection rates, hand limit, available role and event catalogues, special notes, extra setup tasks and loss conditions belong to configuration. Player names/count, actual character assignments and turn order are per-game choices.
 
+### Character abilities
+
+In Configuration → Character abilities, choose any available or manually added role and assign supported modifiers. Existing profiles and saved games inherit their previous Dispatcher, Medic, Researcher and Scientist settings until explicitly overridden. Resetting an individual role restores those inherited settings, not the rest of the profile.
+
+Modifiers cover pawn control, rendezvous movement, unrestricted sharing by the giver, arrival and cure-triggered cube removal, full-color treatment, and cure card discounts. Additional actions, building without the city card and curing without a station can also be configured for a role, but are not automatically assigned to any additional named character. The planner and action executor use the same resolver; profile saving, backup and active-game snapshots retain definitions. Character assignment remains a setup choice.
+
+Unrepresented abilities (including infection prevention, special once-per-turn actions, and campaign-specific upgrades) remain manual. Add new modifier types once their actual requirements are known; no unrevealed abilities are inferred.
+
 ## Campaigns
 
 **Campaign** is independent of a configuration profile and the single live game. Create a named campaign or select Practice game (no campaign). A new campaign starts in January, attempt 1, with funding 4 and the selected profile's initial city panic copied once. Edit its month, attempt, completion, funding and permanent panic before starting a game. The selected profile still supplies general rules and components. If its event catalogue or panic limit cannot accommodate the campaign, setup explains the incompatibility instead of silently reducing permanent values.
@@ -220,7 +228,8 @@ Automatic victory is opt-in: choose a positive total of completed objectives, in
 
 - React, TypeScript, Vite and Vitest; responsive CSS without external assets.
 - `src/engine.ts`: observations, optional persisted digital infection deck, card conservation validation, exact probabilities, undo and save migration.
-- `src/gameRules.ts`: action eligibility, character rules, card payments and atomic action effects/receipts shared by the planner and event handlers.
+- `src/gameRules.ts`: action eligibility, card payments and atomic action effects/receipts shared by the planner and event handlers.
+- `src/characterModifiers.ts`: character-specific modifier resolution, compatibility and validation; `CharacterModifierEditor.tsx` edits definitions in saved profiles.
 - `src/planner.ts`: shared bounded search for travel, build, treat, share and cure; goal-specific completions use one action/card/effect comparison and search budget.
 - `src/movement.ts`: public action API and sequential execution through the atomic rules.
 - `src/handState.ts`: shared card transfer primitive for live and projected hands.

@@ -32,6 +32,7 @@ import * as BK from "./backup";
 import * as T from "./actions";
 import { ActionBudgetPanel } from "./ActionBudgetPanel";
 import {MovementPanel} from "./MovementPanel";
+import {CharacterModifierEditor} from "./CharacterModifierEditor";
 import {defaultMovementSettings} from "./gameRules";
 import { defaultStartingHands } from "./configuration";
 import {
@@ -247,6 +248,7 @@ function ConfigurationForm({
     handLimit: configuration.handLimit,
     actionsPerTurn: configuration.actionsPerTurn ?? T.DEFAULT_ACTIONS_PER_TURN,
     movementSettings: configuration.movementSettings??defaultMovementSettings(),
+    characterModifiers: configuration.characterModifiers??[],
     infectionMode: configuration.infectionMode ?? "digital",
     playerMode: configuration.playerMode ?? "digital",
     setupRandomization:
@@ -298,6 +300,7 @@ function ConfigurationForm({
     handLimit: form.handLimit,
     actionsPerTurn: form.actionsPerTurn,
     movementSettings: form.movementSettings,
+    characterModifiers: form.characterModifiers,
     infectionMode: form.infectionMode,
     playerMode: form.playerMode,
     cubeSettings: form.cubeSettings,
@@ -327,6 +330,7 @@ function ConfigurationForm({
       handLimit: c.handLimit,
       actionsPerTurn: c.actionsPerTurn ?? T.DEFAULT_ACTIONS_PER_TURN,
       movementSettings: c.movementSettings??defaultMovementSettings(),
+      characterModifiers: c.characterModifiers??[],
       infectionMode: c.infectionMode ?? "digital",
       playerMode: c.playerMode ?? "digital",
       setupRandomization: c.setupRandomization ?? defaultSetupRandomization(),
@@ -511,31 +515,25 @@ function ConfigurationForm({
                 {([["flightBlockAt","Block flights at panic"],["roadCardAt","First road card at panic"],["roadSecondCardAt","Second road card at panic"],["buildBlockAt","Block construction at panic"]] as const).map(([key,label])=><label key={key}>{label}<input type="number" min={0} max={99} value={form.movementSettings[key]??2} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,[key]:Number(e.target.value)}}))}/></label>)}
               </div>
               <label className="check"><input type="checkbox" checked={form.movementSettings.buildRequiresCityCard!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,buildRequiresCityCard:e.target.checked}}))}/> Construction requires the current city card</label>
-              <label className="check"><input type="checkbox" checked={form.movementSettings.dispatcher} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,dispatcher:e.target.checked}}))}/> Enable Dispatcher movement options</label>
-              <label className="check"><input type="checkbox" checked={form.movementSettings.medicArrival} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,medicArrival:e.target.checked}}))}/> Track automatic Medic cube removal on movement</label>
             </details>
             <details className="advanced-options">
               <summary>Treatment rules</summary>
               <label>Cubes removed per ordinary treatment<input type="number" min={1} max={99} value={form.movementSettings.treatCubesPerAction??1} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,treatCubesPerAction:Number(e.target.value)}}))}/></label>
               <label className="check"><input type="checkbox" checked={form.movementSettings.treatCuredAll!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,treatCuredAll:e.target.checked}}))}/> Cured disease treatment removes all cubes of the chosen color</label>
-              <label className="check"><input type="checkbox" checked={form.movementSettings.treatMedicAll!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,treatMedicAll:e.target.checked}}))}/> Medic treatment removes all cubes of the chosen color</label>
             </details>
             <details className="advanced-options">
               <summary>Card sharing rules</summary>
               <label className="check"><input type="checkbox" checked={form.movementSettings.shareRequiresCityCard!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,shareRequiresCityCard:e.target.checked}}))}/> Share only the card matching the meeting city</label>
-              <label className="check"><input type="checkbox" checked={form.movementSettings.researcherShareAny!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,researcherShareAny:e.target.checked}}))}/> Researcher can give any city card</label>
             </details>
             <details className="advanced-options">
               <summary>Cure rules</summary>
               <div className="configuration-rule-numbers">
                 <label>Cards required for a cure<input type="number" min={1} max={99} value={form.movementSettings.cureCardsRequired??5} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,cureCardsRequired:Number(e.target.value)}}))}/></label>
-                <label>Scientist card discount<input type="number" min={0} max={99} value={form.movementSettings.scientistCureDiscount??1} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,scientistCureDiscount:Number(e.target.value)}}))}/></label>
               </div>
               <label className="check"><input type="checkbox" checked={form.movementSettings.cureRequiresStation!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,cureRequiresStation:e.target.checked}}))}/> Curing requires a research station</label>
-              <label className="check"><input type="checkbox" checked={form.movementSettings.medicCureRemoval!==false} onChange={e=>setForm(f=>({...f,movementSettings:{...f.movementSettings,medicCureRemoval:e.target.checked}}))}/> Automatically remove newly cured cubes at Medic locations</label>
               <h3>Optional disease-specific card requirements</h3>
               <div className="configuration-rule-numbers">{E.COLORS.map(color=><label key={color}>{color}<input type="number" min={1} max={99} placeholder={String(form.movementSettings.cureCardsRequired??5)} value={form.movementSettings.cureCardsByColor?.[color]??""} onChange={e=>{const value=e.target.value;setForm(f=>{const overrides={...f.movementSettings.cureCardsByColor};if(value==="")delete overrides[color];else overrides[color]=Number(value);return {...f,movementSettings:{...f.movementSettings,cureCardsByColor:overrides}};});}}/></label>)}</div>
-              <p className="muted">Leave a color blank to use the default requirement. Scientist discount still applies (minimum one card).</p>
+              <p className="muted">Leave a color blank to use the default requirement. Character card discounts still apply (minimum one card).</p>
             </details>
             <h3>Starting cards per player</h3>
             <div className="configuration-rule-numbers">
@@ -784,6 +782,7 @@ function ConfigurationForm({
             </details>
           </section>
         </div>
+        <CharacterModifierEditor catalogue={form.characterCatalogue} entries={form.characterModifiers} rules={form.movementSettings} baseActions={form.actionsPerTurn} onChange={characterModifiers=>setForm(f=>({...f,characterModifiers}))}/>
         <div className="configuration-save">
           {error && (
             <p className="error" role="alert">

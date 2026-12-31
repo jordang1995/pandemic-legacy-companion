@@ -1,5 +1,6 @@
 // A turn's observed action budget. Explicit tracked actions can use the same
 // cost reservation and mutation path as the temporary manual counter.
+import {modifiersFor} from "./characterModifiers";
 import type { Game } from "./engine";
 import { assertCubeReady } from "./cubes";
 import { outcome } from "./objectives";
@@ -11,7 +12,7 @@ const validCount = (n:unknown):n is number => Number.isSafeInteger(n) && Number(
 function requireValid(condition:unknown,message:string):asserts condition {
   if(!condition)throw Error(message);
 }
-export const baseActions = (g:Game) => g.config.actionsPerTurn ?? DEFAULT_ACTIONS_PER_TURN;
+export const baseActions = (g:Game) => (g.config.actionsPerTurn ?? DEFAULT_ACTIONS_PER_TURN)+(g.guide?modifiersFor(g,g.guide.player).extraActions??0:0);
 export function validateActionsPerTurn(value:unknown) {
   requireValid(value===undefined||validCount(value),"Enter a whole number of actions per turn between 0 and 999.");
 }

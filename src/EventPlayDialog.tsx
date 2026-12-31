@@ -90,8 +90,8 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
     {trackedAirlift&&<>
       <div className="selectable board-state-choices" role="group" aria-label="Pawn to move">{g.config.players.map((name,i)=><button key={i} type="button" aria-pressed={movePlayer===i} onClick={()=>{setMovePlayer(i);setMoveCity("");}}>{name}</button>)}</div>
       {movePlayer!==undefined&&<BuildingCityPicker label="Destination city" cities={g.config.cities.filter(c=>c.id!==g.boardState!.locations[movePlayer])} value={moveCity} onChange={setMoveCity}/>}
-      {arrival&&arrival.removed.length>0&&<p className="notice">Medic arrival: remove {arrival.removed.map(r=>r.count+" "+r.color.toLowerCase()+" cube"+(r.count===1?"":"s")).join(", ")} from the destination.</p>}
-      {arrival?.checkMedic&&<p className="notice">Check the Medic's physical arrival effect; some cube counts or disease states are untracked.</p>}
+      {arrival&&arrival.removed.length>0&&<p className="notice">{E.getCharacterAssignments(g)[movePlayer!]??"Automatic"} arrival: remove {arrival.removed.map(r=>r.count+" "+r.color.toLowerCase()+" cube"+(r.count===1?"":"s")).join(", ")} from the destination.</p>}
+      {arrival?.checkMedic&&<p className="notice">Check the character's physical arrival effect; some cube counts or disease states are untracked.</p>}
     </>}
     {trackedGrant&&grantType&&<>
       <div className="section-head"><h3>{grantType.name} pool</h3><span className="pill">{grantPool} / {grantType.supply} available</span></div>

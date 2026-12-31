@@ -1,0 +1,32 @@
+// @vitest-environment jsdom
+import React from "react";
+import {afterEach,it,expect} from "vitest";
+import {cleanup,fireEvent,render,screen,within} from "@testing-library/react";
+import {App} from "./main";
+import * as P from "./profiles";
+import * as E from "./engine";
+afterEach(()=>{cleanup();localStorage.clear();});
+it("edits a character independently of the catalogue, persists to a profile, and snapshots into a new game",()=>{
+  const app=render(<App/>);
+  const click=(name:string)=>fireEvent.click(screen.getByRole("button",{name}));
+  click("Configuration");
+  const choose=(name:string)=>fireEvent.click(within(screen.getByRole("group",{name:"Character to configure"})).getByRole("button",{name}));
+  choose("Medic");
+  const treat=screen.getByLabelText("Remove all cubes of the chosen color when treating") as HTMLInputElement;
+  expect(treat.checked).toBe(true);
+  fireEvent.click(treat);
+  fireEvent.change(screen.getByLabelText("Additional actions per turn"),{target:{value:1}});
+  fireEvent.change(screen.getByLabelText("New profile name"),{target:{value:"Modifier test"}});
+  click("Save as new profile");
+  const profile=P.activeProfile(JSON.parse(localStorage.getItem(P.PROFILES_KEY)!));
+  expect(profile.configuration.characterModifiers).toMatchObject([{character:"Medic",modifiers:{treatAll:false,extraActions:1}}]);
+  click("Game flow");click("Begin setup");
+  const before=E.restore(localStorage.getItem(E.STORAGE_KEY)!);
+  expect(before.game.config.characterModifiers).toEqual(profile.configuration.characterModifiers);
+  app.unmount();render(<App/>);click("Configuration");choose("Medic");
+  expect((screen.getByLabelText("Remove all cubes of the chosen color when treating") as HTMLInputElement).checked).toBe(false);
+  click("Reset to inherited abilities");
+  expect((screen.getByLabelText("Remove all cubes of the chosen color when treating") as HTMLInputElement).checked).toBe(true);
+  click("Save configuration");
+  expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!)).toEqual(before);
+});
