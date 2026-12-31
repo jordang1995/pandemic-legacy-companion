@@ -1,5 +1,6 @@
 // Alerts are evaluated from public observations only, never concealed deck order.
 // Definitions and acknowledgement progress are separate from deck undo snapshots.
+import * as O from "./objectives";
 import type { Game } from "./engine";
 import {lossReasons,systemFact,validTrigger,matchesTrigger,type Trigger} from "./conditions";
 // Compatibility for existing alert definitions, UI and callers.
@@ -104,7 +105,7 @@ export function systemDefinitions(settings?: NotificationSettings, g?: Game): Ac
   const preferences = notificationSettings(settings);
   return systemKeys.map(key => {
     const pref = preferences[key];
-    const details = key === "loss" && g ? lossReasons(g).join("\n") : "";
+    const details = key === "loss" && g ? lossReasons(g).join("\n") : key==="win"&&g? O.settings(g).objectives.filter(o=>O.objectiveComplete(g,o)).map(o=>o.title).join("\n"):"";
     return {
       source: "system",
       definition: {
@@ -116,15 +117,23 @@ export function systemDefinitions(settings?: NotificationSettings, g?: Game): Ac
     };
   });
 }
+export function objectiveDefinitions(g:Game):ActiveAlert[] {
+  const pref=notificationSettings(g.config.notifications).objective;
+  return O.settings(g).objectives.filter(o=>o.notify).map(o=>({source:"system",definition:{
+    id:"objective:"+o.id,title:pref.title,message:o.title+"\n\n"+pref.message,
+    trigger:{kind:"all",conditions:[{kind:"objective-complete",id:o.id}]},
+  }}));
+}
 function enabledSystemAlerts(g?: Game): ActiveAlert[] {
   if (!g) return [];
   const settings = notificationSettings(g.config.notifications);
-  return systemDefinitions(settings, g).filter(a => {
+  const base=systemDefinitions(settings, g).filter(a => {
     const key = a.definition.id as SystemNotificationKey;
     // A loss notification already explains why play must stop. Avoid a second
     // acknowledgement for reconciliation caused by the same loss.
-    return settings[key].enabled && !(key === "reconciliation" && settings.loss.enabled && systemFact("loss",g));
+    return key!=="objective" && settings[key].enabled && !(key === "reconciliation" && settings.loss.enabled && systemFact("loss",g));
   });
+  return [...base,...(settings.objective.enabled?objectiveDefinitions(g):[])];
 }
 /** System acknowledgements last for one uninterrupted occurrence. The
  * campaign and custom progress are deliberately not rewound with the game. */
@@ -154,6 +163,10 @@ export function pendingAlerts(
   return all.filter((alert) => {
     if (acknowledged(store, alert)) return false;
     const { trigger, id } = alert.definition;
+    if(g&&alert.source==="system"&&id.startsWith("objective:")){
+      const outcome=O.outcome(g),pref=notificationSettings(g.config.notifications);
+      if(outcome==="win"&&pref.win.enabled||outcome==="loss")return false;
+    }
     if (progressFor(store, alert.source).manual.includes(id)) return true;
     return matchesTrigger(trigger,g);
   });

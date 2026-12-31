@@ -51,6 +51,7 @@ const CONDITION_TYPES = [
 ] as const;
 function initialCondition(kind: Q.Condition["kind"]): Q.Condition {
   switch (kind) {
+    case "objective-complete": return {kind,id:""};
     case "fact": return {kind,value:"loss"};
     case "stage":
       return { kind, value: "setup" };
@@ -80,6 +81,7 @@ function ConditionEditor({
   cardNames,
   cityNames,
   buildingNames,
+  objectiveMode,
 }: {
   condition: Q.Condition;
   onChange: (condition: Q.Condition) => void;
@@ -88,6 +90,7 @@ function ConditionEditor({
   cardNames: readonly string[];
   cityNames: readonly string[];
   buildingNames?: readonly string[];
+  objectiveMode?:boolean;
 }) {
   return (
     <fieldset className="alert-condition">
@@ -99,7 +102,7 @@ function ConditionEditor({
         onChange={(kind) => onChange(initialCondition(kind))}
       />
       {c.kind === "fact" ? (
-        <Choices label="Game condition" options={systemKeys.map(key => [key,SYSTEM_NOTIFICATIONS[key].label] as const)} value={c.value} onChange={value => onChange({...c,value})} />
+        <Choices label="Game condition" options={systemKeys.filter(key=>!objectiveMode||!["win","objective"].includes(key)).map(key => [key,SYSTEM_NOTIFICATIONS[key].label] as const)} value={c.value} onChange={value => onChange({...c,value})} />
       ) : c.kind === "stage" ? (
         <Choices
           label="Game stage"
@@ -247,7 +250,7 @@ function ConditionEditor({
             />
           </label>
         </>
-      ) : (
+      ) : c.kind==="objective-complete" ? <p>Objective completion</p> : (
         <>
           <label>
             Tracked value
@@ -260,7 +263,7 @@ function ConditionEditor({
                 })
               }
             >
-              {Object.entries(Q.METRICS).map(([key, metric]) => (
+              {Object.entries(Q.METRICS).filter(([key])=>!objectiveMode||key!=="completedObjectives").map(([key, metric]) => (
                 <option key={key} value={key}>
                   {metric.label}
                 </option>
@@ -306,12 +309,13 @@ export function triggerFromDraft({mode,conditions}:TriggerDraft):Q.Trigger {
   return mode==="manual"?{kind:mode}:{kind:mode,conditions};
 }
 
-export function TriggerEditor({draft,onChange,cardNames,cityNames,buildingNames}:{
+export function TriggerEditor({draft,onChange,cardNames,cityNames,buildingNames,objectiveMode}:{
   draft:TriggerDraft;
   onChange:(next:TriggerDraft)=>void;
   cardNames:readonly string[];
   cityNames:readonly string[];
   buildingNames?:readonly string[];
+  objectiveMode?:boolean;
 }) {
   const {mode,conditions}=draft;
   return <>
@@ -342,6 +346,7 @@ export function TriggerEditor({draft,onChange,cardNames,cityNames,buildingNames}
               cardNames={cardNames}
               cityNames={cityNames}
               buildingNames={buildingNames}
+              objectiveMode={objectiveMode}
               onChange={(value) =>
                 onChange({...draft,conditions:conditions.map((c,i)=>i===index?value:c)})
               }

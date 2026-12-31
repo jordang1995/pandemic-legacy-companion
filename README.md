@@ -208,6 +208,14 @@ Undo restores the complete previous state, including both decks, hands, known or
 
 A single game and its full undo history are saved in localStorage. The version 2 save format retains one complete current game and compact reverse changes for every recorded action, without a history limit or loss of deck order. Version 1 snapshot saves are still accepted and automatically rewritten in the compact format after a successful restore. In-memory game snapshots remain independent. Only use one tab for recording to avoid independent tabs overwriting the save. Clearing site data, switching origins, changing browser profiles, or private browsing may lose access to the save. Storage failures are reported, and unreadable saves are not overwritten without confirmation.
 
+## Objectives and victory
+
+Use **Configuration → Objectives & victory** for reusable profile definitions. A campaign can inherit that list or save its own list in **Campaign → Campaign objectives** before starting a game. The **Objectives** tab is available throughout setup and play for current-game changes; these are undoable and never overwrite a profile or campaign catalogue. No campaign objectives or victory rule are preloaded. Add only the conditions you have actually revealed.
+
+An objective can be manual or use all/any conditions from the shared trigger editor. Mark manual objectives complete or incomplete in the live objective list. Automatic status follows the current recorded observations, including corrections and Undo; an unknown observation does not count as a match. The game flow shows progress and current numeric observations. Each objective can be mandatory or optional, and can independently request a completion popup.
+
+Automatic victory is opt-in: choose a positive total of completed objectives, including all mandatory objectives. The tracker stops draws, actions and events when those conditions hold. A simultaneous loss takes precedence; detection waits for setup, an unfinished paired draw, pending epidemics/events and board reconciliation to finish. Completion and victory use the shared notification queue and configurable wording. On a linked campaign, acknowledgement leads into the existing review with victory preselected. Confirm the result before saving permanent changes. Campaign history records each game's objective results; the definitions remain available in the next game, and manual completion resets. The whole-game backup includes definitions, completion state and undo history.
+
 ## Implementation and tests
 
 - React, TypeScript, Vite and Vitest; responsive CSS without external assets.
@@ -228,6 +236,8 @@ A single game and its full undo history are saved in localStorage. The version 2
 - `src/conditions.ts`, `src/TriggerEditor.tsx`: shared observation catalogue, validated all/any/manual triggers, reusable condition editor and configurable loss rules. Unknown observations never satisfy numeric comparisons. Recorded outbreaks (including unresolved batches), failed cube placements and required player-card shortages are available as separate metrics.
 - `src/loss.ts`: compatibility API for the shared loss rules; outbreak resolution and game-over detection use the same board-scoped checks.
 - `src/alerts.ts`, `src/campaignAlerts.ts`, `src/AlertPanel.tsx`: alert delivery, permanent revealed-only catalogue, independent persistence and acknowledgement UI. Saved triggers retain their existing format.
+- `src/objectives.ts`, `src/ObjectivePanel.tsx`: reusable, campaign and game-specific objective definitions, undoable manual progress, automatic conditions and gated victory.
+- `src/objectives.test.ts`, `src/objectives-ui.test.tsx`: outcome gates, progress, persistence, configuration, notifications and campaign review.
 - `src/conditions.test.ts`: shared rule evaluation, unknown observations, outcome/notification independence and trigger editor round trips.
 - `src/alerts.test.ts`, `src/alerts-ui.test.tsx`, `src/notifications-events.test.ts`, `src/notifications-events-ui.test.tsx`: triggers, modal gates, configuration, persistence, recurring notifications, event timing and effect tracking tests.
 - `src/engine.test.ts`: mathematical and state tests, including exhaustive enumeration of a small independent known-pile example, secure integer rejection, digital deck order conservation, starting deals, paired player draws, epidemic shuffling, legacy save migration, reveal/reorder and replay.

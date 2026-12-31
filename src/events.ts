@@ -4,7 +4,7 @@ import * as E from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
 import {arrivePawn, discardCards, heldCityCards, validCardPayment} from "./gameRules";
-import { lossReasons } from "./loss";
+import { outcome } from "./objectives";
 import {grantBonusActions} from "./actions";
 
 export type HeldEvent = {player: number; card: E.Card};
@@ -26,7 +26,7 @@ export function heldEvents(g: E.Game): HeldEvent[] {
 }
 export function eventUnavailable(g: E.Game, event: HeldEvent): string | undefined {
   if (!g.ready) return "Finish setup first.";
-  if (lossReasons(g).length) return "The game has ended.";
+  if (outcome(g)) return "The game has ended.";
   if (g.pendingEvent) return "Finish the current event first.";
   if (!g.hands[event.player]?.includes(event.card.id) || !g.config.events.some(c => c.id === event.card.id)) return "This event is no longer in that player's hand.";
   if (g.cubes?.pendingOutbreak) return "Choose the next chained outbreak first.";

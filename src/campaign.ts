@@ -1,4 +1,5 @@
 // Campaign data is separate from profiles and live game snapshots.
+import * as O from "./objectives";
 import type { Configuration } from "./configuration";
 import type { Game } from "./engine";
 import type { AlertStore } from "./alerts";
@@ -19,10 +20,11 @@ function validRules(r:CampaignRules) {
 export type CampaignGame = {
   sessionId:string; month:number; attempt:number; outcome:Outcome; finishedAt:string;
   players:string[]; notes:string; panic:PanicEntry[]; funding:number;
+  objectives?:{title:string;complete:boolean;required:boolean}[];
 };
 export type Campaign = {
   id:string; name:string; month:number; attempt:number; completed:boolean; funding:number;
-  rules?:CampaignRules; panic:PanicEntry[]; history:CampaignGame[]; alerts:AlertStore["campaign"];
+  rules?:CampaignRules; objectiveSettings?:O.ObjectiveSettings; panic:PanicEntry[]; history:CampaignGame[]; alerts:AlertStore["campaign"];
 };
 export type CampaignStore = {version:1; activeId:string|null; campaigns:Campaign[]};
 const validNumber=(n:unknown,min:number,max:number)=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -41,8 +43,10 @@ export function validateLink(l:CampaignLink) {
 export function validateCampaign(c:Campaign) {
   requireValid(c&&nonempty(c.id)&&nonempty(c.name)&&validNumber(c.month,1,12)&&validNumber(c.attempt,1,99)&&typeof c.completed==="boolean"&&validNumber(c.funding,0,999)&&validPanic(c.panic)&&validProgress(c.alerts)&&Array.isArray(c.history));
   requireValid(c.rules===undefined||validRules(c.rules),"Invalid campaign progression rules.");
+  requireValid(c.objectiveSettings===undefined||O.validObjectives(c.objectiveSettings),"Invalid campaign objective definitions.");
   for(const h of c.history) {
     requireValid(h&&nonempty(h.sessionId)&&validNumber(h.month,1,12)&&validNumber(h.attempt,1,99)&&["win","loss"].includes(h.outcome)&&typeof h.finishedAt==="string"&&Number.isFinite(Date.parse(h.finishedAt))&&Array.isArray(h.players)&&h.players.every(nonempty)&&typeof h.notes==="string"&&validPanic(h.panic)&&validNumber(h.funding,0,999));
+    requireValid(h.objectives===undefined||Array.isArray(h.objectives)&&h.objectives.every(o=>o&&nonempty(o.title)&&typeof o.complete==="boolean"&&typeof o.required==="boolean"),"Invalid recorded objectives.");
   }
   requireValid(new Set(c.history.map(h=>h.sessionId)).size===c.history.length);
 }
@@ -91,7 +95,7 @@ export function campaignConfiguration(profile:Configuration,c:Campaign):Configur
   const fixedEvents=config.setupRandomization?.events===false
     ? [...new Set([...(config.fixedEvents??[]).filter(name=>config.eventCatalogue.includes(name)),...config.eventCatalogue])].slice(0,c.funding)
     : config.fixedEvents;
-  return {...config,funding:c.funding,fixedEvents,boardSettings:{...settings,initialPanic}};
+  return {...config,objectiveSettings:structuredClone(c.objectiveSettings??config.objectiveSettings??O.defaultObjectiveSettings()),funding:c.funding,fixedEvents,boardSettings:{...settings,initialPanic}};
 }
 export function linkGame(g:Game,c:Campaign) {
   g.campaign={campaignId:c.id,sessionId:crypto.randomUUID(),month:c.month,attempt:c.attempt};
@@ -127,7 +131,7 @@ export function finishCampaignGame(s:CampaignStore,g:Game,review:Review):Campaig
   requireValid(c&&!recordedGame(c,g),"This game is already recorded or the campaign is missing.");
   requireValid(!g.pendingEvent,"Finish the pending event first.");
   requireValid(c.month===l.month&&c.attempt===l.attempt,"Campaign progression changed during this game.");
-  const h:CampaignGame={sessionId:l.sessionId,month:l.month,attempt:l.attempt,outcome:review.outcome,finishedAt:new Date().toISOString(),players:[...g.config.players],notes:review.notes.trim(),panic:structuredClone(review.panic),funding:review.funding};
+  const h:CampaignGame={sessionId:l.sessionId,month:l.month,attempt:l.attempt,outcome:review.outcome,finishedAt:new Date().toISOString(),players:[...g.config.players],notes:review.notes.trim(),panic:structuredClone(review.panic),funding:review.funding,objectives:O.settings(g).objectives.map(o=>({title:o.title,required:o.required,complete:O.objectiveComplete(g,o)}))};
   return putCampaign(s,{...c,month:review.month,attempt:review.attempt,completed:review.completed,funding:review.funding,panic:review.panic,history:[...c.history,h]});
 }
 export function exportCampaign(c:Campaign) {return JSON.stringify({version:1,campaign:c},null,2);}

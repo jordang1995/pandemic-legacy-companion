@@ -2,7 +2,7 @@
 // cost reservation and mutation path as the temporary manual counter.
 import type { Game } from "./engine";
 import { assertCubeReady } from "./cubes";
-import { lossReasons } from "./loss";
+import { outcome } from "./objectives";
 
 export const DEFAULT_ACTIONS_PER_TURN = 4;
 export const MAX_ACTION_COUNT = 999;
@@ -30,12 +30,12 @@ export function validateActionBudget(g:Game) {
 }
 function requireActionPhase(g:Game) {
   assertCubeReady(g);
-  requireValid(g.ready&&g.guide&&!g.guide.paused&&g.guide.phase==="actions"&&!g.pending&&!g.pendingEvent&&!lossReasons(g).length,"Actions can only be recorded during the active action phase.");
+  requireValid(g.ready&&g.guide&&!g.guide.paused&&g.guide.phase==="actions"&&!g.pending&&!g.pendingEvent&&!outcome(g),"Actions can only be recorded during the active action phase.");
   return g.guide;
 }
 const overHandLimit=(g:Game)=>g.hands.some(h=>h.length>(g.guide?.handLimit??g.config.handLimit??7));
 export function canRecordActions(g:Game) {
-  return !!(g.ready&&g.guide&&!g.guide.paused&&g.guide.phase==="actions"&&!g.pending&&!g.pendingEvent&&!g.cubes?.needsReview&&!g.cubes?.pendingOutbreak&&!lossReasons(g).length&&!overHandLimit(g));
+  return !!(g.ready&&g.guide&&!g.guide.paused&&g.guide.phase==="actions"&&!g.pending&&!g.pendingEvent&&!g.cubes?.needsReview&&!g.cubes?.pendingOutbreak&&!outcome(g)&&!overHandLimit(g));
 }
 /** Validate the cost before applying effects. Call inside the existing
  * transactional commit to save effects and cost together in one undo entry. */

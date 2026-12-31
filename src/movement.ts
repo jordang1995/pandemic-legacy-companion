@@ -1,5 +1,6 @@
 // Public gameplay action API: shared atomic rules, goal-based planning, and
 // transactional execution of the selected action sequence.
+import {outcome} from "./objectives";
 import * as E from "./engine";
 import * as T from "./actions";
 import * as H from "./buildings";
@@ -34,7 +35,7 @@ export function simulateJourney(g:E.Game,steps:MovementStep[],permission=false,i
   for(const step of steps){
     applyActionStep(game,step,permission);
     results.push(game.guide!.lastMovement!);
-    if(results.length<steps.length&&(E.excessHands(game).length||interrupt?.(game))){
+    if(results.length<steps.length&&(E.excessHands(game).length||outcome(game)||interrupt?.(game))){
       game.guide!.journeyInterrupted=true;
       break;
     }

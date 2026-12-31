@@ -6,6 +6,8 @@ export const SYSTEM_NOTIFICATIONS = {
     message: "Automatic draws have stopped. Correct an inaccurate observation with Undo, or reset when finished.",
     enabled: true,
   },
+  win: {label:"Game victory", title:"Game over — victory detected", message:"The configured objectives have been met. Review the result or use Undo to correct an inaccurate observation.", enabled:true},
+  objective: {label:"Objective completed", title:"Objective completed", message:"A configured objective is complete.", enabled:true},
   reconciliation: {
     label: "Cube reconciliation",
     title: "Check the physical board",

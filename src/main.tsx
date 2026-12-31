@@ -10,6 +10,8 @@ import * as R from "./boardState";
 import { CubeSettingsEditor, CubePlacementList } from "./CubePanel";
 import { BoardWorkspace } from "./BoardWorkspace";
 import { CAMPAIGN_ALERTS } from "./campaignAlerts";
+import * as O from "./objectives";
+import {ObjectiveEditor,ObjectiveProgress,CurrentObjectives} from "./ObjectivePanel";
 import { AlertPanel, AlertInterruption } from "./AlertPanel";
 import { CATALOGUE_SOURCE } from "./cityCatalogue";
 import { stableCatalogueIds } from "./connections";
@@ -262,6 +264,7 @@ function ConfigurationForm({
     autoInfectionDraws: configuration.autoInfectionDraws !== false,
     lossSettings: configuration.lossSettings ?? defaultLossSettings(),
     notifications: notificationSettings(configuration.notifications),
+    objectiveSettings: configuration.objectiveSettings??O.defaultObjectiveSettings(),
   }));
   const [profileName, setProfileName] = useState("");
   const currentProfile = P.activeProfile(profiles);
@@ -305,7 +308,7 @@ function ConfigurationForm({
     startingHands: form.startingHands,
     specialRules: form.specialRules.trim(), extraSetupTasks: form.extraSetupTasks.split("\n").map(task => task.trim()).filter(Boolean),
     autoInfectionDraws: form.autoInfectionDraws, lossSettings: form.lossSettings,
-    notifications: form.notifications,
+    notifications: form.notifications, objectiveSettings:form.objectiveSettings,
   };
   // Comparison uses city names/colors (rather than regenerated card IDs).
   const comparable = (c: Configuration) =>
@@ -334,7 +337,7 @@ function ConfigurationForm({
       startingHands: c.startingHands ?? defaultStartingHands(),
       specialRules: c.specialRules ?? "", extraSetupTasks: c.extraSetupTasks ?? [],
       autoInfectionDraws: c.autoInfectionDraws !== false, lossSettings: c.lossSettings ?? defaultLossSettings(),
-      notifications: notificationSettings(c.notifications),
+      notifications: notificationSettings(c.notifications), objectiveSettings:c.objectiveSettings??O.defaultObjectiveSettings(),
     });
   const dirty = comparable(config) !== comparable(configuration);
   const submit = (e: React.FormEvent) => {
@@ -579,6 +582,7 @@ function ConfigurationForm({
             <label>Maximum outbreaks (0 disables)<input type="number" min={0} value={form.lossSettings.outbreakLimit ?? 0} onChange={e => setForm(f => ({...f,lossSettings:{...f.lossSettings,outbreakLimit:Number(e.target.value) || null}}))} /></label>
           </section>
         </div>
+        <section className="panel"><h2>Objectives &amp; victory</h2><ObjectiveEditor value={form.objectiveSettings} config={config} onChange={objectiveSettings=>setForm(f=>({...f,objectiveSettings}))}/></section>
         <section className="panel notification-settings">
           <div className="section-head"><h2>Notification settings</h2><span className="pill">Acknowledgement required</span></div>
           <p className="muted">Choose which built-in conditions open a popup and customize their wording. Loss rules above still determine the outcome. These preferences apply to new games using this profile.</p>
@@ -807,6 +811,7 @@ const GAME_TABS = [
   { id: "infection", label: "Infection deck" },
   { id: "player", label: "Player deck" },
   { id: "history", label: "Activity / corrections" },
+  { id: "objectives", label: "Objectives" },
   { id: "alerts", label: "Alerts" },
   { id: "campaign", label: "Campaign" },
   { id: "configuration", label: "Configuration" },
@@ -3481,8 +3486,9 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
   const currentCampaign=save?linkedCampaign:selectedCampaign;
   const finalized=!!C.recordedGame(linkedCampaign,save?.game);
   const campaignMissing=!!save?.game.campaign&&!linkedCampaign;
-  const gameOver=!!save && lossReasons(save.game).length>0;
-  const lossReviewId=gameOver&&save?.game.ready&&linkedCampaign&&!finalized?save.game.campaign?.sessionId:undefined;
+  const detectedOutcome=save?O.outcome(save.game):undefined;
+  const gameOver=!!detectedOutcome;
+  const lossReviewId=gameOver&&save?.game.ready&&!finalized&&(linkedCampaign||detectedOutcome==="win")?save.game.campaign?.sessionId??"practice":undefined;
   useEffect(()=>{
     if(lossReviewId){
       setTab("flow");
@@ -3587,7 +3593,7 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
     )
       return;
     const game = save.game;
-    if (lossReasons(game).length) return;
+    if (O.outcome(game)) return;
     const confirmed = E.setupProgress(game).confirmed;
     const first = E.SETUP_STEPS.find(step => !confirmed.includes(step));
     const hidden = !game.ready && E.SETUP_STEPS.find(step =>
@@ -3625,6 +3631,7 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
   }, [save, blocked, alertBlocked, pendingAlerts.length, tab, setupFocus, eventOpen, backupOpen, finalized, campaignMissing, reviewRequested]);
   const act = (label: string, fn: (game: E.Game) => void, outbreakChoice=false): boolean => {
     if (!save || finalized || campaignMissing || alertBlocked || pendingAlerts.length || (save.game.cubes?.pendingOutbreak&&!outbreakChoice)) return false;
+    if(O.victory(save.game)&&!["board","objectives","history"].includes(tab)){setError("Victory detected. Use Undo or the Board / Objectives sections to correct the record.");return false;}
     try {
       suppressAutomaticSetup.current = false;
       setSave(E.commit(save, label, fn));
@@ -3775,7 +3782,7 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
             <div>
               <div className="brand-title">
                 <span>Pamdemic</span>
-                {finalized ? <span className="header-campaign-status" role="status">Game saved</span> : gameOver && <span className="header-loss-status" role="status">Game over</span>}
+                {finalized ? <span className="header-campaign-status" role="status">Game saved</span> : gameOver && <span className={detectedOutcome==="win"?"header-campaign-status":"header-loss-status"} role="status">{detectedOutcome==="win"?"Victory":"Game over"}</span>}
               </div>
               <small>
                 {g && E.isDigitalInfection(g) && E.isDigitalPlayer(g)
@@ -3862,6 +3869,8 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
         </main>
       ) : finalized || campaignMissing ? (
         <main className="setup-main"><section className="game-heading"><h1>{finalized&&tab==="flow"?"Game flow":"Campaign"}</h1></section>{campaignPanel}</main>
+      ) : g && tab==="objectives" ? (
+        <main><section className="game-heading"><h1>Objectives</h1></section><CurrentObjectives game={g} act={act}/></main>
       ) : (!g || !g.ready) && tab === "campaign" ? (
         <main className="setup-main"><section className="game-heading"><h1>Campaign</h1></section>
           {campaignPanel}
@@ -3991,17 +4000,17 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
             )}
           {tab === "flow" ? (
             showCampaignReview && linkedCampaign ? <FinishReview
-              key={g.campaign!.sessionId+":"+JSON.stringify([lossReasons(g),g.boardState?.panic])}
+              key={g.campaign!.sessionId+":"+JSON.stringify([detectedOutcome,lossReasons(g),g.boardState?.panic,O.summary(g)])}
               campaign={linkedCampaign} game={g}
               config={{...configuration,cities:g.config.cities,boardSettings:g.config.boardSettings}}
               onFinish={review=>{const ok=updateCampaigns(C.finishCampaignGame(campaignStore,g,review));if(ok)setTab("flow");return ok;}}
               onCancel={()=>setReviewRequested(false)}
               onCorrect={()=>{setTab("board");if(window.scrollY>0)window.scrollTo(0,0);}}
-            /> : <GuidedTurn g={g} act={act} onFinish={linkedCampaign?requestReview:undefined} interruptJourney={next=>A.pendingAlerts(A.syncSystemAlerts(alertStore,next),campaignAlerts,next).length>0}/>
+            /> : detectedOutcome==="win" ? <div className="column"><section className="panel"><h2>Victory detected</h2><p>The configured victory conditions have been met. Automatic draws and actions have stopped.</p><button className="secondary" onClick={()=>setTab("objectives")}>Review objectives</button></section><ObjectiveProgress game={g}/></div> : <>{O.settings(g).objectives.length>0&&<ObjectiveProgress game={g} act={act} onOpen={()=>setTab("objectives")}/>}<GuidedTurn g={g} act={act} onFinish={linkedCampaign?requestReview:undefined} interruptJourney={next=>!!O.outcome(next)||A.pendingAlerts(A.syncSystemAlerts(alertStore,next),campaignAlerts,next).length>0}/></>
           ) : tab === "infection" ? (
-            <Infection g={g} act={act} />
+            detectedOutcome==="win"?<section className="panel"><h2>Victory detected</h2><p>Infection draws are closed. Use Undo to correct the result.</p></section>:<Infection g={g} act={act} />
           ) : tab === "player" ? (
-            <Player g={g} act={act} draws={draws} setDraws={setDraws} />
+            detectedOutcome==="win"?<section className="panel"><h2>Victory detected</h2><p>Player draws are closed. Use Undo to correct the result.</p></section>:<Player g={g} act={act} draws={draws} setDraws={setDraws} />
           ) : tab === "board" ? (
             <BoardWorkspace g={g} act={act} savedReference={configuration}/>
           ) : tab === "alerts" ? (
@@ -4024,7 +4033,7 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
             />
           ) : (
             <div className="column">
-            <InfectionEffects g={g} act={act}/>
+            {detectedOutcome!=="win"&&<InfectionEffects g={g} act={act}/>}
             <section className="panel">
               <h2>Activity & corrections</h2>
               <p className="muted">

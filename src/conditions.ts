@@ -1,6 +1,7 @@
 // Shared, spoiler-free observations and condition/trigger evaluation. All
 // consumers use the same comparison semantics: unknown observations never
 // satisfy a condition, even for equality to zero or an upper-bound test.
+import * as O from "./objectives";
 import type { Color, Game, SetupStep, TurnPhase } from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
@@ -180,6 +181,7 @@ export const METRICS = {
     label: "Cities with buildings",
     read: (g:Game) => g.buildings ? new Set(g.buildings.placements.map(p=>p.city)).size : undefined,
   },
+  completedObjectives: { label:"Completed objectives", read:(g:Game)=>g.ready?O.summary(g).completed:undefined },
   curedDiseases: {
     label: "Diseases cured (including eradicated)",
     read: (g:Game) => g.boardState && Object.values(g.boardState.diseases).every(s=>s!==null) ? Object.values(g.boardState.diseases).filter(s=>s==="cured"||s==="eradicated").length : undefined,
@@ -228,6 +230,7 @@ export const COMPARISONS = [
 ] as const;
 export const BUILDING_SCOPES = [["built","Constructed"],["available","Available in pool"],["city","In a city"]] as const;
 export type Condition =
+  | { kind:"objective-complete"; id:string }
   | { kind: "player-location"; player: number; city: string }
   | { kind: "disease-state"; color: Color; state: DiseaseStatus }
   | { kind: "city-panic"; name: string; comparison: (typeof COMPARISONS)[number][0]; value: number }
@@ -263,6 +266,7 @@ export type Trigger =
 export function validCondition(c: Condition): boolean {
   if (!c || typeof c !== "object") return false;
   switch (c.kind) {
+    case "objective-complete": return typeof c.id==="string" && !!c.id.trim();
     case "fact":
       return systemKeys.includes(c.value);
     case "stage":
@@ -313,6 +317,7 @@ export function matchesCondition(c: Condition, g?: Game): boolean {
   if (c.kind === "stage")
     return c.value === (!g ? "before-setup" : g.ready ? "playing" : "setup");
   if (!g) return false;
+  if(c.kind==="objective-complete"){const o=O.settings(g).objectives.find(o=>o.id===c.id);return !!o&&O.objectiveComplete(g,o);}
   if (c.kind === "fact") return systemFact(c.value, g);
   if (c.kind === "setup") {
     if (g.ready) return false;
@@ -354,6 +359,10 @@ export function matchesCondition(c: Condition, g?: Game): boolean {
     const city=g.config.cities.find(city=>city.name.trim().toLowerCase()===c.city.trim().toLowerCase());
     return !!city&&g.boardState?.locations[c.player-1]===city.id;
   }
+  return compareObservation(numericObservation(c,g),c.comparison,c.value);
+}
+
+export function numericObservation(c:Extract<Condition,{comparison:string}>,g:Game):number|undefined {
   const city =
     (c.kind === "city-cubes"||c.kind==="city-panic") &&
     g.config.cities.find(
@@ -370,7 +379,7 @@ export function matchesCondition(c: Condition, g?: Game): boolean {
         ? B.cubeCount(g, city.id, c.color)
         : undefined
       : METRICS[c.metric].read(g);
-  return compareObservation(value,c.comparison,c.value);
+  return value;
 }
 
 export function compareObservation(value: number | undefined, comparison: (typeof COMPARISONS)[number][0], target: number): boolean {
@@ -460,6 +469,8 @@ export function boardLoss(g:Game):boolean {
 export function systemFact(key: SystemNotificationKey, g: Game): boolean {
   switch (key) {
     case "loss": return lossReasons(g).length > 0;
+    case "win": return O.victory(g);
+    case "objective": return O.summary(g).completed>0;
     case "reconciliation": return !!g.cubes?.needsReview && !g.cubes?.pendingOutbreak;
     case "epidemic": return g.ready && g.pending > 0;
     case "hand": return g.ready && (g.guide?.phase === "hand" || !!g.guide?.paused) && (METRICS.excessHands.read(g) ?? 0) > 0;
@@ -468,6 +479,7 @@ export function systemFact(key: SystemNotificationKey, g: Game): boolean {
 }
 export function describeCondition(c: Condition): string {
   switch (c.kind) {
+    case "objective-complete": return "Objective completed";
     case "fact": return SYSTEM_NOTIFICATIONS[c.value].label;
     case "stage":
       return LIFECYCLE_OPTIONS.find(([key]) => key === c.value)![1];

@@ -198,7 +198,7 @@ export function AlertPanel({
       <section className="panel system-notification-panel">
         <div className="section-head"><h2>Built-in notifications</h2><button className="secondary small" onClick={onConfigure}>Configure notifications</button></div>
         <p className="muted">These use the same acknowledgement queue as campaign and custom alerts. Built-in preferences belong to the game configuration; a condition re-arms after it clears.</p>
-        {A.systemDefinitions(preferences,game).map(alert => {
+        {A.systemDefinitions(preferences,game).filter(a=>a.definition.id!=="objective").map(alert => {
           const key = alert.definition.id as SystemNotificationKey;
           const enabled = preferences[key].enabled;
           const matching = game && A.systemFact(key,game);
@@ -209,6 +209,7 @@ export function AlertPanel({
             {enabled && matching && done && <button className="secondary small" onClick={() => onSave(A.rearmAlert(store,alert))}>Re-arm notification</button>}
           </article>;
         })}
+        {game&&A.objectiveDefinitions(game).map(alert=>{const enabled=preferences.objective.enabled,matching=A.matchesTrigger(alert.definition.trigger,game),done=A.acknowledged(store,alert);return <article className="alert-entry" key={alert.definition.id}><div className="section-head"><h3>{alert.definition.title}</h3><span className="status">{!enabled?"Off":matching?done?"Acknowledged":"Complete":"Armed"}</span></div><p className="muted">{alert.definition.message}</p></article>;})}
       </section>
       <section className="panel">
         <div className="section-head">

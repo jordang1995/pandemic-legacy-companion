@@ -1,3 +1,4 @@
+import * as O from "./objectives";
 import { decodeSave } from "./saveHistory";
 export { createSaveSerializer, serializeSave } from "./saveHistory";
 import {validateLink,type CampaignLink} from "./campaign";
@@ -46,6 +47,7 @@ export type Config = {
   autoInfectionDraws?: boolean;
   lossSettings?: LossSettings;
   notifications?: NotificationSettings;
+  objectiveSettings?: O.ObjectiveSettings;
 };
 export type Pile = { remaining: number; epidemic: boolean };
 export type Layer = { cards: string[]; known: boolean };
@@ -107,6 +109,7 @@ export type SetupGuide = {
 };
 export type Game = {
   campaign?: CampaignLink;
+  manualObjectives?: string[];
   config: Config;
   ready: boolean;
   cubes?: B.CubeTracker;
@@ -168,6 +171,7 @@ export function makePiles(n: number): Pile[] {
   }));
 }
 export function validateConfig(c: Config): void {
+  assert(c.objectiveSettings===undefined||O.validObjectives(c.objectiveSettings),"Invalid objective settings.");
   T.validateActionsPerTurn(c.actionsPerTurn);
   M.validateMovementSettings(c.movementSettings);
   assert(c.notifications === undefined || validNotificationSettings(c.notifications), "Invalid notification settings.");
@@ -853,6 +857,7 @@ export function setHandLimit(g: Game, limit: number) {
   g.guide.handLimitCorrected = true;
 }
 export function beginPlayerDraw(g: Game) {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   B.assertCubeReady(g);
   assert(!excessHands(g).length,"Resolve hands above the selected hand limit before drawing.");
   assert(
@@ -887,6 +892,7 @@ function trackPlayerDraw(g: Game, player: number) {
   maybeFinishDraw(g);
 }
 export function beginInfection(g: Game) {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   B.assertCubeReady(g);
   const t = g.guide;
   assert(
@@ -929,6 +935,7 @@ function trackInfection(g: Game, skipped: boolean, city?: string) {
   }
 }
 export function nextGuidedPlayer(g: Game) {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   B.assertCubeReady(g);
   const t = g.guide;
   assert(
@@ -948,6 +955,10 @@ export function canDrawEpidemic(g: Game) {
   return !!currentPile(g)?.epidemic;
 }
 export function drawPlayer(g: Game, player: number, id: string) {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
+  consumePlayer(g,player,id);
+}
+function consumePlayer(g:Game,player:number,id:string){
   B.assertCubeReady(g);
   assert(g.guide?.paused||g.guide?.phase!=="actions"||!excessHands(g).length,"Resolve hands above the selected hand limit before drawing.");
   assert(g.ready && g.hands[player], "Finish setup and select a player.");
@@ -999,6 +1010,7 @@ export function digitalPlayerDrawTarget(g: Game, player: number): number {
   return g.pending ? 0 : 2;
 }
 export function drawDigitalPlayerCards(g: Game, player: number): string[] {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   const target = digitalPlayerDrawTarget(g, player);
   const deck = g.digitalPlayer;
   assert(
@@ -1014,7 +1026,7 @@ export function drawDigitalPlayerCards(g: Game, player: number): string[] {
     g.guide && !g.guide.paused && g.guide.player === player
       ? g.guide.number
       : undefined;
-  for (const id of ids) drawPlayer(g, player, id);
+  for (const id of ids) consumePlayer(g, player, id);
   deck.lastDraw = {
     player,
     cards: ids,
@@ -1074,6 +1086,7 @@ function takeEdge(g: Game, edge: "top" | "bottom", id: string) {
   g.layers = nonempty(g.layers);
 }
 export function drawInfection(g: Game, id: string) {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   B.assertCubeReady(g);
   consumeInfection(g, id);
 }
@@ -1088,6 +1101,7 @@ function consumeInfection(g: Game, id: string) {
       g.pending === 0 && !skipDueNow(g),
       "Resolve pending epidemics or acknowledge the skipped phase first.",
     );
+  if(g.ready && g.guide?.phase==="hand" && !g.guide.paused && !excessHands(g).length) beginInfection(g);
   takeEdge(g, "top", id);
   g.infectionDiscard.push(id);
   if (g.digitalInfection) {
@@ -1105,6 +1119,7 @@ function consumeInfection(g: Game, id: string) {
   }
 }
 export function recordEpidemicBottom(g: Game, bottom: string) {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   B.assertCubeReady(g);
   assert(
     g.ready && g.pending > 0 && !g.intensifying,
@@ -1131,6 +1146,7 @@ export function recordEpidemicBottom(g: Game, bottom: string) {
     t.lastInfection = bottom;
 }
 export function intensify(g: Game) {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   B.assertCubeReady(g);
   assert(g.intensifying && g.pending > 0, "No intensify step is pending.");
   if (g.infectionDiscard.length) {
@@ -1170,6 +1186,7 @@ export function revealTop(g: Game, observed: string[], reordered: string[]) {
   if (g.digitalInfection) g.digitalInfection.order.unshift(...reordered);
 }
 export function drawDigitalInfection(g: Game): string {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   B.assertCubeReady(g);
   return consumeDigitalInfection(g);
 }
@@ -1279,6 +1296,7 @@ export function digitalRegularDrawTarget(g: Game): number {
   return rate(g);
 }
 export function drawDigitalInfectionPhase(g: Game): string[] {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   B.assertCubeReady(g);
   const target = digitalRegularDrawTarget(g);
   const count = Math.min(target, infectionCount(g));
@@ -1327,6 +1345,7 @@ export function setSkip(g: Game) {
     t.deferSkip = true;
 }
 export function acknowledgeSkip(g: Game) {
+  assert(!O.victory(g),"The configured victory conditions have been met.");
   B.assertCubeReady(g);
   assert(
     skipDueNow(g) && !g.pending,
@@ -1393,6 +1412,7 @@ export function playerTargetProbability(g: Game, ids: string[], draws = 2) {
   );
 }
 export function check(g: Game) {
+  O.validateObjectiveState(g);
   T.validateActionBudget(g);
   M.validateMovementSettings(g.config.movementSettings);
   M.validateLastMovement(g);

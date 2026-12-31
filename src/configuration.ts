@@ -1,4 +1,5 @@
 // App configuration is independent of the observed game and its undo history.
+import {defaultObjectiveSettings,type ObjectiveSettings} from "./objectives";
 import * as E from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
@@ -45,6 +46,7 @@ export type Configuration = {
   autoInfectionDraws?: boolean;
   lossSettings?: LossSettings;
   notifications?: NotificationSettings;
+  objectiveSettings?: ObjectiveSettings;
 };
 const unique = (names: readonly string[]) =>
   names.filter(
@@ -101,6 +103,7 @@ export function configurationFromGame(game?: E.Config): Configuration {
     autoInfectionDraws: true,
     lossSettings: defaultLossSettings(),
     notifications: defaultNotifications(),
+    objectiveSettings: defaultObjectiveSettings(),
   };
 }
 
