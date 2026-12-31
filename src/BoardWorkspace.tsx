@@ -1,4 +1,4 @@
-import React,{useState} from "react";
+import React,{useState,useRef} from "react";
 import * as E from "./engine";
 import * as B from "./cubes";
 import * as R from "./boardState";
@@ -6,6 +6,7 @@ import * as H from "./buildings";
 import {DiseaseChoices,EnableBoardState,PlayerLocations,CityPanicEditor} from "./BoardStatePanel";
 import {CityCubeControls,CubePlacementList,OutbreakPanel} from "./CubePanel";
 import {BuildingPool,LegacyBuildingEditor,CityBuildingControls} from "./BuildingPanel";
+import {BoardGraph} from "./BoardGraph";
 import type {Configuration} from "./configuration";
 type Action=(label:string,fn:(g:E.Game)=>void)=>void;
 const normalize=(s:string)=>s.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
@@ -33,6 +34,8 @@ function Diseases({g,act}:{g:E.Game;act:Action}) {
 
 function CityExplorer({g,act}:{g:E.Game;act:Action}) {
   const [query,setQuery]=useState("");
+  const [showGraph,setShowGraph]=useState(true);
+  const inspector=useRef<HTMLElement>(null);
   const [filter,setFilter]=useState<CityFilter>("All cities");
   const [selected,setSelected]=useState(g.boardState?.locations.find(Boolean)??"");
   const rows=[...g.config.cities].sort((a,b)=>a.name.localeCompare(b.name)).map(city=>({
@@ -46,13 +49,19 @@ function CityExplorer({g,act}:{g:E.Game;act:Action}) {
     filter==="With buildings"&&r.buildings.length>0 || filter==="With players"&&r.players.length>0));
   const active=rows.find(r=>r.city.id===selected)??visible[0];
   const unknown=g.boardState?Object.values(g.boardState.panic).filter(n=>n===null).length:0;
+  const visibleIds=new Set(visible.map(r=>r.city.id));
+  const selectGraphCity=(id:string)=>{
+    if(!visibleIds.has(id)){setFilter("All cities");setQuery("");}
+    setSelected(id);
+  };
   return <section className="panel board-cities" aria-label="Cities">
-    <div className="section-head"><h2>Cities</h2><span className="muted">{visible.length} of {rows.length}</span></div>
+    <div className="section-head"><h2>Cities</h2><div className="board-view-controls"><span className="muted">{visible.length} of {rows.length}</span><div className="selectable board-view-switch" role="group" aria-label="City view"><button type="button" aria-pressed={showGraph} onClick={()=>setShowGraph(true)}>Graph & list</button><button type="button" aria-pressed={!showGraph} onClick={()=>setShowGraph(false)}>List only</button></div></div></div>
     {unknown>0&&<div className="notice">{unknown} cities have unknown panic. <button className="secondary small" onClick={()=>{if(confirm("Confirm all unrecorded cities have zero panic on your physical board?"))act("Record zero panic for unknown cities",R.fillUnknownPanic);}}>Set unrecorded cities to zero</button></div>}
     <div className="board-city-toolbar">
       <label>Find city<input type="search" placeholder="Search city names" value={query} onChange={e=>{setQuery(e.target.value);setSelected("");}}/></label>
       <div className="selectable board-city-filters" role="group" aria-label="Filter cities">{filters.map(f=><button type="button" key={f} aria-pressed={f===filter} disabled={f==="With cubes"&&!g.cubes||f==="With buildings"&&!g.buildings|| (f==="With panic"||f==="With players")&&!g.boardState} onClick={()=>{setFilter(f);setSelected("");}}>{f}</button>)}</div>
     </div>
+    {showGraph&&<BoardGraph g={g} selected={active?.city.id} visible={visibleIds} onSelect={selectGraphCity} onInspect={()=>inspector.current?.scrollIntoView?.({block:"nearest",behavior:"smooth"})}/>}
     <div className="board-city-grid">
       <div className="board-city-directory" role="group" aria-label="City list">
         {visible.map(r=><button type="button" key={r.city.id} className="board-city-entry" aria-pressed={active?.city.id===r.city.id} onClick={()=>setSelected(r.city.id)}>
@@ -67,7 +76,7 @@ function CityExplorer({g,act}:{g:E.Game;act:Action}) {
         </button>)}
         {!visible.length&&<p className="muted">No matching cities.</p>}
       </div>
-      {active?<section className="board-city-detail" aria-label={"City details: "+active.city.name}>
+      {active?<section ref={inspector} className="board-city-detail" aria-label={"City details: "+active.city.name}>
         <div className="board-city-detail-head"><h3><span className={"dot "+active.city.color.toLowerCase()}/>{active.city.name}</h3>{g.boardState&&<span className={"pill "+((active.panic??0)>0?"danger-text":"")}>Panic {active.panic??"Unknown"}</span>}</div>
         <div className="board-city-detail-section"><h4>Players here</h4><p>{g.boardState?(active.players.join(", ")||"No players"):"Not tracked"}</p></div>
         {g.cubes&&<div className="board-city-detail-section"><h4>Cubes</h4><CityCubeControls g={g} city={active.city} act={act} embedded/></div>}
@@ -83,6 +92,7 @@ export function BoardWorkspace({g,act,savedReference,children}:{
 }) {
   return <div className="board-workspace">
     {!g.boardState&&<EnableBoardState g={g} act={act}/>}
+    <CityExplorer g={g} act={act}/>
     {g.boardState&&<section className="panel board-players" aria-label="Players"><PlayerLocations g={g} act={act}/></section>}
     <div className="board-overview">
       <Diseases g={g} act={act}/>
@@ -91,7 +101,6 @@ export function BoardWorkspace({g,act,savedReference,children}:{
         {g.buildings?<section className="panel board-building-pool" aria-label="Building inventory"><h2>Building pool</h2><BuildingPool g={g}/></section>:<LegacyBuildingEditor g={g} act={act} reference={savedReference}/>}
       </div>
     </div>
-    <CityExplorer g={g} act={act}/>
     {!!g.cubes?.placements.length&&<section className="panel board-placement-history"><details open={g.cubes.needsReview||undefined}><summary>{g.ready?"Latest physical cube placements":"Initial physical cube placements"}</summary><CubePlacementList g={g} initial={!g.ready}/></details></section>}
     {children&&<section aria-label="Setup tasks"><h2 className="board-section-heading">Setup tasks</h2>{children}</section>}
   </div>;
