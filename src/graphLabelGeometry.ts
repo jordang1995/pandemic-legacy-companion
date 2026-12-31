@@ -26,10 +26,9 @@ function clear(a:Point,b:Point,obstacles:readonly Box[]):boolean{
   return !obstacles.some(box=>segmentHitsBox([a,b],box));
 }
 
-// Callout leaders take the shortest visible path around other labels.
-// Direct leaders are used whenever possible; bends are only introduced
-// when a straight leader would run beneath another city's callout.
-export function routeLeader(start:Point,end:Point,obstacles:readonly Box[]):Point[]{
+// Use straight routes whenever possible; otherwise find the shortest
+// visible path around the rectangular city markers.
+export function routeAroundBoxes(start:Point,end:Point,obstacles:readonly Box[]):Point[]{
   if(clear(start,end,obstacles))return [start,end];
   const points=[start,end,...obstacles.flatMap(b=>[
     {x:b.left-1,y:b.top-1},{x:b.right+1,y:b.top-1},
@@ -54,6 +53,6 @@ export function routeLeader(start:Point,end:Point,obstacles:readonly Box[]):Poin
     }
   }
   // An arbitrary custom layout may enclose an endpoint. Keep its
-  // annotation usable rather than silently omitting the leader.
+  // route visible rather than silently dropping a connection.
   return [start,end];
 }

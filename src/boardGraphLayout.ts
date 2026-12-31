@@ -1,157 +1,101 @@
-// Geographic location and label placement are deliberately independent.
-// Cities anchor at approximate real coordinates on a consistent projection;
-// only their label positions move to provide room for names and live state.
+// A schematic geographical network: each city is one named stop.
+// Positions are independently arranged for legibility, not exact locations
+// or coordinates copied from a commercial board.
 import type {City} from "./engine";
 import {cityNameKey,type CityConnection} from "./connections";
-import {MAP_WIDTH,MAP_HEIGHT,MAP_SCALE,MAP_LEFT,MAP_TOP,MAP_NORTH} from "./worldOutline";
+import {MAP_WIDTH,MAP_HEIGHT} from "./worldOutline";
+import {labelBox,routeAroundBoxes,polylinePath,type Point,type Segment} from "./graphLabelGeometry";
 export {MAP_WIDTH,MAP_HEIGHT} from "./worldOutline";
-
-import {boxesOverlap,labelBox,segmentHitsBox,routeLeader,polylinePath,type Point,type Segment} from "./graphLabelGeometry";
 export type {Point} from "./graphLabelGeometry";
-export const NODE_WIDTH=122;
-export const NODE_HEIGHT=82;
-export const ROUTE_CLEARANCE=8;
-// Approximate longitude, latitude, and separate label center.
-const locations:readonly [string,number,number,number,number][]=[
-  ["San Francisco",-122.4,37.8,265,270],
-  ["Chicago",-87.6,41.9,585,240],
-  ["Montreal",-73.6,45.5,725,210],
-  ["New York",-74,40.7,855,220],
-  ["Washington",-77,38.9,895,350],
-  ["Atlanta",-84.4,33.7,655,120],
-  ["Miami",-80.2,25.8,765,390],
-  ["Los Angeles",-118.2,34.1,435,260],
-  ["Mexico City",-99.1,19.4,505,510],
-  ["Bogota",-74.1,4.7,785,480],
-  ["Lima",-77,-12,635,700],
-  ["Santiago",-70.7,-33.5,705,840],
-  ["Buenos Aires",-58.4,-34.6,835,850],
-  ["São Paulo",-46.6,-23.6,975,760],
-  ["London",-0.1,51.5,1115,100],
-  ["Madrid",-3.7,40.4,1035,360],
-  ["Paris",2.35,48.9,1075,190],
-  ["Essen",7,51.5,1245,60],
-  ["Milan",9.19,45.5,1265,150],
-  ["St Petersburg",30.3,59.9,1395,120],
-  ["Moscow",37.6,55.8,1525,90],
-  ["Istanbul",29,41,1325,420],
-  ["Algiers",3.1,36.8,1195,430],
-  ["Cairo",31.2,30,1485,460],
-  ["Lagos",3.4,6.5,1105,690],
-  ["Khartoum",32.5,15.6,1475,550],
-  ["Kinshasa",15.3,-4.3,1235,650],
-  ["Johannesburg",28,-26.2,1385,790],
-  ["Baghdad",44.4,33.3,1535,180],
-  ["Tehran",51.4,35.7,1665,140],
-  ["Riyadh",46.7,24.7,1615,290],
-  ["Karachi",67,24.9,1615,500],
-  ["Mumbai",72.9,19.1,1545,640],
-  ["Delhi",77.2,28.6,1745,230],
-  ["Kolkata",88.4,22.6,1755,320],
-  ["Chennai",80.3,13.1,1675,710],
-  ["Beijing",116.4,39.9,1885,270],
-  ["Seoul",127,37.6,2165,170],
-  ["Shanghai",121.5,31.2,1945,80],
-  ["Tokyo",139.7,35.7,2175,280],
-  ["Osaka",135.5,34.7,2245,490],
-  ["Taipei",121.6,25,2035,170],
-  ["Hong Kong",114.2,22.3,1885,360],
-  ["Bangkok",100.5,13.8,1695,620],
-  ["Ho Chi Minh City",106.7,10.8,1825,660],
-  ["Manila",121,14.6,2115,510],
-  ["Jakarta",106.8,-6.2,1955,740],
-  ["Sydney",151.2,-33.9,2185,840],
-];
-export function projectCity(longitude:number,latitude:number):Point{
-  return {x:MAP_LEFT+(longitude+180)*MAP_SCALE,y:MAP_TOP+(MAP_NORTH-latitude)*MAP_SCALE};
-}
-const positions=new Map(locations.map(([name,longitude,latitude,x,y])=>
-  [cityNameKey(name),{anchor:projectCity(longitude,latitude),label:{x,y}}]));
 
-export type GraphLayout={width:number;height:number;points:Map<string,Point>;anchors:Map<string,Point>;hasGeography:boolean};
-export function boardGraphLayout(cities:readonly City[],connections?:readonly CityConnection[]):GraphLayout{
-  const points=new Map<string,Point>(),anchors=new Map<string,Point>(),occupied=new Set<string>();
-  // Unknown cities stay in a separate grid rather than acquiring invented coordinates.
+export const NODE_WIDTH=144;
+export const NODE_HEIGHT=62;
+export const ROUTE_CLEARANCE=7;
+const locations:readonly [string,number,number,number][]=[
+  ["San Francisco",-122.4,345,315],["Chicago",-87.6,570,265],["Montreal",-73.6,740,205],
+  ["New York",-74,860,290],["Washington",-77,770,375],["Atlanta",-84.4,565,375],
+  ["Miami",-80.2,690,460],["Los Angeles",-118.2,355,400],["Mexico City",-99.1,480,490],
+  ["Bogota",-74.1,680,565],["Lima",-77,645,680],["Santiago",-70.7,695,805],
+  ["Buenos Aires",-58.4,865,870],["São Paulo",-46.6,915,735],
+  ["London",-0.1,1095,190],["Madrid",-3.7,1080,355],["Paris",2.35,1240,280],
+  ["Essen",7,1290,170],["Milan",9.19,1340,365],["St Petersburg",30.3,1450,85],
+  ["Moscow",37.6,1545,175],["Istanbul",29,1510,315],["Algiers",3.1,1175,440],
+  ["Cairo",31.2,1420,455],["Lagos",3.4,1185,565],["Khartoum",32.5,1405,565],
+  ["Kinshasa",15.3,1275,670],["Johannesburg",28,1380,810],
+  ["Baghdad",44.4,1610,415],["Tehran",51.4,1680,300],["Riyadh",46.7,1565,545],
+  ["Karachi",67,1780,450],["Mumbai",72.9,1740,575],["Delhi",77.2,1840,345],
+  ["Kolkata",88.4,1940,430],["Chennai",80.3,1850,675],
+  ["Beijing",116.4,1940,225],["Seoul",127,2130,150],["Shanghai",121.5,2110,300],
+  ["Tokyo",139.7,2280,245],["Osaka",135.5,2290,345],["Taipei",121.6,2275,450],
+  ["Hong Kong",114.2,2110,415],["Bangkok",100.5,1965,540],["Ho Chi Minh City",106.7,2130,560],
+  ["Manila",121,2290,570],["Jakarta",106.8,2035,735],["Sydney",151.2,2210,850],
+];
+const positions=new Map(locations.map(([name,longitude,x,y])=>[cityNameKey(name),{longitude,point:{x,y}}]));
+
+export type GraphLayout={width:number;height:number;points:Map<string,Point>;longitudeById:Map<string,number>;hasGeography:boolean};
+export function boardGraphLayout(cities:readonly City[]):GraphLayout{
+  const points=new Map<string,Point>(),longitudeById=new Map<string,number>(),occupied=new Set<string>();
   const custom:City[]=[];
   for(const city of cities){
     const key=cityNameKey(city.name),position=positions.get(key);
     if(position&&!occupied.has(key)){
-      points.set(city.id,position.label);
-      anchors.set(city.id,position.anchor);
-      occupied.add(key);
+      points.set(city.id,position.point);longitudeById.set(city.id,position.longitude);occupied.add(key);
     }else custom.push(city);
   }
-  const anchored=anchors.size>0;
-  const columns=anchored?14:Math.max(1,Math.min(8,Math.ceil(Math.sqrt(custom.length))));
-  const width=anchored?MAP_WIDTH:Math.max(320,columns*166+40);
-  const startY=anchored?MAP_HEIGHT+70:65;
-  custom.forEach((city,i)=>points.set(city.id,{x:90+(i%columns)*166,y:startY+Math.floor(i/columns)*120}));
-  const height=custom.length?startY+Math.floor((custom.length-1)/columns)*120+65:anchored?MAP_HEIGHT:150;
-  const layout={width,height,points,anchors,hasGeography:anchored};
-  // Standard positions are prearranged for the default graph. If an edited
-  // connection passes through one, find a clear nearby alternative.
-  const edges=graphEdges(layout,connections);
-  const segments=edges.flatMap(edge=>edge.segments);
-  const terminals=edges.flatMap(edge=>edge.wrap?.ends??[]);
-  const blocked=(point:Point,id:string)=>{
-    const box=labelBox(point,NODE_WIDTH,NODE_HEIGHT,ROUTE_CLEARANCE);
-    if(box.left<0||box.right>width||box.top<0||box.bottom>height)return true;
-    if(segments.some(segment=>segmentHitsBox(segment,box)))return true;
-    if([...anchors.values(),...terminals].some(p=>segmentHitsBox([p,p],labelBox(point,NODE_WIDTH,NODE_HEIGHT,ROUTE_CLEARANCE+10))))return true;
-    return [...points].some(([other,p])=>other!==id&&boxesOverlap(labelBox(point,NODE_WIDTH,NODE_HEIGHT,3),labelBox(p,NODE_WIDTH,NODE_HEIGHT,3)));
-  };
-  for(const id of anchors.keys()){
-    const preferred=points.get(id)!;
-    if(!blocked(preferred,id))continue;
-    // Prefer a nearby position, but allow the wider map if the usual
-    // neighborhood is congested. Custom grid rows remain separate.
-    const candidates:Point[]=[];
-    for(let y=NODE_HEIGHT/2+10;y<MAP_HEIGHT-NODE_HEIGHT/2-8;y+=12){
-      for(let x=NODE_WIDTH/2+10;x<MAP_WIDTH-NODE_WIDTH/2-8;x+=12)candidates.push({x,y});
-    }
-    candidates.sort((a,b)=>Math.hypot(a.x-preferred.x,a.y-preferred.y)-Math.hypot(b.x-preferred.x,b.y-preferred.y));
-    const clear=candidates.find(p=>!blocked(p,id));
-    if(clear)points.set(id,clear);
-  }
-  return layout;
+  const hasGeography=longitudeById.size>0;
+  const columns=hasGeography?13:Math.max(1,Math.min(8,Math.ceil(Math.sqrt(custom.length))));
+  const width=hasGeography?MAP_WIDTH:Math.max(320,columns*180+40);
+  const startY=hasGeography?MAP_HEIGHT+70:65;
+  custom.forEach((city,i)=>points.set(city.id,{x:100+(i%columns)*180,y:startY+Math.floor(i/columns)*110}));
+  const height=custom.length?startY+Math.floor((custom.length-1)/columns)*110+65:hasGeography?MAP_HEIGHT:150;
+  return {width,height,points,longitudeById,hasGeography};
 }
 
 export type GraphEdge={id:string;from:string;to:string;path:string;segments:Segment[];long:boolean;wrap?:{label:string;ends:[Point,Point]}};
+
+// End routes at a city's boundary, not at its name or a detached dot.
+// Slightly inset the endpoint into the opaque border to avoid gaps at
+// rounded corners; no part of the text or status area is crossed.
+function port(center:Point,toward:Point):Point{
+  const dx=toward.x-center.x,dy=toward.y-center.y;
+  const t=Math.min((NODE_WIDTH/2-3)/Math.abs(dx),(NODE_HEIGHT/2-3)/Math.abs(dy));
+  return {x:center.x+dx*t,y:center.y+dy*t};
+}
 export function graphEdges(layout:GraphLayout,connections:readonly CityConnection[]|undefined):GraphEdge[]{
-  let wrapIndex=0;
-  const period=360*MAP_SCALE;
-  // Only geographic links can cross the antimeridian. Custom grid links
-  // are always ordinary diagram edges, regardless of their pixel length.
-  return (connections??[]).flatMap(([from,to])=>{
-    const a=layout.anchors.get(from)??layout.points.get(from),b=layout.anchors.get(to)??layout.points.get(to);
+  const links=(connections??[]).flatMap(([from,to])=>{
+    const a=layout.points.get(from),b=layout.points.get(to);
     if(!a||!b)return [];
     const left=a.x<b.x?a:b,right=a.x<b.x?b:a;
-    const long=layout.anchors.has(from)&&layout.anchors.has(to)&&right.x-left.x>period/2;
-    let segments:Segment[]=[[a,b]];
-    let path=polylinePath([a,b]);
-    let wrap:GraphEdge["wrap"];
-    if(long){
-      // Interpolate the same crossing latitude on both sides of the map.
-      const span=period-(right.x-left.x);
-      const y=left.y+(right.y-left.y)*(left.x-MAP_LEFT)/span;
-      const l={x:19,y},r={x:layout.width-19,y};
-      segments=[[left,l],[right,r]];
-      path=segments.map(polylinePath).join(" ");
-      const i=wrapIndex++;
-      wrap={label:i<26?String.fromCharCode(65+i):String(i+1),ends:[l,r]};
-    }
-    return [{id:JSON.stringify([from,to]),from,to,path,segments,long,wrap}];
+    const lonA=layout.longitudeById.get(from),lonB=layout.longitudeById.get(to);
+    const long=lonA!==undefined&&lonB!==undefined&&Math.abs(lonA-lonB)>180;
+    return [{from,to,a,b,left,right,long}];
   });
-}
-
-export function graphLeaders(layout:GraphLayout):Map<string,Point[]>{
-  const leaders=new Map<string,Point[]>();
-  for(const [id,anchor] of layout.anchors){
-    const label=layout.points.get(id);
-    if(!label)continue;
-    const obstacles=[...layout.points].filter(([other])=>other!==id)
-      .map(([,p])=>labelBox(p,NODE_WIDTH,NODE_HEIGHT,5));
-    leaders.set(id,routeLeader(anchor,label,obstacles));
-  }
-  return leaders;
+  // Space matched terminals along the map edges. The wrap relation is
+  // independent of city displacement and shared by both sides.
+  const terminals=new Map<number,{label:string;ends:[Point,Point]}>();
+  const usedY:number[]=[];
+  links.forEach((link,i)=>{
+    if(!link.long)return;
+    const desired=(link.left.y+link.right.y)/2;
+    const ys=Array.from({length:Math.floor((MAP_HEIGHT-60)/44)+1},(_,j)=>30+j*44);
+    ys.sort((a,b)=>Math.abs(a-desired)-Math.abs(b-desired)||a-b);
+    const y=ys.find(y=>usedY.every(other=>Math.abs(other-y)>=44))??desired;
+    const n=usedY.length;usedY.push(y);
+    terminals.set(i,{label:n<26?String.fromCharCode(65+n):String(n+1),ends:[{x:20,y},{x:layout.width-20,y}]});
+  });
+  return links.map(({from,to,a,b,left,right,long},i)=>{
+    const obstacles=[...layout.points].filter(([id])=>id!==from&&id!==to)
+      .map(([,p])=>labelBox(p,NODE_WIDTH,NODE_HEIGHT,ROUTE_CLEARANCE));
+    for(const [j,wrap] of terminals)if(j!==i)for(const p of wrap.ends)obstacles.push(labelBox(p,34,34,ROUTE_CLEARANCE));
+    const route=(start:Point,end:Point,cityEnd:boolean)=>{
+      const points=routeAroundBoxes(start,end,obstacles);
+      points[0]=port(start,points[1]);
+      if(cityEnd)points[points.length-1]=port(end,points[points.length-2]);
+      return points;
+    };
+    const wrap=terminals.get(i);
+    const paths=wrap?[route(left,wrap.ends[0],false),route(right,wrap.ends[1],false)]:[route(a,b,true)];
+    const segments:Segment[]=paths.flatMap(path=>path.slice(1).map((p,j)=>[path[j],p] as Segment));
+    return {id:JSON.stringify([from,to]),from,to,path:paths.map(polylinePath).join(" "),segments,long,wrap};
+  });
 }
