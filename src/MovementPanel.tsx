@@ -148,19 +148,21 @@ function StepDetails({g,step,preview=false,steps=[]}:{g:Game;step:M.MovementResu
     {step.method==="cure"?<span>Set {step.cureColor!.toLowerCase()} disease marker to cured{preview?" · 1 action":""}.</span>:step.method==="share"?<span>{g.config.players[step.share!.giver]} → {g.config.players[step.share!.receiver]}{preview?" · 1 action":""}</span>:step.method==="treat"?<span>Remove {step.treatment!.before-step.treatment!.after} {step.treatment!.color.toLowerCase()} cube{step.treatment!.before-step.treatment!.after===1?"":"s"} ({step.treatment!.before} → {step.treatment!.after}){preview?" · 1 action":""}</span>:step.method==="build"?<span>{step.relocateFrom?"Move station from "+name(g,step.relocateFrom):"Place station from pool"}{preview?" · 1 action":""}</span>:<span>{M.MOVEMENT_LABELS[step.method]}{preview?" · 1 action":""}</span>}
     <DiscardCards g={g} cards={step.cards} steps={steps}/>{step.cureRemovals?.map(r=><span key={r.city} className="journey-removal">Character ability: remove {r.count} {step.cureColor!.toLowerCase()} cube{r.count===1?"":"s"} at {name(g,r.city)} ({r.count} → 0).</span>)}{step.cureManualMedicCities?.map(city=><span key={city}>Character ability: check and remove {step.cureColor!.toLowerCase()} cubes at {name(g,city)} on the physical board.</span>)}{step.method!=="treat"&&step.removed.map(r=><span key={r.color} className="journey-removal">Remove {r.count} {r.color.toLowerCase()} cube{r.count===1?"":"s"} at {name(g,step.to)} ({r.count} → 0).</span>)}{step.eradicated?.map(color=><span key={color} className="journey-removal">{color} disease eradicated — update the marker.</span>)}{step.checkMedic&&<span>Check physical cured-disease cubes at {name(g,step.to)}.</span>}</>;
 }
-function JourneyPicker({g,routes,permission,onClose,onMove,goal="travel"}:{g:Game;routes:M.Journey[];permission:boolean;onClose:()=>void;onMove:(r:M.Journey)=>void;goal?:"travel"|"build"|"treat"|"share"|"cure"}){
+export function JourneyPicker({g,routes,permission,onClose,onMove,goal="travel",onPermissionChange}:{g:Game;routes:M.Journey[];permission:boolean;onClose:()=>void;onMove:(r:M.Journey)=>void;goal?:"travel"|"build"|"treat"|"share"|"cure";onPermissionChange?:(value:boolean)=>void}){
   const [chosen,setChosen]=useState(journeyKey(routes[0]));
   const route=routes.find(r=>journeyKey(r)===chosen);
+  const needsPermission=!!onPermissionChange&&!permission;
   const preview=useMemo(()=>{
-    if(!route)return null;
+    if(!route||needsPermission)return null;
     try{return M.simulateJourney(g,route.steps,permission);}
     catch{return null;}
-  },[g,route,permission]);
+  },[g,route,permission,needsPermission]);
   return <Modal labelId="journey-picker-title" onClose={onClose} className="journey-picker">
     <div className="section-head"><h2 id="journey-picker-title">{goal==="cure"?"Cure "+routes[0].steps.at(-1)!.cureColor!.toLowerCase()+" disease in ":goal==="build"?"Build in ":goal==="treat"?"Treat in ":goal==="share"?"Share in ":"Travel to "}{name(g,routes[0].to)}</h2><button type="button" className="secondary small" onClick={onClose}>Cancel</button></div>
-    <div className="journey-picker-city"><CityCubeCounts g={g} id={routes[0].to}/><strong>{costs(journeyCost(routes[0]))}</strong></div>
-    {routes.length>1&&<div className="journey-choices" role="group" aria-label={goal==="cure"?"Choose cure route":goal==="build"?"Choose construction route":goal==="treat"?"Choose treatment route":goal==="share"?"Choose sharing route":"Choose travel route"}>{routes.map(r=><button key={journeyKey(r)} type="button" className="secondary journey-choice" aria-pressed={chosen===journeyKey(r)} onClick={()=>setChosen(journeyKey(r))}><strong>{journeyPath(g,r)}</strong>{includesBuild(r)&&<small>{r.steps.filter(s=>s.method==="build").map(s=>"Build in "+name(g,s.to)+(s.relocateFrom?" · relocate from "+name(g,s.relocateFrom):"")).join("; ")}</small>}<ShareSummary g={g} route={r}/>{r.cards.length?<DiscardCards g={g} cards={r.cards} steps={r.steps}/>:<small>No cards discarded</small>}</button>)}</div>}
-    {!preview||!route?<p className="notice">This route is no longer available. Close and choose another destination.</p>:<>
+    <div className="journey-picker-city"><CityCubeCounts g={g} id={routes[0].to}/><strong>{costs(journeyCost(route??routes[0]))}</strong></div>
+    {onPermissionChange&&<label className="check"><input type="checkbox" checked={permission} onChange={e=>onPermissionChange(e.target.checked)}/> {g.config.players[routes[0].player]} agrees to move their pawn</label>}
+    {routes.length>1&&<div className="journey-choices" role="group" aria-label={goal==="cure"?"Choose cure route":goal==="build"?"Choose construction route":goal==="treat"?"Choose treatment route":goal==="share"?"Choose sharing route":"Choose travel route"}>{routes.map(r=><button key={journeyKey(r)} type="button" className="secondary journey-choice" aria-pressed={chosen===journeyKey(r)} onClick={()=>setChosen(journeyKey(r))}><strong>{r.steps.length===1&&M.MOVEMENT_METHODS.includes(r.steps[0].method as M.MovementMethod)?M.MOVEMENT_LABELS[r.steps[0].method as M.MovementMethod]:journeyPath(g,r)}</strong><small>{costs(journeyCost(r))}</small>{includesBuild(r)&&<small>{r.steps.filter(s=>s.method==="build").map(s=>"Build in "+name(g,s.to)+(s.relocateFrom?" · relocate from "+name(g,s.relocateFrom):"")).join("; ")}</small>}<ShareSummary g={g} route={r}/>{r.cards.length?<DiscardCards g={g} cards={r.cards} steps={r.steps}/>:<small>No cards discarded</small>}</button>)}</div>}
+    {needsPermission?<p className="muted">Confirm pawn permission to preview and execute the route.</p>:!preview||!route?<p className="notice">This route is no longer available. Close and choose another destination.</p>:<>
       <div className="journey-preview">
         <strong>Route · {journeyPath(g,route)}</strong>
         <ol className="journey-steps">{preview.results.map((step,i)=><li key={i}><StepDetails g={g} step={step} steps={preview.results.slice(0,i+1)} preview/></li>)}</ol>
@@ -421,6 +423,24 @@ function CurePlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourne
     </>}
   </section>;
 }
+export function LastActionReceipt({g}:{g:Game}){
+  const last=g.guide?.lastMovement,lastJourney=g.guide?.lastJourney;
+  return <>
+    {lastJourney?<div className="movement-receipt" role="status">
+      <strong>{lastJourney.at(-1)!.method==="cure"?"Last cure plan":lastJourney.at(-1)!.method==="build"?"Last build plan":lastJourney.at(-1)!.method==="treat"?"Last treatment plan":lastJourney.at(-1)!.method==="share"?"Last sharing plan":"Last journey"} · {g.config.players[lastJourney[0].player]}: {name(g,lastJourney[0].from)} → {name(g,lastJourney.at(-1)!.to)}</strong>
+      <span>{costs({cost:lastJourney.length,cardCount:lastJourney.reduce((n,s)=>n+s.cards.length,0)})}</span>
+      {g.guide?.journeyInterrupted&&<span>Action plan paused for a notification. Choose your next action after acknowledging it.</span>}
+      <ol className="journey-steps">{lastJourney.map((step,i)=><li key={i}><StepDetails g={g} step={step} steps={lastJourney.slice(0,i+1)}/></li>)}</ol>
+    </div>:(last?.method==="build"||last?.method==="treat"||last?.method==="share"||last?.method==="cure")?<div className="movement-receipt" role="status"><StepDetails g={g} step={last}/></div>:last&&<div className="movement-receipt" role="status">
+      <strong>Last move · {g.config.players[last.player]}: {name(g,last.from)} → {name(g,last.to)}</strong>
+      <span>{M.MOVEMENT_LABELS[last.method]}{last.cards.length?" · Discard "+last.cards.map(c=>name(g,c)).join(", "):""}</span>
+      {last.removed.map(r=><span key={r.color}>Remove {r.count} {r.color.toLowerCase()} cube{r.count===1?"":"s"} at {name(g,last.to)} ({r.count} → 0).</span>)}
+      {last.eradicated?.map(c=><span key={c}>{c} disease eradicated — update the marker.</span>)}
+      {last.checkMedic&&<span>Check the physical board for any additional cured-disease cube removals.</span>}
+    </div>}
+  </>;
+}
+
 export function MovementPanel({g,act,interruptJourney}:{g:Game;act:Action;interruptJourney?:(g:Game)=>boolean}){
   const actor=g.guide!.player;
   const [mode,setMode]=useState<"travel"|"build"|"treat"|"share"|"cure">("travel");
@@ -469,7 +489,6 @@ export function MovementPanel({g,act,interruptJourney}:{g:Game;act:Action;interr
     act("Travel toward "+name(g,r.to)+": "+g.config.players[r.player],n=>M.applyJourney(n,r.steps,permission,interruptJourney));
     reset();setQuery("");setCharterOpen(false);setPermission(false);
   };
-  const last=g.guide?.lastMovement,lastJourney=g.guide?.lastJourney;
   return <section className="movement-section" aria-label="Legal movement">
     <div className="action-view-tabs" role="group" aria-label="Action type">
       <button type="button" aria-pressed={mode==="travel"} onClick={()=>{reset();setCharterOpen(false);setPermission(false);setMode("travel");}}>Travel</button>
@@ -478,18 +497,7 @@ export function MovementPanel({g,act,interruptJourney}:{g:Game;act:Action;interr
       <button type="button" aria-pressed={mode==="share"} onClick={()=>{reset();setCharterOpen(false);setPermission(false);setMode("share");}}>Share</button>
       <button type="button" aria-pressed={mode==="cure"} onClick={()=>{reset();setCharterOpen(false);setPermission(false);setMode("cure");}}>Cure</button>
     </div>
-    {lastJourney?<div className="movement-receipt" role="status">
-      <strong>{lastJourney.at(-1)!.method==="cure"?"Last cure plan":lastJourney.at(-1)!.method==="build"?"Last build plan":lastJourney.at(-1)!.method==="treat"?"Last treatment plan":lastJourney.at(-1)!.method==="share"?"Last sharing plan":"Last journey"} · {g.config.players[lastJourney[0].player]}: {name(g,lastJourney[0].from)} → {name(g,lastJourney.at(-1)!.to)}</strong>
-      <span>{costs({cost:lastJourney.length,cardCount:lastJourney.reduce((n,s)=>n+s.cards.length,0)})}</span>
-      {g.guide?.journeyInterrupted&&<span>Action plan paused for a notification. Choose your next action after acknowledging it.</span>}
-      <ol className="journey-steps">{lastJourney.map((step,i)=><li key={i}><StepDetails g={g} step={step} steps={lastJourney.slice(0,i+1)}/></li>)}</ol>
-    </div>:(last?.method==="build"||last?.method==="treat"||last?.method==="share"||last?.method==="cure")?<div className="movement-receipt" role="status"><StepDetails g={g} step={last}/></div>:last&&<div className="movement-receipt" role="status">
-      <strong>Last move · {g.config.players[last.player]}: {name(g,last.from)} → {name(g,last.to)}</strong>
-      <span>{M.MOVEMENT_LABELS[last.method]}{last.cards.length?" · Discard "+last.cards.map(c=>name(g,c)).join(", "):""}</span>
-      {last.removed.map(r=><span key={r.color}>Remove {r.count} {r.color.toLowerCase()} cube{r.count===1?"":"s"} at {name(g,last.to)} ({r.count} → 0).</span>)}
-      {last.eradicated?.map(c=><span key={c}>{c} disease eradicated — update the marker.</span>)}
-      {last.checkMedic&&<span>Check the physical board for any additional cured-disease cube removals.</span>}
-    </div>}
+    <LastActionReceipt g={g}/>
     {mode==="cure"?<CurePlanner g={g} act={act} interruptJourney={interruptJourney}/>:mode==="share"?<SharePlanner g={g} act={act} interruptJourney={interruptJourney}/>:mode==="treat"?<TreatPlanner g={g} act={act} interruptJourney={interruptJourney}/>:mode==="build"?<BuildPlanner g={g} act={act} interruptJourney={interruptJourney}/>:!g.boardState?<p className="muted">Enable board state tracking in Board to use legal movement.</p>:<>
       {M.canDirectPawns(g)&&<div className="selectable movement-methods" role="group" aria-label="Pawn to move">{g.config.players.map((n,i)=><button type="button" aria-pressed={player===i} key={i} onClick={()=>{setPawn(i);setPermission(false);reset();setQuery("");setCharterOpen(false);}}>{n}</button>)}</div>}
       <div className="movement-origin"><span>Current location</span><strong>{from?name(g,from):"Unknown"}</strong></div>

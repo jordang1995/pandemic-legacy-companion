@@ -3633,6 +3633,7 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
       setError((e as Error).message);
     }
   }, [save, blocked, alertBlocked, pendingAlerts.length, tab, setupFocus, eventOpen, backupOpen, finalized, campaignMissing, reviewRequested]);
+  const interruptJourney=(next:E.Game)=>!!O.outcome(next)||A.pendingAlerts(A.syncSystemAlerts(alertStore,next),campaignAlerts,next).length>0;
   const act = (label: string, fn: (game: E.Game) => void, outbreakChoice=false): boolean => {
     if (!save || finalized || campaignMissing || alertBlocked || pendingAlerts.length || (save.game.cubes?.pendingOutbreak&&!outbreakChoice)) return false;
     if(O.victory(save.game)&&!["board","objectives","history"].includes(tab)){setError("Victory detected. Use Undo or the Board / Objectives sections to correct the record.");return false;}
@@ -4010,13 +4011,13 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
               onFinish={review=>{const ok=updateCampaigns(C.finishCampaignGame(campaignStore,g,review));if(ok)setTab("flow");return ok;}}
               onCancel={()=>setReviewRequested(false)}
               onCorrect={()=>{setTab("board");if(window.scrollY>0)window.scrollTo(0,0);}}
-            /> : detectedOutcome==="win" ? <div className="column"><section className="panel"><h2>Victory detected</h2><p>The configured victory conditions have been met. Automatic draws and actions have stopped.</p><button className="secondary" onClick={()=>setTab("objectives")}>Review objectives</button></section><ObjectiveProgress game={g}/></div> : <>{O.settings(g).objectives.length>0&&<ObjectiveProgress game={g} act={act} onOpen={()=>setTab("objectives")}/>}<GuidedTurn g={g} act={act} onFinish={linkedCampaign?requestReview:undefined} interruptJourney={next=>!!O.outcome(next)||A.pendingAlerts(A.syncSystemAlerts(alertStore,next),campaignAlerts,next).length>0}/></>
+            /> : detectedOutcome==="win" ? <div className="column"><section className="panel"><h2>Victory detected</h2><p>The configured victory conditions have been met. Automatic draws and actions have stopped.</p><button className="secondary" onClick={()=>setTab("objectives")}>Review objectives</button></section><ObjectiveProgress game={g}/></div> : <>{O.settings(g).objectives.length>0&&<ObjectiveProgress game={g} act={act} onOpen={()=>setTab("objectives")}/>}<GuidedTurn g={g} act={act} onFinish={linkedCampaign?requestReview:undefined} interruptJourney={interruptJourney}/></>
           ) : tab === "infection" ? (
             detectedOutcome==="win"?<section className="panel"><h2>Victory detected</h2><p>Infection draws are closed. Use Undo to correct the result.</p></section>:<Infection g={g} act={act} />
           ) : tab === "player" ? (
             detectedOutcome==="win"?<section className="panel"><h2>Victory detected</h2><p>Player draws are closed. Use Undo to correct the result.</p></section>:<Player g={g} act={act} draws={draws} setDraws={setDraws} />
           ) : tab === "board" ? (
-            <BoardWorkspace g={g} act={act} savedReference={configuration}/>
+            <BoardWorkspace g={g} act={act} savedReference={configuration} travelDisabled={!!(finalized||campaignMissing||alertBlocked||pendingAlerts.length>0)} interruptJourney={interruptJourney}/>
           ) : tab === "alerts" ? (
             <AlertPanel
               store={alertStore}

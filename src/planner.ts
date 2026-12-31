@@ -215,3 +215,26 @@ export const buildJourneyOptions=(g:E.Game,player:number)=>planActions(g,player,
 export const cureJourneyOptions=(g:E.Game,player:number)=>planActions(g,player,"cure");
 export const sharingJourneyOptions=(g:E.Game,player:number)=>planActions(g,player,"share");
 export const treatmentJourneyOptions=(g:E.Game,player:number)=>planActions(g,player,"treat");
+
+/** The complete destination view for a map: use the same legal one-step
+ * options and bounded multi-action search as the turn's travel panel. */
+export function mapTravelOptions(g:E.Game,player:number):JourneySearch{
+  const remaining=T.actionSummary(g)?.remaining??0;
+  if(!T.canRecordActions(g)||remaining<1||!movablePlayers(g).includes(player))return {destinations:new Map(),limited:false};
+  const search=journeyOptions(g,player);
+  const destinations=new Map<string,Journey[]>();
+  const direct=movementOptions(g,player);
+  for(const o of direct){
+    // Avoid offering a charter payment when that very destination has a
+    // free one-action route; the same card can still charter elsewhere.
+    if(o.method==="charter"&&direct.some(other=>other.to===o.to&&other.cardCount===0))continue;
+    for(const cards of payments(o.eligibleCards,o.cardCount)){
+      const steps:MovementStep[]=[{method:o.method,player:o.player,from:o.from,to:o.to,cards}];
+      const route:Journey={player:o.player,from:o.from,to:o.to,steps,cost:o.cost,cards};
+      destinations.set(o.to,[...(destinations.get(o.to)??[]),route]);
+    }
+  }
+  for(const [id,routes] of search.destinations)destinations.set(id,[...(destinations.get(id)??[]),...routes]);
+  for(const routes of destinations.values())routes.sort((a,b)=>a.cost-b.cost||a.cards.length-b.cards.length);
+  return {destinations,limited:search.limited};
+}
