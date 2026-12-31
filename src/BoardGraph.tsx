@@ -66,7 +66,11 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
           <svg className="board-graph-edges" aria-hidden="true" width={layout.width} height={layout.height}>
             {edges.map(edge=>{
               const incident=edge.from===selected||edge.to===selected;
-              return <path key={edge.id} data-from={edge.from} data-to={edge.to} d={edge.path} className={["graph-edge",incident?"incident":"",edge.long?"long":"",(onlyNeighbors&&!incident||!onlyNeighbors&&!incident&&!visibleEdge(edge.from,edge.to))?"dimmed":""].join(" ")}/>;
+              const dimmed=onlyNeighbors&&!incident||!onlyNeighbors&&!incident&&!visibleEdge(edge.from,edge.to);
+              return <g key={edge.id} className={dimmed?"graph-route dimmed":"graph-route"}>
+                <path data-from={edge.from} data-to={edge.to} d={edge.path} className={["graph-edge",incident?"incident":"",edge.long?"long":"",dimmed?"dimmed":""].join(" ")}/>
+                {edge.wrap?.ends.map((end,i)=><g key={i} className={"graph-wrap-terminal"+(incident?" incident":"")} transform={`translate(${end.x} ${end.y})`}><circle r="16"/><text dy=".35em">{edge.wrap!.label}</text></g>)}
+              </g>;
             })}
           </svg>
           {g.config.cities.map(city=>{
@@ -81,12 +85,12 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
             const cubeText=g.cubes?counts.filter(c=>c.count).map(c=>c.count+" "+c.color.toLowerCase()+" cube"+(c.count===1?"":"s")).join(", ")||"0 cubes":"Cubes untracked";
             const aria=[city.name,cubeText,g.boardState?"Panic "+(panic??"unknown"):"Panic untracked",g.buildings?buildingCount+" building"+(buildingCount===1?"":"s"):"Buildings untracked",players.length?players.map(p=>p.name).join(", "):g.boardState?"No players":"Players untracked"].join(", ");
             return <button key={city.id} type="button" className={["graph-city",city.color.toLowerCase(),active?"selected":"",neighbor?"neighbor":"",dim?"dimmed":""].join(" ")} style={{left:point.x-NODE_WIDTH/2,top:point.y-NODE_HEIGHT/2,width:NODE_WIDTH,height:NODE_HEIGHT}} aria-label={"Map: "+aria} aria-pressed={active} title={aria} onClick={()=>onSelect(city.id)}>
-              <span className="graph-city-title"><span className={"dot "+city.color.toLowerCase()}/><span>{city.name}</span></span>
-              <span className="graph-city-cubes">{g.cubes?counts.some(c=>c.count)?counts.filter(c=>c.count>0).map(c=><span className={"graph-cube "+c.color.toLowerCase()} key={c.color}><i/>{c.count}</span>):<span className="graph-empty">0 cubes</span>:<span className="graph-empty">Cubes —</span>}</span>
+              <span className="graph-city-cubes">{g.cubes&&counts.filter(c=>c.count>0).map(c=><span className={"graph-cube "+c.color.toLowerCase()} key={c.color}><i/>{c.count}</span>)}</span>
+              <span className={"graph-city-title"+(city.name.length>11?" long-name":"")}>{city.name}</span>
               <span className="graph-city-state">
-                {g.boardState&&<span className={"graph-panic"+(panic!==null&&panic>0?" alert":"")} title={"Panic "+(panic??"unknown")}>P {panic??"?"}</span>}
-                {!!buildingCount&&<span className="graph-building" title={buildings.map(p=>(g.config.buildingSettings?.types.find(t=>t.id===p.type)?.name??p.type)+" × "+p.count).join(", ")}>▥ {buildingCount}</span>}
-                {players.map(p=><span key={p.i} className={"graph-pawn pawn-"+p.i+(g.ready&&g.guide?.player===p.i?" active":"")} title={p.name}>P{p.i+1}</span>)}
+                {g.boardState&&(panic===null||panic>0)&&<span className={"graph-panic"+(panic!==null&&panic>0?" alert":"")} title={"Panic "+(panic??"unknown")}>P{panic??"?"}</span>}
+                {!!buildingCount&&<span className="graph-building" title={buildings.map(p=>(g.config.buildingSettings?.types.find(t=>t.id===p.type)?.name??p.type)+" × "+p.count).join(", ")}>▥{buildingCount}</span>}
+                {players.map(p=><span key={p.i} className={"graph-pawn pawn-"+p.i+(g.ready&&g.guide?.player===p.i?" active":"")} title={p.name}>{p.i+1}</span>)}
               </span>
             </button>;
           })}
@@ -94,7 +98,8 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
       </div>
     </div>
     <div className="board-graph-footer">
-      <div className="board-graph-legend"><span><i className="graph-legend-link"/> Connection</span><span><i className="graph-legend-link long"/> Long connection</span><span><i className="graph-legend-cube"/> Cube count</span><span>▥ Building</span><span>P = Panic</span>{g.config.players.map((name,i)=><span key={i}><i className={"graph-pawn pawn-"+i}>P{i+1}</i>{name}</span>)}</div>
+      <div className="board-graph-legend"><span><i className="graph-legend-link"/> Connection</span><span><i className="graph-legend-link long"/> Matching letters connect opposite edges</span><span><i className="graph-legend-cube"/> Cube count</span><span>▥ Building</span><span>P = Panic</span>{g.config.players.map((name,i)=><span key={i}><i className={"graph-pawn pawn-"+i}>{i+1}</i>{name}</span>)}</div>
+      <small className="muted">Empty cube counts and zero panic are hidden. {(!g.cubes||!g.boardState||!g.buildings)&&"Some board data is not tracked in this game; inspect a city for details."}</small>
       {selectedCity&&<div className="board-graph-neighbors"><strong>{selectedCity.name}</strong><button type="button" className="secondary small" onClick={onInspect}>Inspect city</button><span>{adjacent.size?adjacent.size+" connected cities:":"No recorded connections."}</span>{[...adjacent].map(id=>{const city=g.config.cities.find(c=>c.id===id);return city&&<button className="secondary small" type="button" key={id} onClick={()=>onSelect(id)}>{city.name}</button>;})}</div>}
       <small className="muted">City and connection reference: <a href="https://commons.wikimedia.org/wiki/File:Pandemic_game_graph.svg" target="_blank" rel="noreferrer">Cmglee, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>. Original schematic layout.</small>
     </div>

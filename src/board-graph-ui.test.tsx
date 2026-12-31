@@ -23,6 +23,16 @@ it("shows live board state and connections, shares selection with the city edito
   const node=()=>within(graph).getByRole("button",{name:/^Map: Miami,/});
   expect(node().getAttribute("aria-label")).toContain("1 blue cube, 2 yellow cubes, Panic 2, 1 building, Player 2");
   expect(graph.querySelectorAll("path[data-from]")).toHaveLength(g.config.connections!.length);
+  expect(node().querySelectorAll(".graph-cube")).toHaveLength(2);
+  expect(node().querySelector(".graph-panic")?.textContent).toBe("P2");
+  expect(node().querySelector(".graph-building")?.textContent).toBe("▥1");
+  expect(node().querySelector(".graph-pawn")?.textContent).toBe("2");
+  const empty=within(graph).getByRole("button",{name:/^Map: Chicago,/});
+  expect(empty.textContent).toBe("Chicago");
+  expect(empty.getAttribute("aria-label")).toContain("0 cubes, Panic 0");
+  const wrapLabels=[...graph.querySelectorAll(".graph-wrap-terminal text")].map(el=>el.textContent);
+  expect(wrapLabels.length).toBeGreaterThan(0);
+  expect([...new Set(wrapLabels)].every(label=>wrapLabels.filter(l=>l===label).length===2)).toBe(true);
   fireEvent.click(node());
   const details=within(screen.getByRole("region",{name:"City details: Miami"}));
   expect(node().getAttribute("aria-pressed")).toBe("true");

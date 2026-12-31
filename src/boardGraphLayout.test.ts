@@ -3,7 +3,7 @@ import {configurationFromGame} from "./configuration";
 import {boardGraphLayout,graphEdges,NODE_WIDTH,NODE_HEIGHT} from "./boardGraphLayout";
 import type {City} from "./engine";
 describe("live board graph schematic",()=>{
-  it("lays out the entire existing catalogue without overlapping city cards and draws each recorded link",()=>{
+  it("lays out the entire existing catalogue without overlapping city nodes and draws each recorded link",()=>{
     const config=configurationFromGame(),layout=boardGraphLayout(config.cities);
     expect(layout.points.size).toBe(config.cities.length);
     const points=[...layout.points.values()];
@@ -16,7 +16,15 @@ describe("live board graph schematic",()=>{
     }
     const edges=graphEdges(layout,config.connections);
     expect(edges.map(e=>[e.from,e.to])).toEqual(config.connections);
-    expect(edges.some(e=>e.long)).toBe(true);
+    const wrapping=edges.filter(e=>e.long);
+    expect(wrapping.length).toBeGreaterThan(0);
+    expect(new Set(wrapping.map(e=>e.wrap?.label)).size).toBe(wrapping.length);
+    for(const e of wrapping){
+      expect(e.wrap?.ends.map(p=>p.x)).toEqual([19,layout.width-19]);
+      expect(e.path.match(/M /g)).toHaveLength(2);
+      for(const p of e.wrap!.ends)expect(p.y>=13&&p.y<=layout.height-13).toBe(true);
+    }
+    expect(edges.filter(e=>!e.long).every(e=>!e.wrap)).toBe(true);
   });
   it("uses stable names with new ids and lays out custom cities without inventing links",()=>{
     const cities:City[]=[{id:"a",name:"Atlanta",color:"Blue"},{id:"b",name:"Custom location",color:"Red"},{id:"c",name:"Second place",color:"Yellow"}];
