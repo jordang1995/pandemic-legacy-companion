@@ -155,3 +155,78 @@ it("requires pawn-owner permission for a directed board move",()=>{
   expect(stored().boardState!.locations[1]).toBe(city(g,"Chicago"));
   expect(stored().guide!.actionBudget!.spent).toBe(1);
 });
+
+function openActionBoard(g:E.Game,mode:string){
+  E.finishSetup(g);E.alignGuide(g,0,"actions",0,0,7);g.guide!.actionBudget={spent:0,bonus:0};
+  localStorage.setItem(E.STORAGE_KEY,E.serializeSave({version:1,game:g,history:[]}));
+  render(<App/>);click("Board");
+  const graph=within(screen.getByRole("region",{name:"Interactive city graph"}));
+  fireEvent.click(graph.getByRole("button",{name:mode}));
+  return {graph,node:(n:string)=>graph.getByRole("button",{name:new RegExp("^Map: "+n+",")})};
+}
+function actionGame(handSize:number,actionsPerTurn:number){
+  const g=E.init({...newGameConfig(configurationFromGame()),initialInfections:0,handSize,playerMode:"physical",actionsPerTurn,cubeSettings:B.defaultCubeSettings(0)});
+  E.setCharacterAssignments(g,["Scientist","Researcher"]);
+  return g;
+}
+
+it("chooses a treatment color and amount including travel, then undoes it",()=>{
+  const g=actionGame(0,3),chicago=city(g,"Chicago");
+  B.setCubeCount(g,chicago,"Blue",2);B.setCubeCount(g,chicago,"Red",1);
+  const {node}=openActionBoard(g,"Treat");
+  expect(node("Chicago").getAttribute("aria-label")).toContain("treatment available in 2 actions");
+  expect(node("Paris").classList.contains("travel-reachable")).toBe(false);
+  fireEvent.click(node("Chicago"));
+  const picker=within(screen.getByRole("dialog",{name:"Treat in Chicago"}));
+  const choices=within(picker.getByRole("group",{name:"Choose treatment route"}));
+  expect(choices.getByRole("button",{name:/Red · 1 → 0/})).toBeTruthy();
+  fireEvent.click(choices.getByRole("button",{name:/Blue · 2 → 0/}));
+  fireEvent.click(picker.getByRole("button",{name:"Confirm treatment · 3 actions"}));
+  expect(B.cubeCount(stored(),chicago,"Blue")).toBe(0);
+  expect(B.cubeCount(stored(),chicago,"Red")).toBe(1);
+  expect(stored().boardState!.locations[0]).toBe(chicago);
+  click("↶ Undo");expect(B.cubeCount(stored(),chicago,"Blue")).toBe(2);
+});
+
+it("builds at a destination after legal travel and preserves the build card until construction",()=>{
+  const g=actionGame(1,2),chicago=city(g,"Chicago");
+  E.setupHand(g,0,chicago);E.setupHand(g,1,city(g,"Lima"));
+  const {node}=openActionBoard(g,"Build");
+  expect(node("Chicago").classList.contains("travel-reachable")).toBe(true);
+  fireEvent.click(node("Chicago"));
+  const picker=within(screen.getByRole("dialog",{name:"Build in Chicago"}));
+  expect(picker.getByLabelText("Research station pool")).toBeTruthy();
+  fireEvent.click(picker.getByRole("button",{name:"Confirm build · 2 actions"}));
+  expect(H.buildingCount(stored(),H.RESEARCH_STATION,chicago)).toBe(1);
+  expect(stored().playerDiscard).toContain(chicago);
+  expect(stored().boardState!.locations[0]).toBe(chicago);
+});
+
+it("shares a card from another player's hand at the current city",()=>{
+  const g=actionGame(1,2),atlanta=city(g,"Atlanta"),lima=city(g,"Lima");
+  E.setupHand(g,0,city(g,"Paris"));E.setupHand(g,1,lima);
+  const {node}=openActionBoard(g,"Share");
+  expect(node("Atlanta").classList.contains("travel-reachable")).toBe(true);
+  expect(node("Atlanta").getAttribute("aria-label")).toContain("sharing available in 1 action");
+  fireEvent.click(node("Atlanta"));
+  const picker=within(screen.getByRole("dialog",{name:"Share in Atlanta"}));
+  fireEvent.click(picker.getByRole("button",{name:"Confirm share · 1 action"}));
+  expect(stored().hands[0]).toContain(lima);
+  expect(stored().hands[1]).not.toContain(lima);
+  expect(stored().boardState!.locations[0]).toBe(atlanta);
+});
+
+it("cures from the board and shows cards needed from another player",()=>{
+  const g=actionGame(4,2);
+  ["Atlanta","Chicago","Paris","Miami"].forEach(n=>E.setupHand(g,0,city(g,n)));
+  ["Essen","Bogota","Lima","Santiago"].forEach(n=>E.setupHand(g,1,city(g,n)));
+  B.setCubeCount(g,city(g,"Paris"),"Blue",2);
+  const {node}=openActionBoard(g,"Cure");
+  fireEvent.click(node("Atlanta"));
+  const picker=within(screen.getByRole("dialog",{name:"Cure blue disease in Atlanta"}));
+  expect(picker.getAllByText("from Player 2").length).toBeGreaterThan(0);
+  fireEvent.click(picker.getByRole("button",{name:"Confirm cure · 2 actions"}));
+  expect(stored().boardState!.diseases.Blue).toBe("cured");
+  expect(stored().playerDiscard).toHaveLength(4);
+  click("↶ Undo");expect(stored().boardState!.diseases.Blue).toBe("uncured");
+});

@@ -126,7 +126,7 @@ function journeyGroups(routes:M.Journey[]){
   }
   return [...groups.values()];
 }
-const journeyKey=(r:M.Journey)=>JSON.stringify(r.steps);
+const journeyKey=(r:M.Journey)=>JSON.stringify([r.steps,(r as Partial<M.TreatmentJourney>).color,(r as Partial<M.TreatmentJourney>).after]);
 function ShareSummary({g,route}:{g:Game;route:M.Journey}){
   const shares=route.steps.flatMap(s=>s.share?[s.share]:[]);
   return shares.length?<span className="movement-share-summary">{shares.map((s,i)=><small key={i}>{g.config.players[s.giver]} → {g.config.players[s.receiver]}: <strong>{name(g,s.card)}</strong> · {name(g,s.city)}</small>)}</span>:null;
@@ -152,16 +152,19 @@ export function JourneyPicker({g,routes,permission,onClose,onMove,goal="travel",
   const [chosen,setChosen]=useState(journeyKey(routes[0]));
   const route=routes.find(r=>journeyKey(r)===chosen);
   const needsPermission=!!onPermissionChange&&!permission;
+  const cureColors=new Set(routes.map(r=>r.steps.at(-1)?.cureColor));
   const preview=useMemo(()=>{
     if(!route||needsPermission)return null;
     try{return M.simulateJourney(g,route.steps,permission);}
     catch{return null;}
   },[g,route,permission,needsPermission]);
   return <Modal labelId="journey-picker-title" onClose={onClose} className="journey-picker">
-    <div className="section-head"><h2 id="journey-picker-title">{goal==="cure"?"Cure "+routes[0].steps.at(-1)!.cureColor!.toLowerCase()+" disease in ":goal==="build"?"Build in ":goal==="treat"?"Treat in ":goal==="share"?"Share in ":"Travel to "}{name(g,routes[0].to)}</h2><button type="button" className="secondary small" onClick={onClose}>Cancel</button></div>
+    <div className="section-head"><h2 id="journey-picker-title">{goal==="cure"?(cureColors.size===1?"Cure "+routes[0].steps.at(-1)!.cureColor!.toLowerCase()+" disease in ":"Cure in "):goal==="build"?"Build in ":goal==="treat"?"Treat in ":goal==="share"?"Share in ":"Travel to "}{name(g,routes[0].to)}</h2><button type="button" className="secondary small" onClick={onClose}>Cancel</button></div>
     <div className="journey-picker-city"><CityCubeCounts g={g} id={routes[0].to}/><strong>{costs(journeyCost(route??routes[0]))}</strong></div>
     {onPermissionChange&&<label className="check"><input type="checkbox" checked={permission} onChange={e=>onPermissionChange(e.target.checked)}/> {g.config.players[routes[0].player]} agrees to move their pawn</label>}
-    {routes.length>1&&<div className="journey-choices" role="group" aria-label={goal==="cure"?"Choose cure route":goal==="build"?"Choose construction route":goal==="treat"?"Choose treatment route":goal==="share"?"Choose sharing route":"Choose travel route"}>{routes.map(r=><button key={journeyKey(r)} type="button" className="secondary journey-choice" aria-pressed={chosen===journeyKey(r)} onClick={()=>setChosen(journeyKey(r))}><strong>{r.steps.length===1&&M.MOVEMENT_METHODS.includes(r.steps[0].method as M.MovementMethod)?M.MOVEMENT_LABELS[r.steps[0].method as M.MovementMethod]:journeyPath(g,r)}</strong><small>{costs(journeyCost(r))}</small>{includesBuild(r)&&<small>{r.steps.filter(s=>s.method==="build").map(s=>"Build in "+name(g,s.to)+(s.relocateFrom?" · relocate from "+name(g,s.relocateFrom):"")).join("; ")}</small>}<ShareSummary g={g} route={r}/>{r.cards.length?<DiscardCards g={g} cards={r.cards} steps={r.steps}/>:<small>No cards discarded</small>}</button>)}</div>}
+    {routes.length>1&&<div className="journey-choices" role="group" aria-label={goal==="cure"?"Choose cure route":goal==="build"?"Choose construction route":goal==="treat"?"Choose treatment route":goal==="share"?"Choose sharing route":"Choose travel route"}>{routes.map(r=><button key={journeyKey(r)} type="button" className="secondary journey-choice" aria-pressed={chosen===journeyKey(r)} onClick={()=>setChosen(journeyKey(r))}><strong>{r.steps.length===1&&M.MOVEMENT_METHODS.includes(r.steps[0].method as M.MovementMethod)?M.MOVEMENT_LABELS[r.steps[0].method as M.MovementMethod]:journeyPath(g,r)}</strong>{goal==="treat"&&"color" in r&&<strong><span className={"dot "+(r as M.TreatmentJourney).color.toLowerCase()}/> {(r as M.TreatmentJourney).color} · {(r as M.TreatmentJourney).before} → {(r as M.TreatmentJourney).after}</strong>}
+      {goal==="cure"&&<strong><span className={"dot "+r.steps.at(-1)!.cureColor!.toLowerCase()}/> Cure {r.steps.at(-1)!.cureColor!.toLowerCase()} disease</strong>}
+      <small>{costs(journeyCost(r))}</small>{includesBuild(r)&&<small>{r.steps.filter(s=>s.method==="build").map(s=>"Build in "+name(g,s.to)+(s.relocateFrom?" · relocate from "+name(g,s.relocateFrom):"")).join("; ")}</small>}<ShareSummary g={g} route={r}/>{r.cards.length?<DiscardCards g={g} cards={r.cards} steps={r.steps}/>:<small>No cards discarded</small>}</button>)}</div>}
     {needsPermission?<p className="muted">Confirm pawn permission to preview and execute the route.</p>:!preview||!route?<p className="notice">This route is no longer available. Close and choose another destination.</p>:<>
       <div className="journey-preview">
         <strong>Route · {journeyPath(g,route)}</strong>

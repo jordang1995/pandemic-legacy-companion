@@ -4017,7 +4017,7 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
           ) : tab === "player" ? (
             detectedOutcome==="win"?<section className="panel"><h2>Victory detected</h2><p>Player draws are closed. Use Undo to correct the result.</p></section>:<Player g={g} act={act} draws={draws} setDraws={setDraws} />
           ) : tab === "board" ? (
-            <BoardWorkspace g={g} act={act} savedReference={configuration} travelDisabled={!!(finalized||campaignMissing||alertBlocked||pendingAlerts.length>0)} interruptJourney={interruptJourney}/>
+            <BoardWorkspace g={g} act={act} savedReference={configuration} actionsDisabled={!!(finalized||campaignMissing||alertBlocked||pendingAlerts.length>0)} interruptJourney={interruptJourney}/>
           ) : tab === "alerts" ? (
             <AlertPanel
               store={alertStore}

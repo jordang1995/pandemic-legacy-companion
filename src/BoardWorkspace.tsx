@@ -32,7 +32,7 @@ function Diseases({g,act}:{g:E.Game;act:Action}) {
   </section>;
 }
 
-function CityExplorer({g,act,interruptJourney,travelDisabled}:{g:E.Game;act:Action;interruptJourney?:(g:E.Game)=>boolean;travelDisabled?:boolean}) {
+function CityExplorer({g,act,interruptJourney,actionsDisabled}:{g:E.Game;act:Action;interruptJourney?:(g:E.Game)=>boolean;actionsDisabled?:boolean}) {
   const [query,setQuery]=useState("");
   const [showGraph,setShowGraph]=useState(true);
   const inspector=useRef<HTMLElement>(null);
@@ -61,7 +61,7 @@ function CityExplorer({g,act,interruptJourney,travelDisabled}:{g:E.Game;act:Acti
       <label>Find city<input type="search" placeholder="Search city names" value={query} onChange={e=>{setQuery(e.target.value);setSelected("");}}/></label>
       <div className="selectable board-city-filters" role="group" aria-label="Filter cities">{filters.map(f=><button type="button" key={f} aria-pressed={f===filter} disabled={f==="With cubes"&&!g.cubes||f==="With buildings"&&!g.buildings|| (f==="With panic"||f==="With players")&&!g.boardState} onClick={()=>{setFilter(f);setSelected("");}}>{f}</button>)}</div>
     </div>
-    {showGraph&&<BoardGraph g={g} act={act} interruptJourney={interruptJourney} travelDisabled={travelDisabled} selected={active?.city.id} visible={visibleIds} onSelect={selectGraphCity} onInspect={()=>inspector.current?.scrollIntoView?.({block:"nearest",behavior:"smooth"})}/>}
+    {showGraph&&<BoardGraph g={g} act={act} interruptJourney={interruptJourney} actionsDisabled={actionsDisabled} selected={active?.city.id} visible={visibleIds} onSelect={selectGraphCity} onInspect={()=>inspector.current?.scrollIntoView?.({block:"nearest",behavior:"smooth"})}/>}
     <div className="board-city-grid">
       <div className="board-city-directory" role="group" aria-label="City list">
         {visible.map(r=><button type="button" key={r.city.id} className="board-city-entry" aria-pressed={active?.city.id===r.city.id} onClick={()=>setSelected(r.city.id)}>
@@ -87,12 +87,12 @@ function CityExplorer({g,act,interruptJourney,travelDisabled}:{g:E.Game;act:Acti
   </section>;
 }
 
-export function BoardWorkspace({g,act,savedReference,children,interruptJourney,travelDisabled}:{
-  g:E.Game;act:Action;savedReference:Configuration;children?:React.ReactNode;interruptJourney?:(g:E.Game)=>boolean;travelDisabled?:boolean;
+export function BoardWorkspace({g,act,savedReference,children,interruptJourney,actionsDisabled}:{
+  g:E.Game;act:Action;savedReference:Configuration;children?:React.ReactNode;interruptJourney?:(g:E.Game)=>boolean;actionsDisabled?:boolean;
 }) {
   return <div className="board-workspace">
     {!g.boardState&&<EnableBoardState g={g} act={act}/>}
-    <CityExplorer g={g} act={act} interruptJourney={interruptJourney} travelDisabled={travelDisabled}/>
+    <CityExplorer g={g} act={act} interruptJourney={interruptJourney} actionsDisabled={actionsDisabled}/>
     {g.boardState&&<section className="panel board-players" aria-label="Players"><PlayerLocations g={g} act={act}/></section>}
     <div className="board-overview">
       <Diseases g={g} act={act}/>
