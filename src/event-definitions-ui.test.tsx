@@ -1,0 +1,44 @@
+// @vitest-environment jsdom
+import React from "react";
+import {afterEach,it,expect} from "vitest";
+import {cleanup,fireEvent,render,screen} from "@testing-library/react";
+import {App} from "./main";
+import * as E from "./engine";
+import * as B from "./cubes";
+import * as P from "./profiles";
+import {configurationFromGame,newGameConfig} from "./configuration";
+afterEach(()=>{cleanup();localStorage.clear();});
+it("saves event effect changes in profiles and leaves the active game unchanged",()=>{
+  const app=render(<App/>);
+  const click=(name:string)=>fireEvent.click(screen.getByRole("button",{name}));
+  click("Configuration");
+  fireEvent.change(screen.getByLabelText("Event to configure"),{target:{value:"Forecast"}});
+  fireEvent.change(screen.getByLabelText("Number of cards to reveal"),{target:{value:3}});
+  fireEvent.change(screen.getByLabelText("New profile name"),{target:{value:"Event test"}});
+  click("Save as new profile");
+  const p=P.activeProfile(JSON.parse(localStorage.getItem(P.PROFILES_KEY)!));
+  expect(p.configuration.eventDefinitions).toEqual([{event:"Forecast",effect:{kind:"reorder",amount:3}}]);
+  click("Game flow");click("Begin setup");
+  const before=E.restore(localStorage.getItem(E.STORAGE_KEY)!);
+  expect(before.game.config.eventDefinitions).toEqual(p.configuration.eventDefinitions);
+  app.unmount();render(<App/>);click("Configuration");
+  fireEvent.change(screen.getByLabelText("Event to configure"),{target:{value:"Forecast"}});
+  expect((screen.getByLabelText("Number of cards to reveal") as HTMLInputElement).value).toBe("3");
+  click("Reset to inherited event effect");click("Save configuration");
+  expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!)).toEqual(before);
+});
+it("uses the configured effect picker and pending dialog for a custom event",()=>{
+  const config=configurationFromGame();
+  const name="Custom reveal";
+  const g=E.init({...newGameConfig(config),events:[{id:"custom",name}],eventDefinitions:[{event:name,effect:{kind:"reorder",amount:2}}],initialInfections:0,cubeSettings:B.defaultCubeSettings(0),handSize:1,playerMode:"physical"});
+  E.setupHand(g,0,g.config.cities[0].id);E.setupHand(g,1,"custom");E.finishSetup(g);
+  localStorage.setItem(E.STORAGE_KEY,E.serializeSave({version:1,game:g,history:[]}));
+  render(<App/>);
+  const click=(name:string)=>fireEvent.click(screen.getByRole("button",{name}));
+  click("Play event");click(name);click("Play & reveal cards");
+  expect(screen.getByRole("dialog",{name:name+" — arrange the revealed cards"})).toBeTruthy();
+  click("Apply new order");
+  expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!).history).toHaveLength(1);
+  click("↶ Undo");
+  expect(E.restore(localStorage.getItem(E.STORAGE_KEY)!).game.hands[1]).toContain("custom");
+});

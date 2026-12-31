@@ -9,6 +9,7 @@ import * as R from "./boardState";
 import type { LossSettings } from "./loss";
 import * as T from "./actions";
 import * as M from "./gameRules";
+import {resolveEventEffect,validateEventDefinitions,type EventDefinition} from "./eventDefinitions";
 import {validateCharacterModifiers,type CharacterModifierEntry} from "./characterModifiers";
 import {moveHeldCard} from "./handState";
 import { validNotificationSettings, type NotificationSettings } from "./notificationSettings";
@@ -40,6 +41,7 @@ export type Config = {
   actionsPerTurn?: number;
   movementSettings?: M.MovementSettings;
   characterModifiers?: CharacterModifierEntry[];
+  eventDefinitions?: EventDefinition[];
   infectionMode?: "physical" | "digital";
   playerMode?: "physical" | "digital";
   cubeSettings?: B.CubeSettings;
@@ -176,6 +178,7 @@ export function validateConfig(c: Config): void {
   assert(c.objectiveSettings===undefined||O.validObjectives(c.objectiveSettings),"Invalid objective settings.");
   T.validateActionsPerTurn(c.actionsPerTurn);
   M.validateMovementSettings(c.movementSettings);
+  validateEventDefinitions(c.eventDefinitions);
   validateCharacterModifiers(c.characterModifiers,c.actionsPerTurn??T.DEFAULT_ACTIONS_PER_TURN);
   assert(c.notifications === undefined || validNotificationSettings(c.notifications), "Invalid notification settings.");
   assert(c.autoInfectionDraws === undefined || typeof c.autoInfectionDraws === "boolean", "Invalid automatic infection setting.");
@@ -1418,6 +1421,7 @@ export function check(g: Game) {
   O.validateObjectiveState(g);
   T.validateActionBudget(g);
   M.validateMovementSettings(g.config.movementSettings);
+  validateEventDefinitions(g.config.eventDefinitions);
   validateCharacterModifiers(g.config.characterModifiers,g.config.actionsPerTurn??T.DEFAULT_ACTIONS_PER_TURN);
   M.validateLastMovement(g);
   if(g.campaign!==undefined)validateLink(g.campaign);
@@ -1427,8 +1431,8 @@ export function check(g: Game) {
   if (g.pendingEvent) {
     const e = g.pendingEvent;
     assert(g.ready && e.kind === "forecast" && Number.isInteger(e.player) && !!g.hands[e.player] &&
-      g.config.events.some(c => c.id === e.card && c.name === "Forecast") && g.playerDiscard.includes(e.card) &&
-      !!g.digitalInfection && Array.isArray(e.observed) && e.observed.length > 0 && e.observed.length <= 6 &&
+      g.config.events.some(c => c.id === e.card && resolveEventEffect(g.config,c.name).kind === "reorder" && e.observed.length <= (resolveEventEffect(g.config,c.name).amount??6)) && g.playerDiscard.includes(e.card) &&
+      !!g.digitalInfection && Array.isArray(e.observed) && e.observed.length > 0 && e.observed.length <= 48 &&
       new Set(e.observed).size === e.observed.length && e.observed.every((id,i) => g.digitalInfection!.order[i] === id) &&
       !!g.layers[0]?.known && e.observed.every((id,i) => g.layers[0].cards[i] === id), "Invalid pending event resolution.");
   }
@@ -1691,10 +1695,14 @@ export function commit(
   )
     game.cubes.lastBatchStart = save.game.cubes?.placements.length ?? 0;
   check(game);
+  // A committed reveal and its blocking reorder are one event transaction.
+  // Older/imported saves without the pre-event snapshot keep a separate entry.
+  const pending=save.game.pendingEvent,previous=save.history.at(-1);
+  const completesEvent=!!pending&&!game.pendingEvent&&previous&&!previous.game.pendingEvent&&previous.game.hands[pending.player]?.includes(pending.card);
   return {
     version: 1,
     game,
-    history: [...save.history, { label, game: save.game }],
+    history: completesEvent?save.history:[...save.history, { label, game: save.game }],
   };
 }
 export function rewind(save: Save, index: number): Save {

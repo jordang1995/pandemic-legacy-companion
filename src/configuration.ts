@@ -4,6 +4,7 @@ import * as E from "./engine";
 import * as B from "./cubes";
 import * as H from "./buildings";
 import * as R from "./boardState";
+import type {EventDefinition} from "./eventDefinitions";
 import type {CharacterModifierEntry} from "./characterModifiers";
 import {defaultMovementSettings,type MovementSettings} from "./gameRules";
 import {DEFAULT_ACTIONS_PER_TURN} from "./actions";
@@ -34,6 +35,7 @@ export type Configuration = {
   actionsPerTurn?: number;
   movementSettings?: MovementSettings;
   characterModifiers?: CharacterModifierEntry[];
+  eventDefinitions?: EventDefinition[];
   infectionMode?: E.Config["infectionMode"];
   playerMode?: E.Config["playerMode"];
   cubeSettings?: E.Config["cubeSettings"];
@@ -92,6 +94,7 @@ export function configurationFromGame(game?: E.Config): Configuration {
     actionsPerTurn: game?.actionsPerTurn ?? DEFAULT_ACTIONS_PER_TURN,
     movementSettings: structuredClone(game?.movementSettings??defaultMovementSettings()),
     characterModifiers: structuredClone(game?.characterModifiers??[]),
+    eventDefinitions: structuredClone(game?.eventDefinitions??[]),
     infectionMode: "digital",
     playerMode: "digital",
     setupRandomization: defaultSetupRandomization(),

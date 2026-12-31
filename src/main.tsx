@@ -32,6 +32,7 @@ import * as BK from "./backup";
 import * as T from "./actions";
 import { ActionBudgetPanel } from "./ActionBudgetPanel";
 import {MovementPanel} from "./MovementPanel";
+import {EventDefinitionEditor} from "./EventDefinitionEditor";
 import {CharacterModifierEditor} from "./CharacterModifierEditor";
 import {defaultMovementSettings} from "./gameRules";
 import { defaultStartingHands } from "./configuration";
@@ -249,6 +250,7 @@ function ConfigurationForm({
     actionsPerTurn: configuration.actionsPerTurn ?? T.DEFAULT_ACTIONS_PER_TURN,
     movementSettings: configuration.movementSettings??defaultMovementSettings(),
     characterModifiers: configuration.characterModifiers??[],
+    eventDefinitions: configuration.eventDefinitions??[],
     infectionMode: configuration.infectionMode ?? "digital",
     playerMode: configuration.playerMode ?? "digital",
     setupRandomization:
@@ -301,6 +303,7 @@ function ConfigurationForm({
     actionsPerTurn: form.actionsPerTurn,
     movementSettings: form.movementSettings,
     characterModifiers: form.characterModifiers,
+    eventDefinitions: form.eventDefinitions,
     infectionMode: form.infectionMode,
     playerMode: form.playerMode,
     cubeSettings: form.cubeSettings,
@@ -331,6 +334,7 @@ function ConfigurationForm({
       actionsPerTurn: c.actionsPerTurn ?? T.DEFAULT_ACTIONS_PER_TURN,
       movementSettings: c.movementSettings??defaultMovementSettings(),
       characterModifiers: c.characterModifiers??[],
+      eventDefinitions: c.eventDefinitions??[],
       infectionMode: c.infectionMode ?? "digital",
       playerMode: c.playerMode ?? "digital",
       setupRandomization: c.setupRandomization ?? defaultSetupRandomization(),
@@ -782,6 +786,7 @@ function ConfigurationForm({
             </details>
           </section>
         </div>
+        <EventDefinitionEditor catalogue={config.eventCatalogue} entries={form.eventDefinitions} onChange={eventDefinitions=>setForm(f=>({...f,eventDefinitions}))}/>
         <CharacterModifierEditor catalogue={form.characterCatalogue} entries={form.characterModifiers} rules={form.movementSettings} baseActions={form.actionsPerTurn} onChange={characterModifiers=>setForm(f=>({...f,characterModifiers}))}/>
         <div className="configuration-save">
           {error && (

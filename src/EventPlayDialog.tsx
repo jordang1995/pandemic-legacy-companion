@@ -5,6 +5,7 @@ import * as H from "./buildings";
 import { BuildingCityPicker } from "./BuildingPanel";
 import * as V from "./events";
 import {medicArrivalPreview} from "./gameRules";
+import {actionSummary,MAX_ACTION_COUNT} from "./actions";
 import { Modal } from "./Modal";
 
 type Commit = (label: string, action: (next: E.Game) => void) => boolean;
@@ -23,16 +24,18 @@ function Reorder({g,order,setOrder}: {g:E.Game;order:string[];setOrder:(next:str
 }
 function PendingForecast({g,commit,onClose,error}: {g:E.Game;commit:Commit;onClose:()=>void;error:string}) {
   const [order,setOrder]=useState([...g.pendingEvent!.observed]);
+  const eventName=g.config.events.find(c=>c.id===g.pendingEvent!.card)?.name??"Event";
   return <Modal labelId="event-title" className="event-dialog">
-    <h2 id="event-title">Forecast — arrange the revealed cards</h2>
+    <h2 id="event-title">{eventName} — arrange the revealed cards</h2>
     <p className="muted">The event is spent. Arrange the cards from top to bottom, then continue. You may keep the original order.</p>
     <Reorder g={g} order={order} setOrder={setOrder}/>
     {error && <p role="alert" className="error">{error}</p>}
-    <button className="primary" onClick={()=>{if(commit("Complete Forecast",next=>V.finishForecast(next,order)))onClose();}}>Apply new order</button>
+    <button className="primary" onClick={()=>{if(commit("Complete "+eventName,next=>V.finishForecast(next,order)))onClose();}}>Apply new order</button>
   </Modal>;
 }
 function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.HeldEvent;commit:Commit;onBack:()=>void;onClose:()=>void;error:string}) {
   const {player,card}=event;
+  const effect=V.eventEffect(g,event),kind=effect.kind,amount=effect.amount??1;
   const [infectionCard,setInfectionCard]=useState("");
   const [cityCards,setCityCards]=useState<string[]>([]);
   const [cubes,setCubes]=useState<V.CubeRemoval[]>([]);
@@ -41,50 +44,46 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
   const [query,setQuery]=useState("");
   const [movePlayer,setMovePlayer]=useState<number>();
   const [moveCity,setMoveCity]=useState("");
-  const trackedAirlift=card.name==="Airlift"&&!!g.boardState;
+  const trackedAirlift=kind==="move"&&!!g.boardState;
   const arrival=trackedAirlift&&movePlayer!==undefined&&moveCity?medicArrivalPreview(g,movePlayer,moveCity):undefined;
   const [buildingCity,setBuildingCity]=useState("");
   const [buildingFrom,setBuildingFrom]=useState("");
   const [buildingEligibleConfirmed,setBuildingEligibleConfirmed]=useState(false);
-  const trackedGrant=card.name==="Government Grant"&&!!g.buildings;
-  const grantDestinations=trackedGrant?H.eligibleBuildingCities(g,H.RESEARCH_STATION):[];
+  const trackedGrant=kind==="build"&&!!g.buildings;
+  const grantDestinations=trackedGrant?V.buildingDestinations(g,effect):[];
   const grantType=g.config.buildingSettings?.types.find(t=>t.id===H.RESEARCH_STATION);
   const grantPool=trackedGrant&&grantType?H.availableCount(g,H.RESEARCH_STATION):0;
   const grantOrigins=trackedGrant?g.config.cities.filter(c=>H.buildingOrigins(g,H.RESEARCH_STATION,buildingCity).includes(c.id)):[];
-  const physicalForecast=card.name==="Forecast"&&!E.isDigitalInfection(g);
-  const forecastCount=Math.min(6,E.infectionCount(g));
-  const cityCount=g.cubes ? B.CUBE_COLORS.reduce((n,color)=>n+B.usedCubes(g,color),0):0;
-  const cubeTarget=Math.min(2,cityCount);
+  const physicalForecast=kind==="reorder"&&!E.isDigitalInfection(g);
+  const forecastCount=V.reorderCount(g,effect);
+  const cubeTarget=V.removalCount(g,effect);
+  const maxSpend=Math.min(amount,MAX_ACTION_COUNT-(actionSummary(g)?.total??0));
   const bonusTiming=g.guide&&!g.guide.paused
     ? g.guide.phase==="actions" ? "The current player's action budget increases automatically." : "The bonus is recorded for this turn, but does not reopen a finished action phase. Verify the physical timing."
     : "The active turn is not aligned; record the bonus manually when you align it.";
-  const manualMessages: Record<string,string> = {
-    "Airlift":trackedAirlift?"Choose the pawn and its new location. Match the movement on the physical board.":"Apply the pawn movement on your physical board; locations are not tracked in this save.",
-    "Government Grant":trackedGrant?"Choose the permitted city for the research station. If the pool is empty, move an existing station. Match the placement on the physical board.":"Apply the permitted research station placement on the physical board. Building tracking is not enabled for this save.",
-    "Borrowed Time":"Adds two bonus actions. "+bonusTiming,
-    "Flexible Aid Package":"Choose the city cards spent from the event owner's hand. Each adds one bonus action. "+bonusTiming,
-    "Remote Treatment":g.cubes ? "Choose the cubes to remove and apply the same removals on the physical board." : "Apply the treatment on the physical board. Cube tracking is turned off.",
-    "One Quiet Night":"Mark the next regular infection phase skipped. Epidemic resolution is unaffected.",
-    "Resilient Population":"Choose a card from the observed infection discard to remove.",
-    "Forecast":physicalForecast ? "Record the top infection cards in their observed order, then arrange them." : "Spend this event to reveal the top cards, then arrange them in a second step.",
+  const manualMessages: Partial<Record<typeof kind,string>> = {
+    "move":trackedAirlift?"Choose the pawn and its new location. Match the movement on the physical board.":"Apply the pawn movement on your physical board; locations are not tracked in this save.",
+    "build":trackedGrant?"Choose the permitted city for the research station. If the pool is empty, move an existing station. Match the placement on the physical board.":"Apply the permitted research station placement on the physical board. Building tracking is not enabled for this save.",
+    "bonus":"Adds "+amount+" bonus action"+(amount===1?"":"s")+". "+bonusTiming,
+    "discardForBonus":"Choose the city cards spent from the event owner's hand. Each adds one bonus action. "+bonusTiming,
+    "removeCubes":g.cubes ? "Choose the cubes to remove and apply the same removals on the physical board." : "Apply the treatment on the physical board. Cube tracking is turned off.",
+    "skip":"Mark the next regular infection phase skipped. Epidemic resolution is unaffected.",
+    "removeInfection":"Choose a card from the observed infection discard to remove.",
+    "reorder":physicalForecast ? "Record the top infection cards in their observed order, then arrange them." : "Spend this event to reveal the top cards, then arrange them in a second step.",
   };
   const unavailable=V.eventUnavailable(g,event);
-  const valid=!unavailable &&
-    (card.name!=="Resilient Population"||!!infectionCard) &&
-    (card.name!=="Flexible Aid Package"||cityCards.length>=1) &&
-    (card.name!=="Remote Treatment"||!g.cubes||cubes.length===cubeTarget) &&
-    (!physicalForecast||observed.length===forecastCount&&order.length===forecastCount) &&
-    (!trackedAirlift||(movePlayer!==undefined&&!!moveCity&&g.boardState!.locations[movePlayer]!==moveCity)) &&
-    (!trackedGrant||(grantDestinations.some(c=>c.id===buildingCity)&&buildingEligibleConfirmed&&(grantPool>0||grantOrigins.some(c=>c.id===buildingFrom))));
+  const input:V.EventInput={infectionCard,cityCards,cubes,observed,reordered:order,movePlayer,moveCity,buildingCity,buildingFrom:buildingFrom||undefined,buildingEligibleConfirmed};
+  const inputError=unavailable??V.eventInputError(g,player,card.id,input);
+  const valid=!inputError;
   function play() {
     const label="Play event: "+g.config.players[player]+" · "+card.name;
-    if(commit(label,next=>V.playEvent(next,player,card.id,{infectionCard,cityCards,cubes,observed,reordered:order,movePlayer,moveCity,buildingCity,buildingFrom:buildingFrom||undefined,buildingEligibleConfirmed}))) {
-      if(card.name!=="Forecast"||!E.isDigitalInfection(g))onClose();
+    if(commit(label,next=>V.playEvent(next,player,card.id,input))) {
+      if(kind!=="reorder"||!E.isDigitalInfection(g))onClose();
     }
   }
   return <Modal labelId="event-title" onClose={onClose} className="event-dialog">
     <div className="section-head"><h2 id="event-title">{card.name}</h2><span className="pill">{g.config.players[player]}</span></div>
-    <p>{manualMessages[card.name] ?? "Follow the revealed physical card instructions. This action records the event card as spent; any untracked effects are resolved on the board."}</p>
+    <p>{manualMessages[kind] ?? "Follow the revealed physical card instructions. This action records the event card as spent; any untracked effects are resolved on the board."}</p>
     <p className="muted">Finish applying any current physical instructions before playing. Use the actual card to check timing and eligibility.</p>
     {unavailable && <p className="notice">{unavailable}</p>}
     {trackedAirlift&&<>
@@ -99,15 +98,15 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
       {grantPool===0&&buildingCity&&<BuildingCityPicker label="Relocate from city" cities={grantOrigins} value={buildingFrom} onChange={setBuildingFrom}/>}
       <label className="check"><input type="checkbox" checked={buildingEligibleConfirmed} disabled={!buildingCity} onChange={e=>setBuildingEligibleConfirmed(e.target.checked)}/>The physical card permits this city, including any city-condition restrictions.</label>
     </>}
-    {card.name==="Resilient Population" && <div className="event-options selectable" role="group" aria-label="Infection discard cards">
+    {kind==="removeInfection" && <div className="event-options selectable" role="group" aria-label="Infection discard cards">
       {g.infectionDiscard.map(id=>{const city=g.config.cities.find(c=>c.id===id)!;return <button key={id} aria-pressed={infectionCard===id} onClick={()=>setInfectionCard(id)}><span className={"dot "+city.color.toLowerCase()}/>{city.name}</button>;})}
     </div>}
-    {card.name==="Flexible Aid Package"&&<>
-      <div className="section-head"><h3>City cards to spend</h3><span className="pill">{cityCards.length}/3</span></div>
-      <div className="event-options selectable" role="group" aria-label="City cards to spend">{g.config.cities.filter(c=>g.hands[player].includes(c.id)).map(city=><button key={city.id} aria-pressed={cityCards.includes(city.id)} disabled={!cityCards.includes(city.id)&&cityCards.length===3} onClick={()=>setCityCards(prev=>prev.includes(city.id)?prev.filter(id=>id!==city.id):[...prev,city.id])}>{city.name}</button>)}</div>
+    {kind==="discardForBonus"&&<>
+      <div className="section-head"><h3>City cards to spend</h3><span className="pill">{cityCards.length}/{maxSpend}</span></div>
+      <div className="event-options selectable" role="group" aria-label="City cards to spend">{g.config.cities.filter(c=>g.hands[player].includes(c.id)).map(city=><button key={city.id} aria-pressed={cityCards.includes(city.id)} disabled={!cityCards.includes(city.id)&&cityCards.length>=maxSpend} onClick={()=>setCityCards(prev=>prev.includes(city.id)?prev.filter(id=>id!==city.id):[...prev,city.id])}>{city.name}</button>)}</div>
       <p className="muted">{cityCards.length} additional action{cityCards.length===1?"":"s"} for the current turn.</p>
     </>}
-    {card.name==="Remote Treatment"&&g.cubes&&<>
+    {kind==="removeCubes"&&g.cubes&&<>
       <div className="section-head"><h3>Remove cubes</h3><span className="pill">{cubes.length}/{cubeTarget}</span></div>
       <label>Find city<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search occupied cities"/></label>
       <div className="event-cube-options">{g.config.cities.filter(city=>city.name.toLowerCase().includes(query.toLowerCase())).flatMap(city=>B.CUBE_COLORS.filter(color=>B.cubeCount(g,city.id,color)>0).map(color=>{
@@ -126,13 +125,14 @@ function EventForm({g,event,commit,onBack,onClose,error}: {g:E.Game;event:V.Held
         <label>Find infection card<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search city"/></label>
         <div className="event-options selectable event-city-options">{g.config.cities.filter(c=>g.layers.some(l=>l.cards.includes(c.id))&&!observed.includes(c.id)&&c.name.toLowerCase().includes(query.toLowerCase())).map(city=><button key={city.id} onClick={()=>{const next=[...observed,city.id];setObserved(next);setOrder(next);}}>{city.name}</button>)}</div>
       </>:<Reorder g={g} order={order} setOrder={setOrder}/>}
+      {observed.length===forecastCount&&inputError&&!unavailable&&<p className="notice">{inputError}</p>}
       {observed.length>0&&<button className="secondary small" onClick={()=>{setObserved([]);setOrder([]);}}>Clear observed order</button>}
     </>}
     {error && <p role="alert" className="error">{error}</p>}
     <div className="actions modal-actions">
       <button className="secondary" onClick={onBack}>Back</button>
       <button className="secondary" onClick={onClose}>Cancel</button>
-      <button className="primary" disabled={!valid} onClick={play}>{card.name==="Forecast"&&E.isDigitalInfection(g)?"Play & reveal cards":"Play event"}</button>
+      <button className="primary" disabled={!valid} onClick={play}>{kind==="reorder"&&E.isDigitalInfection(g)?"Play & reveal cards":"Play event"}</button>
     </div>
   </Modal>;
 }
