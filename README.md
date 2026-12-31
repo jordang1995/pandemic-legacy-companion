@@ -225,7 +225,10 @@ A single game and its full undo history are saved in localStorage. The version 2
 - `src/cubes.test.ts`, `src/cubes-ui.test.tsx`: placement, undo, supply, trigger and UI tests.
 - `src/buildings.ts`, `src/BuildingPanel.tsx`: configurable building types, pool conservation, observed city placements and setup editor.
 - `src/buildings.test.ts`, `src/buildings-ui.test.tsx`: inventory, relocation, migration, profiles, Government Grant and alert tests.
-- `src/alerts.ts`, `src/campaignAlerts.ts`, `src/AlertPanel.tsx`: extensible conditions, permanent revealed-only catalogue, independent alert persistence and acknowledgement UI.
+- `src/conditions.ts`, `src/TriggerEditor.tsx`: shared observation catalogue, validated all/any/manual triggers, reusable condition editor and configurable loss rules. Unknown observations never satisfy numeric comparisons. Recorded outbreaks (including unresolved batches), failed cube placements and required player-card shortages are available as separate metrics.
+- `src/loss.ts`: compatibility API for the shared loss rules; outbreak resolution and game-over detection use the same board-scoped checks.
+- `src/alerts.ts`, `src/campaignAlerts.ts`, `src/AlertPanel.tsx`: alert delivery, permanent revealed-only catalogue, independent persistence and acknowledgement UI. Saved triggers retain their existing format.
+- `src/conditions.test.ts`: shared rule evaluation, unknown observations, outcome/notification independence and trigger editor round trips.
 - `src/alerts.test.ts`, `src/alerts-ui.test.tsx`, `src/notifications-events.test.ts`, `src/notifications-events-ui.test.tsx`: triggers, modal gates, configuration, persistence, recurring notifications, event timing and effect tracking tests.
 - `src/engine.test.ts`: mathematical and state tests, including exhaustive enumeration of a small independent known-pile example, secure integer rejection, digital deck order conservation, starting deals, paired player draws, epidemic shuffling, legacy save migration, reveal/reorder and replay.
 - `src/app.test.tsx`: DOM-mode integration tests for setup, draws, epidemic resolution, undo, reset, restoration and corrupt save behavior.

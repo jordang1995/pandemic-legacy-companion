@@ -1,6 +1,6 @@
 // Observed board counts and placement instructions, independent of deck order.
 import { secureRandomIndex, type Color, type Game, type City } from "./engine";
-import { defaultLossSettings } from "./loss";
+import { defaultLossSettings, boardLoss } from "./loss";
 import * as R from "./boardState";
 import {
   neighbors,
@@ -133,12 +133,7 @@ export function remainingCubes(g: Game, color: Color): number | undefined {
 export function reliableCubes(g: Game): boolean {
   return !!g.cubes && !g.cubes.needsReview && !g.cubes.pendingOutbreak;
 }
-export function cubeLoss(g:Game):boolean {
-  const limit=g.config.lossSettings??defaultLossSettings();
-  const board=g.cubes;
-  return !!board && ((limit.outbreakLimit!==null && board.outbreaks!==undefined && board.outbreaks>=limit.outbreakLimit) ||
-    (limit.cubeSupply && board.placements.some((p,i)=>p.supplyFailure||(board.needsReview&&p.result==="supply"&&i>=board.lastBatchStart))));
-}
+export const cubeLoss = (g:Game):boolean => boardLoss(g);
 export function assertCubeReady(g: Game) {
   requireValid(!g.cubes?.pendingOutbreak,"Choose the next chained outbreak before continuing.");
   requireValid(!cubeLoss(g),"Game over: the configured cube supply or outbreak limit was reached. Undo an incorrect observation.");
