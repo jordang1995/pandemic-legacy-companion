@@ -32,7 +32,7 @@ function Diseases({g,act}:{g:E.Game;act:Action}) {
   </section>;
 }
 
-function CityExplorer({g,act,interruptJourney,actionsDisabled}:{g:E.Game;act:Action;interruptJourney?:(g:E.Game)=>boolean;actionsDisabled?:boolean}) {
+function CityExplorer({g,act,interruptJourney,actionsDisabled,turnFlow}:{g:E.Game;act:Action;interruptJourney?:(g:E.Game)=>boolean;actionsDisabled?:boolean;turnFlow?:React.ReactNode}) {
   const [query,setQuery]=useState("");
   const [showGraph,setShowGraph]=useState(true);
   const inspector=useRef<HTMLElement>(null);
@@ -61,6 +61,7 @@ function CityExplorer({g,act,interruptJourney,actionsDisabled}:{g:E.Game;act:Act
       <label>Find city<input type="search" placeholder="Search city names" value={query} onChange={e=>{setQuery(e.target.value);setSelected("");}}/></label>
       <div className="selectable board-city-filters" role="group" aria-label="Filter cities">{filters.map(f=><button type="button" key={f} aria-pressed={f===filter} disabled={f==="With cubes"&&!g.cubes||f==="With buildings"&&!g.buildings|| (f==="With panic"||f==="With players")&&!g.boardState} onClick={()=>{setFilter(f);setSelected("");}}>{f}</button>)}</div>
     </div>
+    {turnFlow&&<section className="board-turn-flow" aria-label="Board turn flow">{turnFlow}</section>}
     {showGraph&&<BoardGraph g={g} act={act} interruptJourney={interruptJourney} actionsDisabled={actionsDisabled} selected={active?.city.id} visible={visibleIds} onSelect={selectGraphCity} onInspect={()=>inspector.current?.scrollIntoView?.({block:"nearest",behavior:"smooth"})}/>}
     <div className="board-city-grid">
       <div className="board-city-directory" role="group" aria-label="City list">
@@ -87,12 +88,12 @@ function CityExplorer({g,act,interruptJourney,actionsDisabled}:{g:E.Game;act:Act
   </section>;
 }
 
-export function BoardWorkspace({g,act,savedReference,children,interruptJourney,actionsDisabled}:{
-  g:E.Game;act:Action;savedReference:Configuration;children?:React.ReactNode;interruptJourney?:(g:E.Game)=>boolean;actionsDisabled?:boolean;
+export function BoardWorkspace({g,act,savedReference,children,interruptJourney,actionsDisabled,turnFlow}:{
+  g:E.Game;act:Action;savedReference:Configuration;children?:React.ReactNode;interruptJourney?:(g:E.Game)=>boolean;actionsDisabled?:boolean;turnFlow?:React.ReactNode;
 }) {
   return <div className="board-workspace">
     {!g.boardState&&<EnableBoardState g={g} act={act}/>}
-    <CityExplorer g={g} act={act} interruptJourney={interruptJourney} actionsDisabled={actionsDisabled}/>
+    <CityExplorer g={g} act={act} interruptJourney={interruptJourney} actionsDisabled={actionsDisabled} turnFlow={turnFlow}/>
     {g.boardState&&<section className="panel board-players" aria-label="Players"><PlayerLocations g={g} act={act}/></section>}
     <div className="board-overview">
       <Diseases g={g} act={act}/>
@@ -101,7 +102,7 @@ export function BoardWorkspace({g,act,savedReference,children,interruptJourney,a
         {g.buildings?<section className="panel board-building-pool" aria-label="Building inventory"><h2>Building pool</h2><BuildingPool g={g}/></section>:<LegacyBuildingEditor g={g} act={act} reference={savedReference}/>}
       </div>
     </div>
-    {!!g.cubes?.placements.length&&<section className="panel board-placement-history"><details open={g.cubes.needsReview||undefined}><summary>{g.ready?"Latest physical cube placements":"Initial physical cube placements"}</summary><CubePlacementList g={g} initial={!g.ready}/></details></section>}
+    {!!g.cubes?.placements.length&&!(turnFlow&&g.guide&&!g.guide.paused&&(g.guide.phase==="complete"||g.guide.phase==="infection"||g.pending||g.guide.phase==="actions"&&g.cubes.needsReview))&&<section className="panel board-placement-history"><details open={g.cubes.needsReview||undefined}><summary>{g.ready?"Latest physical cube placements":"Initial physical cube placements"}</summary><CubePlacementList g={g} initial={!g.ready}/></details></section>}
     {children&&<section aria-label="Setup tasks"><h2 className="board-section-heading">Setup tasks</h2>{children}</section>}
   </div>;
 }

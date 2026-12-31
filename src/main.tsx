@@ -3095,7 +3095,7 @@ function TurnAlignment({
     </section>
   );
 }
-function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Action; onFinish?:()=>void;interruptJourney?:(g:E.Game)=>boolean }) {
+function GuidedTurn({ g, act, onFinish, interruptJourney, board = false }: { g: E.Game; act: Action; onFinish?:()=>void;interruptJourney?:(g:E.Game)=>boolean;board?:boolean }) {
   const t = g.guide;
   const [adjusting, setAdjusting] = useState(false);
   const [handPlayer, setHandPlayer] = useState(t?.player ?? 0);
@@ -3115,6 +3115,38 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
   const remainingInfections = t
     ? Math.max(0, t.infectionTarget - t.infected)
     : E.rate(g);
+  // Both entry points use the same engine transition, hand-limit gate,
+  // and history label. The map replaces only the action planner.
+  const finishActions = <button className="primary"
+    disabled={!!excess.length || !!g.cubes?.needsReview || !!g.pendingEvent || !!O.outcome(g)}
+    onClick={()=>act("Finish " + player + "'s actions", E.beginPlayerDraw)}>
+    Finish actions &amp; draw
+  </button>;
+  const handPanel = <HandPanel g={g} act={act} player={handPlayer} onSelectPlayer={setHandPlayer}/>;
+  const overflowWarning = excess.length>0&&<div className="notice" role="alert">
+    <strong>Resolve hand limit before continuing</strong>
+    <p>{excess.map(i=>g.config.players[i]+": "+g.hands[i].length+" / "+(t?.handLimit??g.config.handLimit??7)+" cards").join(" · ")}</p>
+    Discard excess cards in the corresponding hand or play an eligible event.
+    <div className="actions">{excess.map(i=><button key={i} className="secondary small" type="button" onClick={()=>setHandPlayer(i)}>Review {g.config.players[i]}’s hand</button>)}</div>
+  </div>;
+  if(board && !needsAlignment && phase==="actions" && !resolvingEpidemics) {
+    return <div className="board-turn-compact">
+      <div className="board-turn-toolbar">
+        <div><strong>{player}'s turn · Actions</strong><small className="muted">{budget?.remaining==null?"Action count unknown":budget.remaining+" / "+budget.total+" actions remaining"}</small></div>
+        <div className="actions">
+          {onFinish&&<button className="secondary small" disabled={!!g.pendingEvent} onClick={onFinish}>Finish game</button>}
+          {finishActions}
+        </div>
+      </div>
+      {g.cubes?.needsReview&&<CubePlacementList g={g} act={act}/>}
+      {overflowWarning}
+      <div className="board-turn-tools">
+        <details className="layer"><summary>Action counter &amp; corrections</summary><ActionBudgetPanel key={"budget:"+t!.player+":"+t!.number} g={g} act={act}/></details>
+        {excess.length===0&&<details className="layer"><summary>Player hands · {g.hands.map(h=>h.length).join(" / ")} cards</summary>{handPanel}</details>}
+      </div>
+      {excess.length>0&&handPanel}
+    </div>;
+  }
   return (
     <>
       {needsAlignment&&onFinish&&<section className="panel"><button className="secondary" disabled={!!g.pendingEvent} onClick={onFinish}>Finish game</button></section>}
@@ -3149,8 +3181,7 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
               <p>{g.config.specialRules}</p>
             </details>
           )}
-          <PlayerLocations g={g} act={act} compact/>
-          <DiseaseSummary g={g}/>
+          {!board&&<><PlayerLocations g={g} act={act} compact/><DiseaseSummary g={g}/></>}
           <ol className="turn-steps" aria-label="Turn progress">
             {TURN_STEPS.map((s, i) => (
               <li
@@ -3206,18 +3237,10 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
               <section className="panel action-panel">
                 <h2>Actions</h2>
                 <ActionBudgetPanel key={"budget:"+t!.player+":"+t!.number} g={g} act={act}/>
-                {E.excessHands(g).length>0&&<div className="notice" role="alert"><strong>Resolve hand limit before continuing</strong><p>{E.excessHands(g).map(i=>g.config.players[i]+": "+g.hands[i].length+" / "+t!.handLimit+" cards").join(" · ")}</p>Discard excess cards in the corresponding hand or play an eligible event.<div className="actions">{E.excessHands(g).map(i=><button key={i} className="secondary small" type="button" onClick={()=>setHandPlayer(i)}>Review {g.config.players[i]}’s hand</button>)}</div></div>}
+                {overflowWarning}
                 <MovementPanel key={"movement:"+t!.player+":"+t!.number} g={g} act={act} interruptJourney={interruptJourney}/>
                 <p className="muted">Use the manual counter for actions not yet tracked. Travel, building, treatment, sharing and curing spend their actions automatically. Board and hand corrections stay free; you may finish early.</p>
-                <button
-                  className="primary"
-                  disabled={E.excessHands(g).length>0}
-                  onClick={() =>
-                    act("Finish " + player + "'s actions", E.beginPlayerDraw)
-                  }
-                >
-                  Finish actions &amp; draw
-                </button>
+                {finishActions}
               </section>
             ) : phase === "draw" ? (
               <>
@@ -3353,7 +3376,7 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
               </section>
             )}
           </div>
-          {!needsAlignment && phase === "draw" && remainingDraws > 0 && (
+          {!board && !needsAlignment && phase === "draw" && remainingDraws > 0 && (
             <div className="guide-probabilities">
               <ProbabilityTable
                 key="guide-player"
@@ -3364,7 +3387,7 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
               />
             </div>
           )}
-          {!needsAlignment && !g.pending && phase === "infection" && (
+          {!board && !needsAlignment && !g.pending && phase === "infection" && (
             <div className="guide-probabilities">
               <ProbabilityTable
                 key="guide-infection"
@@ -3378,12 +3401,7 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
         </div>
         <div className="column guide-secondary">
           <div className="guide-hands">
-            <HandPanel
-              g={g}
-              act={act}
-              player={handPlayer}
-              onSelectPlayer={setHandPlayer}
-            />
+            {handPanel}
           </div>
         </div>
       </div>
@@ -3990,6 +4008,7 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
           )}
           {g.pending > 0 &&
             tab !== "flow" &&
+            tab !== "board" &&
             tab !== "configuration" &&
             tab !== "alerts" && (
               <div className="notice pending">
@@ -4017,7 +4036,8 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
           ) : tab === "player" ? (
             detectedOutcome==="win"?<section className="panel"><h2>Victory detected</h2><p>Player draws are closed. Use Undo to correct the result.</p></section>:<Player g={g} act={act} draws={draws} setDraws={setDraws} />
           ) : tab === "board" ? (
-            <BoardWorkspace g={g} act={act} savedReference={configuration} actionsDisabled={!!(finalized||campaignMissing||alertBlocked||pendingAlerts.length>0)} interruptJourney={interruptJourney}/>
+            <BoardWorkspace g={g} act={act} savedReference={configuration} actionsDisabled={!!(finalized||campaignMissing||reviewRequested||alertBlocked||pendingAlerts.length>0)} interruptJourney={interruptJourney}
+              turnFlow={!gameOver&&!finalized&&!campaignMissing&&!reviewRequested&&<GuidedTurn g={g} act={act} board onFinish={linkedCampaign?requestReview:undefined} interruptJourney={interruptJourney}/>}/>
           ) : tab === "alerts" ? (
             <AlertPanel
               store={alertStore}
