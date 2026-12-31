@@ -1,10 +1,11 @@
 import {describe,it,expect} from "vitest";
 import {configurationFromGame} from "./configuration";
-import {boardGraphLayout,graphEdges,projectCity,NODE_WIDTH,NODE_HEIGHT} from "./boardGraphLayout";
+import {boardGraphLayout,graphEdges,graphLeaders,projectCity,NODE_WIDTH,NODE_HEIGHT,ROUTE_CLEARANCE} from "./boardGraphLayout";
+import {labelBox,segmentHitsBox} from "./graphLabelGeometry";
 import type {City} from "./engine";
 describe("geographic board graph",()=>{
   it("lays out the entire existing catalogue without overlapping city nodes and draws each recorded link",()=>{
-    const config=configurationFromGame(),layout=boardGraphLayout(config.cities);
+    const config=configurationFromGame(),layout=boardGraphLayout(config.cities,config.connections);
     expect(layout.points.size).toBe(config.cities.length);
     expect(layout.hasGeography).toBe(true);
     expect(layout.anchors.size).toBe(config.cities.length);
@@ -43,6 +44,23 @@ describe("geographic board graph",()=>{
     for(const edge of edges.filter(e=>!e.long)){
       const a=layout.anchors.get(edge.from)!,b=layout.anchors.get(edge.to)!;
       expect(edge.path).toBe(`M ${a.x} ${a.y} L ${b.x} ${b.y}`);
+    }
+  });
+  it("keeps all standard route segments, markers, and other leaders clear of the full label area",()=>{
+    const config=configurationFromGame(),layout=boardGraphLayout(config.cities,config.connections);
+    const edges=graphEdges(layout,config.connections),leaders=graphLeaders(layout);
+    expect(edges).toHaveLength(93);
+    expect(leaders.size).toBe(48);
+    for(const [id,p] of layout.points){
+      const box=labelBox(p,NODE_WIDTH,NODE_HEIGHT,ROUTE_CLEARANCE);
+      for(const edge of edges){
+        for(const segment of edge.segments)expect(segmentHitsBox(segment,box),`Route ${edge.id} under ${id}`).toBe(false);
+        for(const terminal of edge.wrap?.ends??[])expect(segmentHitsBox([terminal,terminal],labelBox(p,NODE_WIDTH,NODE_HEIGHT,18))).toBe(false);
+      }
+      for(const [other,leader] of leaders){
+        if(other===id)continue;
+        for(let i=1;i<leader.length;i++)expect(segmentHitsBox([leader[i-1],leader[i]],labelBox(p,NODE_WIDTH,NODE_HEIGHT,5)),`Leader ${other} under ${id}`).toBe(false);
+      }
     }
   });
   it("uses stable names with new ids and lays out custom cities without inventing links",()=>{

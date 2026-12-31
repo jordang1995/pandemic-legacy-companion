@@ -1,14 +1,16 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import * as E from "./engine";
 import * as B from "./cubes";
-import {boardGraphLayout,graphEdges,NODE_WIDTH,NODE_HEIGHT,MAP_WIDTH,MAP_HEIGHT} from "./boardGraphLayout";
+import {boardGraphLayout,graphEdges,graphLeaders,NODE_WIDTH,NODE_HEIGHT,MAP_WIDTH,MAP_HEIGHT} from "./boardGraphLayout";
+import {polylinePath} from "./graphLabelGeometry";
 import {neighbors} from "./connections";
 import {WORLD_OUTLINE_PATHS,WORLD_OUTLINE_SOURCE} from "./worldOutline";
 
 type Props={g:E.Game;selected?:string;visible:ReadonlySet<string>;onSelect:(id:string)=>void;onInspect:()=>void};
 export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
-  const layout=useMemo(()=>boardGraphLayout(g.config.cities),[g.config.cities]);
+  const layout=useMemo(()=>boardGraphLayout(g.config.cities,g.config.connections),[g.config.cities,g.config.connections]);
   const edges=useMemo(()=>graphEdges(layout,g.config.connections),[layout,g.config.connections]);
+  const leaders=useMemo(()=>graphLeaders(layout),[layout]);
   const viewport=useRef<HTMLDivElement>(null);
   const [width,setWidth]=useState(1200);
   const viewportHeight=()=>typeof window==="undefined"?650:window.innerHeight*(window.innerWidth<=650?.58:.7);
@@ -85,9 +87,9 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
             {/* Callouts are annotations, not new route endpoints. Draw all
                 leaders first, then the real city markers above the network. */}
             {g.config.cities.map(city=>{
-              const anchor=layout.anchors.get(city.id),label=layout.points.get(city.id);
-              if(!anchor||!label)return null;
-              return <line key={city.id} className={["graph-leader",city.id===selected?"incident":"",dimCity(city.id)?"dimmed":""].join(" ")} x1={anchor.x} y1={anchor.y} x2={label.x} y2={label.y}/>;
+              const leader=leaders.get(city.id);
+              if(!leader)return null;
+              return <path key={city.id} className={["graph-leader",city.id===selected?"incident":"",dimCity(city.id)?"dimmed":""].join(" ")} d={polylinePath(leader)}/>;
             })}
             {g.config.cities.map(city=>{
               const anchor=layout.anchors.get(city.id);
@@ -108,7 +110,7 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
             const aria=[city.name,cubeText,g.boardState?"Panic "+(panic??"unknown"):"Panic untracked",g.buildings?buildingCount+" building"+(buildingCount===1?"":"s"):"Buildings untracked",players.length?players.map(p=>p.name).join(", "):g.boardState?"No players":"Players untracked"].join(", ");
             return <button key={city.id} type="button" className={["graph-city",city.color.toLowerCase(),active?"selected":"",neighbor?"neighbor":"",dim?"dimmed":""].join(" ")} style={{left:point.x-NODE_WIDTH/2,top:point.y-NODE_HEIGHT/2,width:NODE_WIDTH,height:NODE_HEIGHT}} aria-label={"Map: "+aria} aria-pressed={active} title={aria} onClick={()=>onSelect(city.id)}>
               <span className="graph-city-cubes">{g.cubes&&counts.filter(c=>c.count>0).map(c=><span className={"graph-cube "+c.color.toLowerCase()} key={c.color}><i/>{c.count}</span>)}</span>
-              <span className={"graph-city-title"+(city.name.length>9?" long-name":"")}>{city.name}</span>
+              <span className={"graph-city-title"+(city.name.length>9?" long-name":"")+(city.name.split(/\s+/).some(word=>word.length>11)?" single-long-word":"")+(layout.anchors.has(city.id)?" geographic-name":"")}>{city.name}</span>
               <span className="graph-city-state">
                 {g.boardState&&(panic===null||panic>0)&&<span className={"graph-panic"+(panic!==null&&panic>0?" alert":"")} title={"Panic "+(panic??"unknown")}>P{panic??"?"}</span>}
                 {!!buildingCount&&<span className="graph-building" title={buildings.map(p=>(g.config.buildingSettings?.types.find(t=>t.id===p.type)?.name??p.type)+" × "+p.count).join(", ")}>▥{buildingCount}</span>}

@@ -2161,7 +2161,7 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .graph-edge.incident { stroke:#087b6c; stroke-width:5; opacity:1; }
 .graph-edge.dimmed { opacity:1; }
 .graph-route.dimmed { opacity:.13; }
-.graph-leader { stroke:#71908a; stroke-width:1.7; stroke-dasharray:4 3; opacity:.8; }
+.graph-leader { fill:none; stroke:#71908a; stroke-width:1.7; stroke-dasharray:4 3; opacity:.8; }
 .graph-leader.incident { stroke:#087b6c; stroke-width:2.8; opacity:1; }
 .graph-anchor { pointer-events:auto; cursor:pointer; stroke:white; stroke-width:2; fill:#58636b; }
 .graph-anchor.blue { fill:#287cb7; }
@@ -2180,6 +2180,8 @@ button.graph-city.black { --node-color:#58636b; --node-fill:#e2e7e9; --node-text
 button.graph-city.red { --node-color:#bd514b; --node-fill:#f9ded9; --node-text:#7f2d2b; }
 .graph-city-title { display:block; width:max-content; max-width:100%; padding:2px 6px; box-sizing:border-box; border:2px solid var(--node-color); border-radius:24px; background:var(--node-fill); color:var(--node-text); font-size:21px; font-weight:750; line-height:1; letter-spacing:-.4px; overflow-wrap:anywhere; box-shadow:0 2px 3px #26403815; }
 .graph-city-title.long-name { font-size:17px; }
+.graph-city-title.geographic-name { overflow-wrap:normal; }
+.graph-city-title.single-long-word { font-size:15px; }
 button.graph-city:not(:disabled):hover { background:transparent; z-index:3; opacity:1; }
 button.graph-city:hover .graph-city-title { box-shadow:0 0 0 4px #8aa59e77; }
 button.graph-city.neighbor .graph-city-title { border-width:3px; }
