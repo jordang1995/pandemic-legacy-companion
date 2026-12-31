@@ -6,6 +6,7 @@ describe("live board graph schematic",()=>{
   it("lays out the entire existing catalogue without overlapping city nodes and draws each recorded link",()=>{
     const config=configurationFromGame(),layout=boardGraphLayout(config.cities);
     expect(layout.points.size).toBe(config.cities.length);
+    expect(layout.hasGeography).toBe(true);
     const points=[...layout.points.values()];
     for(const [i,a] of points.entries()){
       expect(a.x-NODE_WIDTH/2).toBeGreaterThanOrEqual(0);
@@ -35,5 +36,6 @@ describe("live board graph schematic",()=>{
     expect(graphEdges(layout,[["b","c"]]).map(e=>[e.from,e.to])).toEqual([["b","c"]]);
     const custom=boardGraphLayout(cities.slice(1));
     expect(custom.width).toBeLessThan(layout.width);
+    expect(custom.hasGeography).toBe(false);
   });
 });

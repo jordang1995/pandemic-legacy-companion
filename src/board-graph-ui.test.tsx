@@ -23,6 +23,15 @@ it("shows live board state and connections, shares selection with the city edito
   const node=()=>within(graph).getByRole("button",{name:/^Map: Miami,/});
   expect(node().getAttribute("aria-label")).toContain("1 blue cube, 2 yellow cubes, Panic 2, 1 building, Player 2");
   expect(graph.querySelectorAll("path[data-from]")).toHaveLength(g.config.connections!.length);
+  const mapToggle=within(graph).getByRole("button",{name:"Map outline"});
+  expect(mapToggle.getAttribute("aria-pressed")).toBe("true");
+  expect(graph.querySelectorAll(".graph-land path").length).toBeGreaterThan(20);
+  fireEvent.click(mapToggle);
+  expect(graph.querySelector(".board-graph-world")).toBeNull();
+  expect(graph.querySelectorAll("path[data-from]")).toHaveLength(g.config.connections!.length);
+  expect(mapToggle.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(mapToggle);
+  expect(graph.querySelector(".board-graph-world")).toBeTruthy();
   expect(node().querySelectorAll(".graph-cube")).toHaveLength(2);
   expect(node().querySelector(".graph-panic")?.textContent).toBe("P2");
   expect(node().querySelector(".graph-building")?.textContent).toBe("▥1");
@@ -65,4 +74,15 @@ it("shows a custom city and no invented links when the recorded graph is empty",
   expect(within(graph).getByRole("button",{name:/^Map: Custom city,/})).toBeTruthy();
   expect(graph.querySelectorAll("path[data-from]")).toHaveLength(0);
   expect(within(graph).getByText(/No city connections are recorded/)).toBeTruthy();
+});
+
+it("does not draw a geographic backdrop for a fully custom city catalogue",()=>{
+  const c={...newGameConfig(configurationFromGame()),initialInfections:0,handSize:0,cubeSettings:B.defaultCubeSettings(0),connections:[]};
+  c.cities=c.cities.map((city,i)=>({...city,name:"Custom city "+(i+1)}));
+  const g=E.init(c);E.finishSetup(g);
+  localStorage.setItem(E.STORAGE_KEY,E.serializeSave({version:1,game:g,history:[]}));
+  render(<App/>);click("Board");
+  const graph=screen.getByRole("region",{name:"Interactive city graph"});
+  expect(graph.querySelector(".board-graph-world")).toBeNull();
+  expect(within(graph).queryByRole("button",{name:"Map outline"})).toBeNull();
 });

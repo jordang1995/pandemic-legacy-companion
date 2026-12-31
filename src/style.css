@@ -2152,6 +2152,9 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .board-graph-viewport.dragging { cursor:grabbing; user-select:none; }
 .board-graph-scaled { position:relative; overflow:hidden; margin:auto; }
 .board-graph-plane { position:absolute; top:0; left:0; transform-origin:top left; background:radial-gradient(ellipse at 50% 46%,#fff 0%,#f0f5f3 78%); }
+.board-graph-world { position:absolute; top:0; left:0; overflow:hidden; pointer-events:none; }
+.graph-ocean { fill:#edf4f6; }
+.graph-land { fill:#dce8df; stroke:#b5c9bc; stroke-width:1.7; stroke-linejoin:round; fill-rule:evenodd; }
 .board-graph-edges { position:absolute; top:0; left:0; overflow:visible; pointer-events:none; }
 .graph-edge { stroke:#8b9e9e; stroke-width:3; fill:none; opacity:.85; stroke-linecap:round; stroke-linejoin:round; }
 .graph-edge.long { stroke-dasharray:7 6; stroke:#617c83; }

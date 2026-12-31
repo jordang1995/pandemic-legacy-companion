@@ -1,8 +1,9 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import * as E from "./engine";
 import * as B from "./cubes";
-import {boardGraphLayout,graphEdges,NODE_WIDTH,NODE_HEIGHT} from "./boardGraphLayout";
+import {boardGraphLayout,graphEdges,NODE_WIDTH,NODE_HEIGHT,MAP_WIDTH,MAP_HEIGHT} from "./boardGraphLayout";
 import {neighbors} from "./connections";
+import {WORLD_OUTLINE_PATHS,WORLD_OUTLINE_SOURCE} from "./worldOutline";
 
 type Props={g:E.Game;selected?:string;visible:ReadonlySet<string>;onSelect:(id:string)=>void;onInspect:()=>void};
 export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
@@ -16,6 +17,7 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
   const fit=Math.min(1,width/layout.width,heightLimit/layout.height);
   const zoom=customZoom??fit;
   const [onlyNeighbors,setOnlyNeighbors]=useState(false);
+  const [showMap,setShowMap]=useState(true);
   const [dragging,setDragging]=useState(false);
   const drag=useRef<{id:number;x:number;y:number;left:number;top:number}|null>(null);
   const adjacent=new Set(selected?neighbors(g.config.connections,selected):[]);
@@ -53,6 +55,7 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
         <button type="button" className="secondary small" aria-label="Zoom in graph" disabled={zoom>=1.6} onClick={()=>changeZoom(zoom*1.25)}>+</button>
         <button type="button" className="secondary small" onClick={()=>{setCustomZoom(null);if(viewport.current){viewport.current.scrollLeft=0;viewport.current.scrollTop=0;}}}>Fit board</button>
         <button type="button" className="secondary small" disabled={!selectedCity} onClick={centerSelected}>Center city</button>
+        {layout.hasGeography&&<button type="button" className="secondary small graph-focus" aria-pressed={showMap} onClick={()=>setShowMap(x=>!x)}>Map outline</button>}
         <button type="button" className="secondary small graph-focus" aria-pressed={onlyNeighbors} disabled={!selectedCity} onClick={()=>setOnlyNeighbors(x=>!x)}>Focus connections</button>
       </div>
     </div>
@@ -63,6 +66,10 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
       onPointerUp={()=>{drag.current=null;setDragging(false);}} onPointerCancel={()=>{drag.current=null;setDragging(false);}} onLostPointerCapture={()=>{drag.current=null;setDragging(false);}}>
       <div className="board-graph-scaled" style={{width:layout.width*zoom,height:layout.height*zoom}}>
         <div className="board-graph-plane" style={{width:layout.width,height:layout.height,transform:`scale(${zoom})`}}>
+          {layout.hasGeography&&showMap&&<svg className="board-graph-world" width={MAP_WIDTH} height={MAP_HEIGHT} viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} aria-hidden="true">
+            <rect className="graph-ocean" width={MAP_WIDTH} height={MAP_HEIGHT}/>
+            <g className="graph-land">{WORLD_OUTLINE_PATHS.map((path,i)=><path d={path} key={i}/>)}</g>
+          </svg>}
           <svg className="board-graph-edges" aria-hidden="true" width={layout.width} height={layout.height}>
             {edges.map(edge=>{
               const incident=edge.from===selected||edge.to===selected;
@@ -101,7 +108,7 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect}:Props){
       <div className="board-graph-legend"><span><i className="graph-legend-link"/> Connection</span><span><i className="graph-legend-link long"/> Matching letters connect opposite edges</span><span><i className="graph-legend-cube"/> Cube count</span><span>▥ Building</span><span>P = Panic</span>{g.config.players.map((name,i)=><span key={i}><i className={"graph-pawn pawn-"+i}>{i+1}</i>{name}</span>)}</div>
       <small className="muted">Empty cube counts and zero panic are hidden. {(!g.cubes||!g.boardState||!g.buildings)&&"Some board data is not tracked in this game; inspect a city for details."}</small>
       {selectedCity&&<div className="board-graph-neighbors"><strong>{selectedCity.name}</strong><button type="button" className="secondary small" onClick={onInspect}>Inspect city</button><span>{adjacent.size?adjacent.size+" connected cities:":"No recorded connections."}</span>{[...adjacent].map(id=>{const city=g.config.cities.find(c=>c.id===id);return city&&<button className="secondary small" type="button" key={id} onClick={()=>onSelect(id)}>{city.name}</button>;})}</div>}
-      <small className="muted">City and connection reference: <a href="https://commons.wikimedia.org/wiki/File:Pandemic_game_graph.svg" target="_blank" rel="noreferrer">Cmglee, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>. Original schematic layout.</small>
+      <small className="muted">City and connection reference: <a href="https://commons.wikimedia.org/wiki/File:Pandemic_game_graph.svg" target="_blank" rel="noreferrer">Cmglee, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>. Original schematic layout. {layout.hasGeography&&<>Map outline: <a href={WORLD_OUTLINE_SOURCE} target="_blank" rel="noreferrer">Natural Earth</a> (public domain), distorted to fit the schematic.</>}</small>
     </div>
   </section>;
 }

@@ -7,7 +7,7 @@ import {cityNameKey,type CityConnection} from "./connections";
 export type Point={x:number;y:number};
 export const NODE_WIDTH=148;
 export const NODE_HEIGHT=106;
-const WIDTH=1960,HEIGHT=960;
+export const MAP_WIDTH=1960,MAP_HEIGHT=960;
 const positions:Record<string,Point>=Object.fromEntries([
   ["San Francisco",110,185],["Chicago",275,140],["Montreal",440,100],["New York",590,190],
   ["Washington",440,245],["Atlanta",275,280],["Miami",440,375],["Los Angeles",110,320],
@@ -21,10 +21,10 @@ const positions:Record<string,Point>=Object.fromEntries([
   ["Mumbai",1320,565],["Delhi",1480,320],["Kolkata",1480,455],["Chennai",1320,715],
   ["Beijing",1480,125],["Seoul",1640,105],["Shanghai",1640,260],["Tokyo",1800,100],
   ["Osaka",1800,250],["Taipei",1800,400],["Hong Kong",1640,410],["Bangkok",1480,570],
-  ["Ho Chi Minh City",1640,570],["Manila",1800,560],["Jakarta",1530,785],["Sydney",1790,860],
+  ["Ho Chi Minh City",1640,570],["Manila",1800,560],["Jakarta",1530,705],["Sydney",1790,860],
 ].map(([name,x,y])=>[cityNameKey(String(name)),{x:Number(x)+40,y:Number(y)}]));
 
-export type GraphLayout={width:number;height:number;points:Map<string,Point>};
+export type GraphLayout={width:number;height:number;points:Map<string,Point>;hasGeography:boolean};
 export function boardGraphLayout(cities:readonly City[]):GraphLayout{
   const points=new Map<string,Point>(),occupied=new Set<string>();
   // Unknown cities get their own grid rather than being assigned another
@@ -37,11 +37,11 @@ export function boardGraphLayout(cities:readonly City[]):GraphLayout{
   }
   const anchored=points.size>0;
   const columns=anchored?11:Math.max(1,Math.min(8,Math.ceil(Math.sqrt(custom.length))));
-  const width=anchored?WIDTH:Math.max(320,columns*166+40);
-  const startY=anchored?HEIGHT+70:65;
+  const width=anchored?MAP_WIDTH:Math.max(320,columns*166+40);
+  const startY=anchored?MAP_HEIGHT+70:65;
   custom.forEach((city,i)=>points.set(city.id,{x:90+(i%columns)*166,y:startY+Math.floor(i/columns)*120}));
-  const height=custom.length?startY+Math.floor((custom.length-1)/columns)*120+65:anchored?HEIGHT:150;
-  return {width,height,points};
+  const height=custom.length?startY+Math.floor((custom.length-1)/columns)*120+65:anchored?MAP_HEIGHT:150;
+  return {width,height,points,hasGeography:anchored};
 }
 
 export type GraphEdge={id:string;from:string;to:string;path:string;long:boolean;wrap?:{label:string;ends:[Point,Point]}};
