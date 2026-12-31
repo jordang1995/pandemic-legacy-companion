@@ -1,4 +1,8 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useContext, useState } from "react";
+
+// Read-only diagnostic export must remain available even when a modal blocks
+// every other action. Never dismiss a mandatory interruption to take a backup.
+export const BackupExportContext = React.createContext<(() => void) | undefined>(undefined);
 
 /** No click-through or Escape dismissal for required notifications. */
 export function Modal({ children, labelId, descriptionId, role = "dialog", onClose, className = "" }: {
@@ -10,6 +14,8 @@ export function Modal({ children, labelId, descriptionId, role = "dialog", onClo
   className?: string;
 }) {
   const panel = useRef<HTMLElement>(null);
+  const exportBackup = useContext(BackupExportContext);
+  const [backupError,setBackupError] = useState("");
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const oldOverflow = document.body.style.overflow;
@@ -38,6 +44,13 @@ export function Modal({ children, labelId, descriptionId, role = "dialog", onClo
           }
         }}>
         {children}
+        {exportBackup && labelId !== "backup-title" && <div className="modal-backup">
+          <button className="secondary small" type="button" onClick={()=>{
+            try {exportBackup();setBackupError("");} catch(e){setBackupError(String(e));}
+          }}>Export game state</button>
+          <small className="muted">Includes hidden deck order. Share privately.</small>
+          {backupError && <p role="alert" className="error">{backupError}</p>}
+        </div>}
       </section>
     </div>
   );

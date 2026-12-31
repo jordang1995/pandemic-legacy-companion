@@ -23,6 +23,16 @@ npm run preview
 
 The last command serves the production build on a different origin by default, so it will not see the development origin's game save. No server, login, cloud storage, analytics, or runtime API calls are needed.
 
+### Export and restore a full game-state backup
+
+Use **Game state backup** in the header, then **Download backup JSON**. The file contains the current tracked game (including both digital deck orders, shuffle plans, pending resolutions, setup/turn progress and compact undo history), all saved configuration profiles, every campaign and its progress, and saved custom/system/campaign alert state. Export reads the live state, even if browser storage is full; it does not modify or acknowledge anything. A blocking popup also has **Export game state** so a problem can be captured without continuing the game.
+
+**Keep the file private.** It contains player names, campaign information and concealed digital deck order. Send it privately for debugging rather than opening it during play or posting it publicly.
+
+To recover, choose a JSON file in **Game state backup**. The app validates every section and shows a preview; only **Restore backup** followed by confirmation replaces the entire local workspace. Save a backup of the current workspace first if you want to keep it. The restored game loads directly without restarting the app, and normal automatic processing may resume. Uncommitted form inputs and purely visual UI state are not part of the saved game. Imports are limited to 50 MB. Storage write failures attempt to roll back the original saved values before reporting an error. If local data could not be read, an export also captures the unreadable raw data for diagnosis; such diagnostic files cannot be directly restored until repaired.
+
+Campaign-only import/export in the Campaign tab remains available for transferring just one campaign.
+
 ## First game
 
 1. Visit **Configuration** to choose a saved profile and check the city and card catalogues, deck modes, funding, hand sizes, special rules, cube settings and loss conditions against your physical game. The catalogue supplies both decks; no event-card text is embedded.
@@ -206,6 +216,7 @@ A single game and its full undo history are saved in localStorage. The version 2
 - `src/planner.ts`: shared bounded search for travel, build, treat, share and cure; goal-specific completions use one action/card/effect comparison and search budget.
 - `src/movement.ts`: public action API and sequential execution through the atomic rules.
 - `src/handState.ts`: shared card transfer primitive for live and projected hands.
+- `src/backup.ts`, `src/BackupDialog.tsx`: portable versioned workspace backups, validated restore and storage rollback.
 - `src/saveHistory.ts`: lossless compact undo serialization and reconstruction; `src/saveHistory.test.ts` covers migration, branching, corruption, and storage size.
 - `src/main.tsx`: local UI.
 - `src/campaign.ts`, `src/CampaignPanel.tsx`: separate named campaign store, permanent panic/funding, progression, end-of-game review, backups and history.
@@ -222,7 +233,7 @@ A single game and its full undo history are saved in localStorage. The version 2
 ## Known limitations
 
 - There is no complete board or rules engine, preloaded campaign content, or strategic advice. Optional cube tracking records direct placements, connection-based outbreak chains, marker counts and manual corrections, but not disease protections or special rule effects. Loss detection depends on reliable tracked counts and guided draw requirements. Building tracking validates inventory and city capacity but does not track pawn position, action costs, panic or other city eligibility rules. Campaign alerts support only the currently tracked observations or manual triggers. The digital infection deck uses the configured city catalogue and the supported generic effects. The editable city catalogue comes from a third-party graph, not a verified inventory of your edition.
-- One local game, one recording tab. No sharing, sync, accounts or network access. Campaign records support JSON backup, while live games still have a single save slot.
+- One local game, one recording tab. No sharing, sync, accounts or network access. Full-workspace JSON backups and campaign-only JSON backups are available; the app still uses a single active game slot.
 - Corrections are replay-based; a non-latest correction rewinds history rather than silently editing later observations.
 - The app models the five-pile structure, not other player deck layouts, optional or future rules. The configurable setup values must match the actual physical instructions.
 - There has not yet been a real tabletop playtest; feedback on recording speed and mobile layout is the next milestone. Automated DOM tests do not substitute for checking the layout on a physical phone.

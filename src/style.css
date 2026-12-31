@@ -2105,3 +2105,14 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .campaign-delete > div { flex:1;min-width:min(240px,100%); }
 .campaign-delete > button { flex:none; }
 .campaign-delete .secondary.danger-text { color:var(--danger); }
+
+/* Backup tools are available without changing the ordinary game flow. */
+.backup-section { padding:16px 0; border-top:1px solid #d9e3df; }
+.backup-section h3 { margin:0 0 8px; }
+.backup-section input[type=file] { max-width:100%; }
+.backup-preview { margin-top:14px; background:#eff6f3; padding:14px; border:1px solid #d3e6df; border-radius:9px; }
+.backup-preview dl { display:grid; grid-template-columns:minmax(95px,1fr) minmax(0,2fr); gap:6px 12px; margin:12px 0; }
+.backup-preview dt { color:#58716e; }
+.backup-preview dd { margin:0; overflow-wrap:anywhere; }
+.modal-backup { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:18px; padding-top:12px; border-top:1px solid #d9e3df; }
+.modal-backup small { flex:1; }

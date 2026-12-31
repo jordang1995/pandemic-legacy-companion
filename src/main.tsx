@@ -24,7 +24,9 @@ import { defaultLossSettings, lossReasons } from "./loss";
 import { notificationSettings, systemKeys, SYSTEM_NOTIFICATIONS } from "./notificationSettings";
 import * as V from "./events";
 import { EventPlayDialog } from "./EventPlayDialog";
-import { Modal } from "./Modal";
+import { Modal, BackupExportContext } from "./Modal";
+import { BackupDialog } from "./BackupDialog";
+import * as BK from "./backup";
 import * as T from "./actions";
 import { ActionBudgetPanel } from "./ActionBudgetPanel";
 import {MovementPanel} from "./MovementPanel";
@@ -3382,6 +3384,18 @@ function GuidedTurn({ g, act, onFinish, interruptJourney }: { g: E.Game; act: Ac
 export function App({
   campaignAlerts = CAMPAIGN_ALERTS,
 }: { campaignAlerts?: readonly A.AlertDefinition[] } = {}) {
+  // Remount the workspace only after a fully validated restore is persisted.
+  // This also clears stale draft forms and any startup storage-load errors.
+  const [workspace,setWorkspace] = useState({key:0,automaticSetupPaused:false});
+  return <Workspace key={workspace.key} campaignAlerts={campaignAlerts}
+    automaticSetupPaused={workspace.automaticSetupPaused}
+    onRestored={paused=>setWorkspace(previous=>({key:previous.key+1,automaticSetupPaused:paused}))}/>;
+}
+function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
+  campaignAlerts: readonly A.AlertDefinition[];
+  automaticSetupPaused: boolean;
+  onRestored: (paused: boolean) => void;
+}) {
   const [alertInitial] = useState(() => {
     try {
       for (const alert of campaignAlerts) A.validateDefinition(alert);
@@ -3417,9 +3431,9 @@ export function App({
     }
   });
   const [profileInitial] = useState(() => {
-    const legacyRaw = localStorage.getItem(CONFIGURATION_KEY);
     let legacy = configurationFromGame(initial.save?.game.config);
     try {
+      const legacyRaw = localStorage.getItem(CONFIGURATION_KEY);
       if (legacyRaw) {
         const raw = JSON.parse(legacyRaw);
         const oldGame = initial.save?.game.config;
@@ -3460,6 +3474,7 @@ export function App({
     [draws, setDraws] = useState(2),
     [persisted, setPersisted] = useState(true);
   const [eventOpen, setEventOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [reviewRequested,setReviewRequested]=useState(false);
   const selectedCampaign=C.activeCampaign(campaignStore);
   const linkedCampaign=save?.game.campaign?campaignStore.campaigns.find(c=>c.id===save.game.campaign!.campaignId):undefined;
@@ -3535,7 +3550,31 @@ export function App({
     !blocked && !alertBlocked && !finalized && !campaignMissing
       ? A.pendingAlerts(alertStore, campaignAlerts, save?.game)
       : [];
-  const suppressAutomaticSetup = useRef(false);
+  const suppressAutomaticSetup = useRef(automaticSetupPaused);
+  const exportGameState = () => {
+    const diagnostics: BK.BackupDiagnostic[] = [];
+    for (const [section,key,problem] of [
+      ["Game",E.STORAGE_KEY,blocked ? initial.error : ""],
+      ["Profiles",P.PROFILES_KEY,profileInitial.error],
+      ["Campaigns",C.CAMPAIGN_KEY,campaignInitial.error],
+      ["Alerts",A.ALERT_STORAGE_KEY,alertBlocked],
+    ]) {
+      if (!problem) continue;
+      let raw: string | null = null;
+      try {raw=localStorage.getItem(key);} catch {}
+      diagnostics.push({section,error:problem,raw});
+    }
+    BK.downloadBackup(BK.exportBackup({
+      save,profiles,campaigns:campaignStore,alerts:baseAlertStore,
+      automaticSetupPaused:suppressAutomaticSetup.current,
+    },diagnostics));
+  };
+  const restoreGameState = (raw: string) => {
+    const restored=BK.restoreBackup(localStorage,raw);
+    onRestored(restored.automaticSetupPaused);
+  };
+  const backupDialog = backupOpen && <BackupDialog onClose={()=>setBackupOpen(false)}
+    onExport={exportGameState} onRestore={restoreGameState}/>;
   useEffect(() => {
     if (
       !save ||
@@ -3543,7 +3582,7 @@ export function App({
       blocked ||
       alertBlocked ||
       pendingAlerts.length ||
-      eventOpen || save.game.pendingEvent || save.game.cubes?.pendingOutbreak ||
+      backupOpen || eventOpen || save.game.pendingEvent || save.game.cubes?.pendingOutbreak ||
       suppressAutomaticSetup.current
     )
       return;
@@ -3583,7 +3622,7 @@ export function App({
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [save, blocked, alertBlocked, pendingAlerts.length, tab, setupFocus, eventOpen, finalized, campaignMissing, reviewRequested]);
+  }, [save, blocked, alertBlocked, pendingAlerts.length, tab, setupFocus, eventOpen, backupOpen, finalized, campaignMissing, reviewRequested]);
   const act = (label: string, fn: (game: E.Game) => void, outbreakChoice=false): boolean => {
     if (!save || finalized || campaignMissing || alertBlocked || pendingAlerts.length || (save.game.cubes?.pendingOutbreak&&!outbreakChoice)) return false;
     try {
@@ -3676,7 +3715,8 @@ export function App({
   // so navigation, keyboard controls, undo and reset cannot bypass it.
   if (alertBlocked)
     return (
-      <main className="alert-interruption">
+      <>
+      <main className="alert-interruption" inert={backupOpen} aria-hidden={backupOpen || undefined}>
         <section className="panel">
           <h1>Alert data could not be loaded</h1>
           <p role="alert" className="error">
@@ -3692,6 +3732,7 @@ export function App({
               {error}
             </p>
           )}
+          <button className="primary" onClick={()=>setBackupOpen(true)}>Game state backup</button>
           <button
             className="secondary"
             onClick={() => {
@@ -3715,13 +3756,15 @@ export function App({
           </button>
         </section>
       </main>
+      {backupDialog}
+      </>
     );
   const eventDialogVisible = !!g && (eventOpen || !!g.pendingEvent);
   const pendingOutbreak = !finalized&&!campaignMissing ? g?.cubes?.pendingOutbreak : undefined;
-  const modalActive = pendingAlerts.length > 0 || eventDialogVisible || !!pendingOutbreak;
+  const modalActive = backupOpen || pendingAlerts.length > 0 || eventDialogVisible || !!pendingOutbreak;
   const campaignPanel=<CampaignPanel key={g?.campaign?.sessionId??selectedCampaign?.id??"practice"} store={campaignStore} config={configuration} game={g} error={campaignInitial.error} onSave={updateCampaigns} onNext={()=>reset(true)} onReview={requestReview}/>;
   return (
-    <>
+    <BackupExportContext.Provider value={exportGameState}>
       <div inert={modalActive} aria-hidden={modalActive || undefined} className="app-content">
       <header className="header">
         <div className="header-inner">
@@ -3746,6 +3789,7 @@ export function App({
             </div>
           </div>
           <div className="header-actions">
+            <button className="header-button" onClick={()=>setBackupOpen(true)}>Game state backup</button>
             {g && (
               <>
                 <span className="save-status">
@@ -4031,7 +4075,7 @@ export function App({
         · No strategic recommendations
       </footer>
       </div>
-      {pendingAlerts.length > 0 ? (
+      {backupOpen ? backupDialog : pendingAlerts.length > 0 ? (
         <AlertInterruption key={pendingAlerts[0].source + ":" + pendingAlerts[0].definition.id}
           alert={pendingAlerts[0]} count={pendingAlerts.length} error={error}
           onAcknowledge={() => saveAlertData(A.acknowledgeAlert(alertStore,pendingAlerts[0]))}/>
@@ -4060,7 +4104,7 @@ export function App({
       ) : eventDialogVisible && g ? (
         <EventPlayDialog g={g} commit={act} error={error} onClose={() => {setEventOpen(false);setError("");}}/>
       ) : null}
-    </>
+    </BackupExportContext.Provider>
   );
 }
 const root = document.getElementById("root");
