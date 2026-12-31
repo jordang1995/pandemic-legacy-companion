@@ -2678,11 +2678,13 @@ function HandPanel({
   act,
   player,
   onSelectPlayer,
+  board = false,
 }: {
   g: E.Game;
   act: Action;
   player: number;
   onSelectPlayer?: (n: number) => void;
+  board?: boolean;
 }) {
   const [handCards, setHandCards] = useState<string[]>([]),
     [recover, setRecover] = useState("");
@@ -2713,39 +2715,58 @@ function HandPanel({
     );
     setHandCards([]);
   }
+  const limit=g.guide?.handLimit??g.config.handLimit??7;
+  const assignments=E.getCharacterAssignments(g);
+  function selectOwner(i:number) {
+    if(i!==player){setHandCards([]);onSelectPlayer?.(i);}
+  }
+  function handChips(i:number) {
+    const ids=board?[...g.hands[i]].sort((a,b)=>{
+      const rank=(id:string)=>{const color=get(id)?.color;return color?E.COLORS.indexOf(color):E.COLORS.length;};
+      return rank(a)-rank(b);
+    }):g.hands[i];
+    return <div className="chips selectable">
+      {ids.map(id=><button key={id} type="button"
+        aria-pressed={i===player&&selectedCards.includes(id)}
+        onClick={()=>{
+          if(i!==player){onSelectPlayer?.(i);setHandCards([id]);}
+          else setHandCards(selected=>selected.includes(id)?selected.filter(card=>card!==id):[...selected,id]);
+        }}>
+        <Dot card={get(id)!}/>{name(id)}
+      </button>)}
+    </div>;
+  }
   return (
-    <section className="panel">
-      <div className="section-head">
-        <h2>{g.config.players[player]}'s hand</h2>
-        <span className="pill">{g.hands[player].length} cards</span>
-      </div>
-      {onSelectPlayer && (
-        <PlayerSelector g={g} player={player} onSelect={onSelectPlayer} />
-      )}
-      <div className="chips selectable">
-        {g.hands[player].map((id) => (
-          <button
-            key={id}
-            aria-pressed={selectedCards.includes(id)}
-            onClick={() =>
-              setHandCards((selected) =>
-                selected.includes(id)
-                  ? selected.filter((card) => card !== id)
-                  : [...selected, id],
-              )
-            }
-          >
-            <Dot card={get(id)!} />
-            {name(id)}
-          </button>
-        ))}
-      </div>
+    <section className={board?"board-hands":"panel"} aria-label={board?"Player hands":undefined}>
+      {board?<div className="board-hands-grid">
+        {g.config.players.map((owner,i)=>{
+          const active=g.ready&&g.guide?.player===i&&!g.guide.paused;
+          const location=g.config.cities.find(c=>c.id===g.boardState?.locations[i])?.name;
+          const count=g.hands[i].length;
+          return <section key={i} className={"board-hand"+(active?" current-hand":"")+(i===player&&hasSelection?" selected-hand":"")} aria-label={owner+"'s hand"}>
+            <div className="board-hand-head">
+              <div><h3 aria-label={owner+"'s hand"}>{owner}</h3>
+                <small>{assignments[i]??"Unassigned"}{location?" · "+location:""}</small></div>
+              <div className="board-hand-status">{active&&<span className="board-current-turn">Current turn</span>}<span className={"board-hand-count"+(count>limit?" over-limit":"")}>{count} / {limit}{count>limit?" · "+(count-limit)+" over":""}</span></div>
+            </div>
+            {count?handChips(i):<span className="muted board-empty-hand">No cards</span>}
+          </section>;
+        })}
+      </div>:<>
+        <div className="section-head">
+          <h2>{g.config.players[player]}'s hand</h2>
+          <span className="pill">{g.hands[player].length} cards</span>
+        </div>
+        {onSelectPlayer&&<PlayerSelector g={g} player={player} onSelect={onSelectPlayer}/>}
+        {handChips(player)}
+      </>}
+      {(!board||hasSelection)&&<div className={board?"board-hand-selection":undefined}>
       <div className="section-head">
         <p className="muted" aria-live="polite">
           {selectedCards.length === 1
-            ? "Move " + name(selectedCards[0]) + " to:"
+            ? (board?g.config.players[player]+": ":"")+"Move " + name(selectedCards[0]) + " to:"
             : hasSelection
-              ? selectedCards.length + " cards selected"
+              ? (board?g.config.players[player]+": ":"")+selectedCards.length + " cards selected"
               : g.hands[player].length
                 ? "Select one or more cards to move."
                 : "No cards in hand."}
@@ -2787,6 +2808,8 @@ function HandPanel({
             ),
         )}
       </div>
+      </div>}
+      <div className={board?"board-hand-piles":undefined}>
       <details className="layer">
         <summary>
           <strong>Player discard</strong>
@@ -2799,8 +2822,9 @@ function HandPanel({
             </span>
           ))}
         </div>
+        {board&&onSelectPlayer&&<label>Recover to<select value={player} onChange={e=>selectOwner(Number(e.target.value))}>{g.config.players.map((n,i)=><option key={i} value={i}>{n}</option>)}</select></label>}
         <label>
-          Recover card to {g.config.players[player]}
+          {board?"Card to recover":"Recover card to "+g.config.players[player]}
           <select value={recover} onChange={(e) => setRecover(e.target.value)}>
             <option value="">Select eligible card</option>
             {g.playerDiscard
@@ -2836,6 +2860,7 @@ function HandPanel({
           ))}
         </div>
       </details>
+      </div>
     </section>
   );
 }
@@ -3122,7 +3147,7 @@ function GuidedTurn({ g, act, onFinish, interruptJourney, board = false }: { g: 
     onClick={()=>act("Finish " + player + "'s actions", E.beginPlayerDraw)}>
     Finish actions &amp; draw
   </button>;
-  const handPanel = <HandPanel g={g} act={act} player={handPlayer} onSelectPlayer={setHandPlayer}/>;
+  const handPanel = <HandPanel g={g} act={act} player={handPlayer} onSelectPlayer={setHandPlayer} board={board}/>;
   const overflowWarning = excess.length>0&&<div className="notice" role="alert">
     <strong>Resolve hand limit before continuing</strong>
     <p>{excess.map(i=>g.config.players[i]+": "+g.hands[i].length+" / "+(t?.handLimit??g.config.handLimit??7)+" cards").join(" · ")}</p>
@@ -3142,9 +3167,8 @@ function GuidedTurn({ g, act, onFinish, interruptJourney, board = false }: { g: 
       {overflowWarning}
       <div className="board-turn-tools">
         <details className="layer"><summary>Action counter &amp; corrections</summary><ActionBudgetPanel key={"budget:"+t!.player+":"+t!.number} g={g} act={act}/></details>
-        {excess.length===0&&<details className="layer"><summary>Player hands · {g.hands.map(h=>h.length).join(" / ")} cards</summary>{handPanel}</details>}
       </div>
-      {excess.length>0&&handPanel}
+      {handPanel}
     </div>;
   }
   return (
@@ -3276,7 +3300,7 @@ function GuidedTurn({ g, act, onFinish, interruptJourney, board = false }: { g: 
                   Resolve any hands over the configured limit of {t!.handLimit}.
                   Select a hand below or use the card actions at any time.
                 </p>
-                <div className="hand-review-list">
+                {!board&&<div className="hand-review-list">
                   {g.config.players.map((name, i) => (
                     <button
                       className="secondary hand-review-row"
@@ -3297,7 +3321,7 @@ function GuidedTurn({ g, act, onFinish, interruptJourney, board = false }: { g: 
                       </strong>
                     </button>
                   ))}
-                </div>
+                </div>}
                 {excess.length > 0 ? (
                   <p className="notice">
                     Resolve the extra cards before proceeding.

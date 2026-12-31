@@ -2234,7 +2234,26 @@ button.graph-city.travel-origin.selected { outline:4px double #fff0a3; outline-o
 .board-turn-toolbar { display:flex; align-items:center; justify-content:space-between; gap:10px 16px; flex-wrap:wrap; padding:12px 14px; border:1px solid var(--border); border-radius:10px; background:#f3f7f5; }
 .board-turn-toolbar > div:first-child { display:grid; gap:3px; }
 .board-turn-toolbar .actions { margin:0; flex-wrap:wrap; }
-.board-turn-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:8px; }
+.board-turn-tools { min-width:0; }
 .board-turn-tools > details { margin:0; min-width:0; }
 .board-turn-tools > details .panel { border:0; padding:12px 0 0; box-shadow:none; }
-@media (max-width:760px) { .board-turn-tools { grid-template-columns:1fr; } }
+
+/* Open hands: compact, color-grouped cards with a separate current-turn cue. */
+.board-hands { min-width:0; display:grid; gap:6px; }
+.board-hands-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:8px; }
+.board-hand { min-width:0; padding:10px 12px; border:1px solid var(--border); border-radius:9px; background:#fff; }
+.board-hand.current-hand { border-color:#86b4a7; background:#eef7f2; box-shadow:inset 3px 0 #237c62; }
+.board-hand.selected-hand { outline:2px solid #237c62; outline-offset:-2px; }
+.board-hand-head { display:flex; align-items:flex-start; justify-content:space-between; gap:6px; margin-bottom:8px; }
+.board-hand-head h3 { margin:0; font-size:.9rem; }
+.board-hand-head small { color:var(--muted); font-size:.72rem; }
+.board-hand-status { display:grid; justify-items:end; white-space:nowrap; gap:2px; font-size:.72rem; }
+.board-current-turn { color:var(--teal); font-weight:700; }
+.board-hand-count { font-weight:700; }
+.board-hand-count.over-limit { color:#a3382d; }
+.board-hand .chips.selectable > button { min-height:30px; font-size:.78rem; padding:4px 7px; max-width:100%; text-align:left; white-space:normal; }
+.board-empty-hand { font-size:.8rem; }
+.board-hand-selection { padding:8px 10px; border:1px solid #9bc3b7; border-radius:8px; background:#f6faf8; }
+.board-hand-selection p { margin:4px 0; }
+.board-hand-piles { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); align-items:start; gap:6px; }
+.board-hand-piles .layer { margin:0; background:#fff; }
