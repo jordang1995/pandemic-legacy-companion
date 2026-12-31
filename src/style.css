@@ -2099,7 +2099,7 @@ button.charter-route-choice { display:flex;align-items:center;justify-content:sp
 .shared-card-cost { flex-wrap:wrap;border-color:#b8d7cd;background:#eaf5ef; }
 .movement-card-owner { color:var(--teal);font-size:.7rem;font-weight:600;white-space:normal;overflow-wrap:anywhere; }
 
-.cure-progress strong { text-transform:capitalize;overflow-wrap:anywhere; }
+.cure-progress strong { overflow-wrap:anywhere; }
 
 .campaign-delete { display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap; }
 .campaign-delete > div { flex:1;min-width:min(240px,100%); }
@@ -2257,3 +2257,21 @@ button.graph-city.travel-origin.selected { outline:4px double #fff0a3; outline-o
 .board-hand-selection p { margin:4px 0; }
 .board-hand-piles { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); align-items:start; gap:6px; }
 .board-hand-piles .layer { margin:0; background:#fff; }
+
+/* Cure information is separate from the legal destination choices. */
+.graph-cure-progress { padding:10px 14px; border-bottom:1px solid #d9e6df; }
+.cure-progress { display:grid; gap:6px; min-width:0; container-type:inline-size; }
+.cure-progress-heading { display:flex; align-items:baseline; justify-content:space-between; gap:4px 10px; flex-wrap:wrap; font-size:.85rem; }
+.cure-progress-heading small { color:var(--muted); font-size:.74rem; }
+.cure-progress-blocker { margin:0; color:var(--muted); font-size:.78rem; }
+.cure-progress-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.cure-progress-card { display:flex; flex-direction:column; gap:5px; padding:8px 9px; min-width:0; border:1px solid var(--border); background:#fff; border-radius:8px; }
+.cure-progress-card.cure-ready { border-color:#86b8a8; background:#eef8f3; }
+.cure-progress-card.cure-complete { background:#f1f5f3; }
+.cure-progress-card-head { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; font-size:.82rem; }
+.cure-progress-card-head > span { display:flex; align-items:center; gap:5px; }
+.cure-progress-card small { color:var(--muted); font-size:.72rem; overflow-wrap:anywhere; }
+.cure-progress-message { margin-top:auto; font-size:.76rem; font-weight:600; overflow-wrap:anywhere; }
+.cure-progress-message.possible { color:var(--teal); }
+@container(max-width:650px) { .cure-progress-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@container(max-width:310px) { .cure-progress-grid { grid-template-columns:minmax(0,1fr); } }

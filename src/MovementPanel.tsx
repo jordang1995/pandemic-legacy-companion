@@ -5,6 +5,7 @@ import * as H from "./buildings";
 import * as M from "./movement";
 import * as T from "./actions";
 import {Modal} from "./Modal";
+import {CureProgress} from "./CureProgress";
 
 type Action=(label:string,fn:(g:Game)=>void)=>void;
 const name=(g:Game,id:string)=>g.config.cities.find(c=>c.id===id)?.name??id;
@@ -401,10 +402,7 @@ function CurePlanner({g,act,interruptJourney}:{g:Game;act:Action;interruptJourne
     <h3>Discover a cure</h3>
     {!g.boardState||!origin?<p className="notice">Record the active player's location and disease states in Board before curing.</p>:<>
       <div className="movement-origin"><span>Current location</span><strong>{name(g,origin)}{H.buildingCount(g,H.RESEARCH_STATION,origin)>0?" · Research station":""}</strong></div>
-      <div className="treatment-supply cure-progress" aria-label="Cure progress">{COLORS.map(c=>{
-        const held=g.hands[actor].filter(id=>g.config.cities.some(city=>city.id===id&&city.color===c)).length,required=M.cureCardsRequired(g,actor,c),status=g.boardState!.diseases[c],others=g.hands.flatMap((hand,p)=>p===actor?[]:hand).filter(id=>g.config.cities.some(city=>city.id===id&&city.color===c)).length;
-        return <div key={c}><span><span className={"dot "+c.toLowerCase()}/> {c}</span><strong>{status==="cured"||status==="eradicated"?status:held+" / "+required}</strong><small>{status==null?"Disease state unknown":status==="uncured"?others?others+" held by other players":"Cards in your hand":"Complete"}</small></div>;
-      })}</div>
+      <CureProgress g={g} actor={actor} search={search}/>
       <p className="muted">{M.requiresCureStation(g,actor)?"Curing costs one action at a research station.":"Curing costs one action in any city."} Matching-color cards must still be in your hand when you cure.</p>
       <label className="movement-search">Search cure cities<input type="search" placeholder="Search city name" value={query} onChange={e=>{setQuery(e.target.value);setChosen(null);}}/></label>
       <div className="selectable treatment-colors" role="group" aria-label="Cure disease color">{(["all",...COLORS] as const).map(c=><button type="button" key={c} aria-pressed={filter===c} onClick={()=>{setFilter(c);setChosen(null);}}>{c==="all"?"All colors":<><span className={"dot "+c.toLowerCase()}/> {c}</>}</button>)}</div>

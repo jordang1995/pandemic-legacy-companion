@@ -4,6 +4,7 @@ import * as B from "./cubes";
 import * as M from "./movement";
 import * as T from "./actions";
 import {JourneyPicker,LastActionReceipt} from "./MovementPanel";
+import {CureProgress} from "./CureProgress";
 import {boardGraphLayout,graphEdges,NODE_WIDTH,NODE_HEIGHT,MAP_WIDTH,MAP_HEIGHT} from "./boardGraphLayout";
 import {neighbors} from "./connections";
 import {WORLD_OUTLINE_PATHS,WORLD_OUTLINE_SOURCE} from "./worldOutline";
@@ -102,14 +103,15 @@ export function BoardGraph({g,selected,visible,onSelect,onInspect,act,interruptJ
     </div>
     {actionPhase&&<div className="graph-travel-toolbar">
       <div className="selectable" role="group" aria-label="Map interaction">
-        {MAP_ACTIONS.map(m=><button key={m.id} type="button" aria-pressed={actionActive&&mode===m.id} disabled={!actionAvailable} onClick={()=>{setMode(m.id);closeAction();}}>{m.label}</button>)}
-        <button type="button" aria-pressed={!actionActive} onClick={()=>{setMode("inspect");closeAction();}}>Inspect</button>
+        {MAP_ACTIONS.map(m=><button key={m.id} type="button" aria-pressed={mode===m.id&&(actionActive||m.id==="cure")} disabled={!actionAvailable&&m.id!=="cure"} onClick={()=>{setMode(m.id);closeAction();}}>{m.label}</button>)}
+        <button type="button" aria-pressed={!actionActive&&mode!=="cure"} onClick={()=>{setMode("inspect");closeAction();}}>Inspect</button>
       </div>
       {actionActive&&<><div className="graph-travel-info"><strong>{g.config.players[pawn]} · {remaining} {remaining===1?"action":"actions"} left</strong><span>{origin?reachable.size+" "+actionMode?.summary+(actionSearch.limited?" · search limited":""):"Record the pawn’s location first"}{origin&&(reachable.size>0?" · Select a highlighted city":" · No legal plans found within remaining actions")}</span></div>
         {mode==="travel"&&movable.length>1&&<div className="selectable" role="group" aria-label="Map pawn to move">{movable.map(i=><button type="button" key={i} aria-pressed={pawn===i} onClick={()=>{setChosenPawn(i);closeAction();}}>{g.config.players[i]}</button>)}</div>}
       </>}
       {!actionAvailable&&<span className="muted">{remaining===0?"No recorded actions remaining.":"Board actions unavailable during this phase."}</span>}
     </div>}
+    {actionPhase&&mode==="cure"&&<div className="graph-cure-progress"><CureProgress g={g} actor={actor} search={actionSearch} disabled={actionsDisabled}/></div>}
     {!g.config.connections?.length&&<p className="notice">No city connections are recorded. Cities remain visible without routes.</p>}
     <div ref={viewport} className={"board-graph-viewport"+(dragging?" dragging":"")} aria-label="Scrollable city network"
       onPointerDown={e=>{if(e.pointerType==="touch"||e.button!==0||(e.target as HTMLElement).closest?.("button,[data-city-anchor]"))return;const el=e.currentTarget;drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,left:el.scrollLeft,top:el.scrollTop};el.setPointerCapture?.(e.pointerId);setDragging(true);}}
