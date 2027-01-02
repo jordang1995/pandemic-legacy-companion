@@ -4,7 +4,7 @@ import {parseBackup, type BackupPreview} from "./backup";
 import {activeProfile} from "./profiles";
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
-function readFile(file: File): Promise<string> {
+export function readFile(file: File): Promise<string> {
   return new Promise((resolve,reject)=>{
     const reader = new FileReader();
     reader.onload=()=>resolve(String(reader.result));

@@ -156,7 +156,7 @@ export function playerCards(config: Config): Card[] {
 export function nonempty(layers: Layer[]): Layer[] {
   return layers.filter((l) => l.cards.length > 0);
 }
-export function infectionCount(g: Game) {
+export function infectionCount(g: Pick<Game,"layers">) {
   return g.layers.reduce((n, l) => n + l.cards.length, 0);
 }
 export function playerCount(g: Game) {
@@ -1064,7 +1064,7 @@ export function recoverDiscard(g: Game, id: string, player: number) {
   g.playerDiscard = g.playerDiscard.filter((x) => x !== id);
   g.hands[player].push(id);
 }
-export function edgeCards(g: Game, edge: "top" | "bottom"): string[] {
+export function edgeCards(g: Pick<Game,"layers">, edge: "top" | "bottom"): string[] {
   const layers = nonempty(g.layers),
     l = edge === "top" ? layers[0] : layers.at(-1);
   if (!l) return [];
@@ -1087,8 +1087,14 @@ function takeEdge(g: Game, edge: "top" | "bottom", id: string) {
     if (edge === "top") deck.order.shift();
     else deck.order.pop();
   }
+  takeInfectionLayerEdge(g, edge, id);
+}
+// Shared public-layer mutation for both full and infection-only tracking.
+export function takeInfectionLayerEdge(g: Pick<Game,"layers">, edge:"top"|"bottom", id:string) {
+  assert(edgeCards(g,edge).includes(id),"Card is impossible at this deck position. Check the observation or undo.");
+  g.layers = nonempty(g.layers);
   const i = edge === "top" ? 0 : g.layers.length - 1;
-  g.layers[i].cards = g.layers[i].cards.filter((x) => x !== id);
+  g.layers[i].cards = g.layers[i].cards.filter(x=>x!==id);
   g.layers = nonempty(g.layers);
 }
 export function drawInfection(g: Game, id: string) {
@@ -1360,7 +1366,7 @@ export function acknowledgeSkip(g: Game) {
   g.skip = false;
   trackInfection(g, true);
 }
-export function infectionProbability(g: Game, id: string, draws: number) {
+export function infectionProbability(g: Pick<Game,"layers">, id: string, draws: number) {
   let left = Math.max(0, Math.min(draws, infectionCount(g)));
   for (const l of g.layers) {
     if (!left) break;

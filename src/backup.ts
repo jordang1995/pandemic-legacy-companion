@@ -107,12 +107,12 @@ export function backupFilename(date = new Date()): string {
   return "pamdemic-backup-" + date.toISOString().replace(/[:.]/g, "-") + ".json";
 }
 
-export function downloadBackup(raw: string) {
+export function downloadBackup(raw: string, filename = backupFilename()) {
   const url = URL.createObjectURL(new Blob([raw], {type: "application/json"}));
   try {
     const a = document.createElement("a");
     a.href = url;
-    a.download = backupFilename();
+    a.download = filename;
     document.body.append(a);
     try { a.click(); } finally { a.remove(); }
   } finally {

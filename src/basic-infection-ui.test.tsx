@@ -1,0 +1,72 @@
+// @vitest-environment jsdom
+import React from "react";
+import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
+import {cleanup,fireEvent,render,screen,within,waitFor} from "@testing-library/react";
+import {App} from "./main";
+import * as I from "./basicInfection";
+import * as E from "./engine";
+import {BASIC_MODE_KEY} from "./BasicInfectionTracker";
+import {configurationFromGame,newGameConfig} from "./configuration";
+beforeEach(()=>localStorage.clear());
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
+const click=(name:string|RegExp)=>fireEvent.click(screen.getByRole("button",{name}));
+const saved=()=>I.restore(localStorage.getItem(I.BASIC_INFECTION_KEY)!);
+describe("infection tracker mode",()=>{
+  it("opens independently, records initial draws, resolves an epidemic, and reloads with undo",()=>{
+    const {unmount}=render(<App/>);
+    click("Infection tracker");
+    expect(screen.getByRole("heading",{name:"Infection tracker",level:1})).toBeTruthy();
+    expect(screen.queryByRole("navigation",{name:"Game sections"})).toBeNull();
+    expect(screen.queryByText("Player deck")).toBeNull();
+    const row=()=>screen.getByRole("row",{name:/Atlanta/});
+    expect(within(row()).getByText("2.1%")).toBeTruthy();
+    click(/Atlanta/);
+    expect(within(row()).getAllByText("0%")).toHaveLength(2);
+    expect(saved().state.discard).toHaveLength(1);
+    click("Epidemic");
+    click(/Chicago/);
+    expect(screen.getByRole("heading",{name:"Intensify"})).toBeTruthy();
+    click("Record intensify");
+    expect(within(row()).getByText("50.0%")).toBeTruthy();
+    expect(saved().state.layers[0].cards).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText("Probability horizon"),{target:{value:"1"}});
+    expect(screen.getByRole("columnheader",{name:"1 draw"})).toBeTruthy();
+    unmount();render(<App/>);
+    expect(screen.getByRole("heading",{name:"Infection tracker"})).toBeTruthy();
+    click("↶ Undo");
+    expect(saved().state.step).toBe("intensify");
+  });
+  it("never writes or resets the full-game save while in basic mode",()=>{
+    const config=configurationFromGame();
+    const g=E.init(newGameConfig(config,["Jordan","Pam"]));
+    const full=E.serializeSave({version:1,game:g,history:[]});
+    localStorage.setItem(E.STORAGE_KEY,full);
+    localStorage.setItem(BASIC_MODE_KEY,"basic");
+    render(<App/>);
+    click(/Atlanta/);
+    expect(localStorage.getItem(E.STORAGE_KEY)).toBe(full);
+    vi.spyOn(window,"confirm").mockReturnValue(true);
+    click("Reset");
+    expect(saved().state.discard).toEqual([]);
+    expect(localStorage.getItem(E.STORAGE_KEY)).toBe(full);
+    click("Full game");
+    expect(screen.getByRole("navigation",{name:"Game sections"})).toBeTruthy();
+    expect(localStorage.getItem(BASIC_MODE_KEY)).toBe("full");
+    expect(saved().state.discard).toEqual([]);
+  });
+
+  it("validates and restores a tracker-only backup without touching full-game data",async()=>{
+    localStorage.setItem(BASIC_MODE_KEY,"basic");
+    localStorage.setItem(E.STORAGE_KEY,"full-game sentinel");
+    render(<App/>);
+    click(/Atlanta/);
+    click("Tracker backup");
+    const file=new File([JSON.stringify(I.fresh())],"tracker.json",{type:"application/json"});
+    fireEvent.change(screen.getByLabelText("Tracker JSON file"),{target:{files:[file]}});
+    await waitFor(()=>expect(screen.getByRole("button",{name:"Restore tracker backup"})).toBeTruthy());
+    vi.spyOn(window,"confirm").mockReturnValue(true);
+    click("Restore tracker backup");
+    expect(saved().state.discard).toEqual([]);
+    expect(localStorage.getItem(E.STORAGE_KEY)).toBe("full-game sentinel");
+  });
+});

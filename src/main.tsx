@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import * as E from "./engine";
+import {pct, Dot, CardPicker, CardProbabilityTable} from "./DeckWidgets";
+import {BasicInfectionTracker, BASIC_MODE_KEY} from "./BasicInfectionTracker";
 import * as A from "./alerts";
 import * as B from "./cubes";
 import * as H from "./buildings";
@@ -47,88 +49,11 @@ import {
 } from "./configuration";
 
 type Action = (label: string, fn: (g: E.Game) => void) => void;
-const pct = (p: number) =>
-  p === 0 ? "0%" : p === 1 ? "100%" : (p * 100).toFixed(1) + "%";
 const split = (s: string) =>
   s
     .split(/[,\n]/)
     .map((s) => s.trim())
     .filter(Boolean);
-const searchable = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
-const cardColor = (c: E.Card) => c.color?.toLowerCase() ?? "event";
-function Dot({ card }: { card: E.Card }) {
-  return (
-    <span
-      className={"dot " + cardColor(card)}
-      aria-label={card.color ?? "Event"}
-    />
-  );
-}
-function CardPicker({
-  cards,
-  label,
-  onPick,
-  empty = "No eligible cards",
-}: {
-  cards: E.Card[];
-  label: string;
-  onPick: (id: string) => void;
-  empty?: string;
-}) {
-  const [search, setSearch] = useState(""),
-    [color, setColor] = useState("All");
-  const filtered = cards
-    .filter(
-      (c) =>
-        searchable(c.name).includes(searchable(search)) &&
-        (color === "All" || (color === "Event" ? !c.color : c.color === color)),
-    )
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return (
-    <div className="picker">
-      <div className="picker-tools">
-        <input
-          aria-label={"Search " + label}
-          placeholder={"Search " + label.toLowerCase()}
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select
-          aria-label="Filter by color"
-          value={color}
-          onChange={(e) => setColor(e.target.value)}
-        >
-          {["All", ...E.COLORS, "Event"].map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-      </div>
-      <div className="card-options">
-        {filtered.map((c) => (
-          <button
-            className="card-option"
-            key={c.id}
-            onClick={() => {
-              onPick(c.id);
-              setSearch("");
-            }}
-          >
-            <Dot card={c} />
-            {c.name}
-          </button>
-        ))}
-        {!filtered.length && (
-          <p className="muted">{cards.length ? "No matching cards" : empty}</p>
-        )}
-      </div>
-    </div>
-  );
-}
 function ExtraEventNames({
   value,
   onChange,
@@ -1822,9 +1747,6 @@ function ProbabilityTable({
   draws: number;
   guided?: boolean;
 }) {
-  const [query, setQuery] = useState(""),
-    [color, setColor] = useState("All"),
-    [available, setAvailable] = useState(false);
   const cards = (
     deck === "infection" ? g.config.cities : E.playerCards(g.config)
   ).map((c) => ({
@@ -1840,112 +1762,9 @@ function ProbabilityTable({
           : E.infectionProbability(g, c.id, draws)
         : E.playerTargetProbability(g, [c.id], draws),
   }));
-  const filtered = cards
-    .filter(
-      ({ c, phase, next }) =>
-        searchable(c.name).includes(searchable(query)) &&
-        (color === "All" ||
-          (color === "Event" ? !c.color : c.color === color)) &&
-        (!available || phase > 0 || next > 0),
-    )
-    .sort(
-      (a, b) =>
-        b.phase - a.phase ||
-        b.next - a.next ||
-        a.c.name.localeCompare(b.c.name),
-    );
-  return (
-    <section className="panel probabilities">
-      <div className="section-head">
-        <h2>Card probabilities</h2>
-        <span className="muted">{filtered.length} cards</span>
-      </div>
-      <p className="muted">
-        {deck === "infection"
-          ? guided
-            ? "Next card and at least once in the remaining regular infection draws, assuming no intervening epidemic. Not outbreak risk."
-            : "Next card and at least once in the next full regular infection phase, assuming no intervening epidemic. Not outbreak risk."
-          : "At least once in the selected number of upcoming player cards; no unobserved card order is assumed."}
-      </p>
-      {deck === "infection" && g.pending > 0 && (
-        <p className="notice">
-          Resolve the pending epidemic(s) before using infection probabilities.
-        </p>
-      )}
-      <div className="picker-tools">
-        <input
-          type="search"
-          placeholder="Search card name"
-          aria-label="Search probabilities"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <select
-          aria-label="Probability color filter"
-          value={color}
-          onChange={(e) => setColor(e.target.value)}
-        >
-          {["All", ...E.COLORS, ...(deck === "player" ? ["Event"] : [])].map(
-            (c) => (
-              <option key={c}>{c}</option>
-            ),
-          )}
-        </select>
-      </div>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={available}
-          onChange={(e) => setAvailable(e.target.checked)}
-        />{" "}
-        Hide zero-probability cards
-      </label>
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Card</th>
-              <th>Next card</th>
-              <th>
-                {deck === "infection"
-                  ? guided
-                    ? "Remaining phase"
-                    : "Next phase"
-                  : draws === 1
-                    ? "1 draw"
-                    : "2 draws"}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map(({ c, next, phase }) => (
-              <tr key={c.id}>
-                <td>
-                  <Dot card={c} />
-                  {c.name}
-                </td>
-                <td>{deck === "infection" && g.pending ? "—" : pct(next)}</td>
-                <td className="prob-value">
-                  {deck === "infection" && g.pending ? (
-                    "—"
-                  ) : (
-                    <>
-                      <span
-                        className="bar"
-                        style={{ width: phase * 100 + "%" }}
-                      />
-                      {pct(phase)}
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!filtered.length && <p className="muted">No matching cards.</p>}
-      </div>
-    </section>
-  );
+  return <CardProbabilityTable cards={cards} includeEvents={deck==="player"} pending={deck==="infection"&&g.pending>0}
+    hint={deck==="infection" ? guided ? "Next card and at least once in the remaining regular infection draws, assuming no intervening epidemic. Not outbreak risk." : "Next card and at least once in the next full regular infection phase, assuming no intervening epidemic. Not outbreak risk." : "At least once in the selected number of upcoming player cards; no unobserved card order is assumed."}
+    phaseLabel={deck==="infection" ? guided ? "Remaining phase" : "Next phase" : draws===1 ? "1 draw" : "2 draws"}/>;
 }
 function PhysicalReminders({ items }: { items: string[] }) {
   return (
@@ -3438,11 +3257,16 @@ export function App({
   // Remount the workspace only after a fully validated restore is persisted.
   // This also clears stale draft forms and any startup storage-load errors.
   const [workspace,setWorkspace] = useState({key:0,automaticSetupPaused:false});
+  const [basicMode,setBasicMode] = useState(()=>{try{return localStorage.getItem(BASIC_MODE_KEY)==="basic";}catch{return false;}});
+  const switchMode=(basic:boolean)=>{try{localStorage.setItem(BASIC_MODE_KEY,basic?"basic":"full");}catch{/* Mode remains usable for this session. */}setBasicMode(basic);};
+  if(basicMode)return <BasicInfectionTracker onExit={()=>switchMode(false)}/>;
+
   return <Workspace key={workspace.key} campaignAlerts={campaignAlerts}
-    automaticSetupPaused={workspace.automaticSetupPaused}
+    automaticSetupPaused={workspace.automaticSetupPaused} onBasicMode={()=>switchMode(true)}
     onRestored={paused=>setWorkspace(previous=>({key:previous.key+1,automaticSetupPaused:paused}))}/>;
 }
-function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
+function Workspace({campaignAlerts,automaticSetupPaused,onRestored,onBasicMode}: {
+  onBasicMode: () => void;
   campaignAlerts: readonly A.AlertDefinition[];
   automaticSetupPaused: boolean;
   onRestored: (paused: boolean) => void;
@@ -3843,6 +3667,7 @@ function Workspace({campaignAlerts,automaticSetupPaused,onRestored}: {
             </div>
           </div>
           <div className="header-actions">
+            <button className="header-button" onClick={onBasicMode}>Infection tracker</button>
             <button className="header-button" onClick={()=>setBackupOpen(true)}>Game state backup</button>
             {g && (
               <>

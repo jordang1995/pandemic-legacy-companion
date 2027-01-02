@@ -23,6 +23,12 @@ npm run preview
 
 The last command serves the production build on a different origin by default, so it will not see the development origin's game save. No server, login, cloud storage, analytics, or runtime API calls are needed.
 
+### Infection tracker mode
+
+Select **Infection tracker** in the full game's header to track only the physical infection deck. Start recording the initial cards immediately; there is no player or campaign setup. Record regular top draws, epidemic bottom draws, and intensify separately, with removal and reveal/reorder controls for physical effects. The table gives per-card next-draw and selected-horizon probabilities based only on the observed layers and known order. The default horizon follows the infection rate, and can be changed without changing the deck.
+
+The selected mode, infection observations, and undo history are saved independently. **Full game** returns to the previous workspace. Reset and **Tracker backup** (its own JSON export/import) affect only the infection tracker. The full-game backup does not include this separate tracker. The tracker uses the built-in city catalogue, not the campaign connection graph or player profiles.
+
 ### Export and restore a full game-state backup
 
 Use **Game state backup** in the header, then **Download backup JSON**. The file contains the current tracked game (including both digital deck orders, shuffle plans, pending resolutions, setup/turn progress and compact undo history), all saved configuration profiles, every campaign and its progress, and saved custom/system/campaign alert state. Export reads the live state, even if browser storage is full; it does not modify or acknowledge anything. A blocking popup also has **Export game state** so a problem can be captured without continuing the game.
